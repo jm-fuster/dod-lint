@@ -190,8 +190,8 @@ export type CodeToUI =
       checks: CheckMeta[];
     }
   | { type: 'progress'; phase: string; scanned: number; findings: number }
-  /** La auditoría ha cedido el hilo y espera `resume` con el mismo id (ver `uiPause`). */
-  | { type: 'pause'; id: number }
+  /** La auditoría ha cedido el hilo y espera `resume` con el mismo id, pasados `ms` (ver `uiPause`). */
+  | { type: 'pause'; id: number; ms: number }
   | {
       type: 'results';
       findings: Finding[];
@@ -212,6 +212,8 @@ export type CodeToUI =
       failed?: Partial<Record<CheckId, number>>;
       /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
       unread?: number;
+      /** Bibliotecas cuyas variables no llegaron a tiempo, por su nombre (vacío si no se sabe): se auditó sin ellas. */
+      missingLibraries?: string[];
       /** Los componentes auditados enteros, en el orden del recorrido. */
       components?: ComponentInfo[];
       /** Los ajustes con los que se auditó: si luego cambian, la lista y el informe son de otra Definición de hecho. */
@@ -228,7 +230,7 @@ export type CodeToUI =
   | { type: 'undo-gone'; id: number }
   | { type: 'ignored'; keys: string[]; ignore: boolean }
   /** Los hallazgos nuevos de las capas revisadas otra vez, que sustituyen a los suyos. */
-  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
+  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
   /** La página ha cambiado desde los últimos resultados. */
   | { type: 'stale' }
   /** Los ajustes que valen: tras guardar, o al auditar si alguien los ha cambiado en el archivo. */

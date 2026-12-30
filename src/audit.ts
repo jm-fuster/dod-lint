@@ -5,6 +5,7 @@ import { CHECKS } from './checks';
 import type { Check } from './checks';
 import type { Lang } from './i18n';
 import { ignoreKeyOf, isPlacedKey, placedKeyOf, readIgnored } from './ignore';
+import type { Patience } from './library';
 import { findNodes } from './nodes';
 
 export interface AuditResult {
@@ -29,6 +30,8 @@ export interface AuditResult {
   failed: Partial<Record<CheckId, number>>;
   /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
   unread: number;
+  /** Bibliotecas cuyas variables no llegaron a tiempo, por su nombre (vacío si no se sabe): se auditó sin ellas. */
+  missingLibraries: string[];
   /** Los componentes que se han recorrido, con lo que no se haya podido comprobar en cada uno. */
   components: ComponentInfo[];
   /** Con `profile`: milisegundos de cada regla, y del resto del recorrido en `walk`. */
@@ -48,6 +51,8 @@ export interface AuditOptions {
   pause?: () => Promise<void>;
   /** Páginas concretas a recorrer (pruebas). Sustituye a la página actual o al archivo. */
   pages?: PageNode[];
+  /** Cuánto se espera a las variables de las bibliotecas. Sin ella, lo que haga falta. */
+  patience?: Patience;
   /** Capas concretas a recorrer (pruebas). Sustituye al alcance y a `pages`. */
   roots?: SceneNode[];
   /**
@@ -213,6 +218,8 @@ function withoutUnusedTokens(findings: Finding[], ctx: AuditContext, settings: S
   for (const k of unused) untokenized[k] = 0;
   /** Lo que se queda fuera por el tope: en esos componentes, la regla no se ha comprobado entera. */
   const cut: Finding[] = [];
+  /** Lo que no se avisa sin saber si la biblioteca que falta trae variables de ese tipo. */
+  const unknown: Finding[] = [];
   if (!ctx.unscaled.size) return { kept: findings, untokenized, cut };
   let keptUnscaled = 0;
   let kept = findings.filter((f) => {
@@ -223,6 +230,7 @@ function withoutUnusedTokens(findings: Finding[], ctx: AuditContext, settings: S
       return true;
     }
     untokenized[kind]!++;
+    if (ctx.missingLibraries.length) unknown.push(f);
     return false;
   });
   if (keptUnscaled) {
@@ -234,7 +242,7 @@ function withoutUnusedTokens(findings: Finding[], ctx: AuditContext, settings: S
     });
     if (cut.length) truncated.add('spacing');
   }
-  return { kept, untokenized, cut };
+  return { kept, untokenized, cut: [...cut, ...unknown] };
 }
 
 /**
@@ -247,7 +255,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   // Las capas que se van a recorrer dicen qué colecciones usan: así se descubren los kits de Figma, que no salen
   // entre las bibliotecas. Al revisar de nuevo ya se conocen, de la auditoría.
   const groups = await collectRoots(scope, opts);
-  await ctx.init({ scan: opts.recheck ? [] : groups.flatMap((g) => g.roots) });
+  await ctx.init({ scan: opts.recheck ? [] : groups.flatMap((g) => g.roots), patience: opts.patience });
   const timings: Record<string, number> = {};
   /** Suma a `timings` lo que tarda un tramo, si se mide. */
   const timed = async <T>(label: string, work: () => Promise<T> | T): Promise<T> => {
@@ -324,7 +332,8 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     failed[id] = (failed[id] ?? 0) + 1;
   };
   let scanned = 0;
-  let cancelled = false;
+  // Se puede cancelar mientras se espera a las bibliotecas.
+  let cancelled = !!opts.patience?.stop?.();
   let looseNodes = 0;
   /** Cede el hilo si toca. Devuelve true si se ha pedido parar. */
   const rest = async (): Promise<boolean> => {
@@ -356,6 +365,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   try {
     const visited = new Set<string>();
     pages: for (const { page, roots, pageTarget } of groups) {
+      if (cancelled) break;
       // Los slots y los textos de las instancias, de una vez, si se recorre la página entera. Con una selección, o al
       // revisar de nuevo unas pocas capas, sale más barato buscarlos instancia por instancia.
       if (!opts.recheck && scope !== 'selection') await timed('descend', () => ctx.noteInstances(page, walk.placed.types, rest));
@@ -500,6 +510,10 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     const info = f.componentId ? components.get(f.componentId) : undefined;
     if (info && !info.unchecked?.includes(f.checkId)) (info.unchecked ??= []).push(f.checkId);
   }
+  // Sin las variables de una biblioteca no se sabe cuáles son sus primitivas.
+  if (ctx.missingLibraries.length && settings.enabled.primitive) {
+    for (const info of components.values()) if (!info.unchecked?.includes('primitive')) (info.unchecked ??= []).push('primitive');
+  }
 
   opts.onProgress?.(scanned, kept.length);
   return {
@@ -515,6 +529,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     untokenized,
     failed,
     unread: ctx.unread,
+    missingLibraries: ctx.missingLibraries,
     components: [...components.values()],
     ...(opts.profile ? { timings: { ...timings, walk: Date.now() - t0 - Object.values(timings).reduce((a, b) => a + b, 0) } } : {}),
   };

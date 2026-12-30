@@ -5,6 +5,7 @@ import { AuditContext } from './context';
 import type { FloatKind } from './context';
 import { runAudit } from './audit';
 import { onLibraryProgress } from './library';
+import type { Patience } from './library';
 import { applyFix } from './fixes';
 import { LastFix } from './undo';
 import type { FixedLayer, UndoResult } from './undo';
@@ -21,7 +22,7 @@ const post = (msg: CodeToUI) => figma.ui.postMessage(msg);
 figma.showUI(__html__, { ...PANEL_SIZE, themeColors: true });
 
 /** La auditoría cede el hilo esperando a la UI: así sigue también con Figma tapado. */
-const pauser = uiPause((id) => post({ type: 'pause', id }));
+const pauser = uiPause((id, ms) => post({ type: 'pause', id, ms }));
 
 // La primera vez en un archivo, importar las variables de un kit grande tarda: las 196 de Material 3, 9,9 s. El
 // panel lo dice, para que la auditoría que espera no parezca colgada.
@@ -31,6 +32,12 @@ let settings: Settings = DEFAULT_SETTINGS;
 let busy = false;
 /** Lo pone la UI con "Cancelar"; el recorrido lo mira cada vez que cede el hilo. */
 let cancelRequested = false;
+const shouldStop = () => cancelRequested;
+/**
+ * Con la pestaña del archivo en segundo plano, Figma no contesta al importar variables hasta volver a ella (visto el
+ * 30-12-2026 en Material 3): sin un límite, la auditoría se quedaba en «Preparando…» y no se podía ni cancelar.
+ */
+const patience: Patience = { pause: pauser.pause };
 /** Idioma del sistema, que llega de la UI al arrancar: el sandbox no tiene navigator. */
 let locale: string | null = null;
 
@@ -141,8 +148,9 @@ async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
     const result = await runAudit(scope, settings, {
       lang: lang(),
       onProgress: (scanned, findings) => post({ type: 'progress', phase, scanned, findings }),
-      shouldStop: () => cancelRequested,
+      shouldStop,
       pause: pauser.pause,
+      patience: { ...patience, stop: shouldStop },
     });
     lastWithoutTokens = Object.keys(result.untokenized) as FloatKind[];
     post({ type: 'results', scope, settings, ...result });
@@ -162,9 +170,9 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
   cancelRequested = false;
   try {
     // Sin volver a leer el archivo: la lista se actualiza con los ajustes que ya enseña la UI.
-    const result = await runAudit('page', settings, { lang: lang(), recheck: msg.targets, shouldStop: () => cancelRequested, withoutTokens: lastWithoutTokens, pause: pauser.pause });
+    const result = await runAudit('page', settings, { lang: lang(), recheck: msg.targets, shouldStop, withoutTokens: lastWithoutTokens, pause: pauser.pause, patience: { ...patience, stop: shouldStop } });
     const alive = [...(await findNodes(msg.components)).values()].flatMap((n) => (n && !n.removed ? [{ id: n.id, name: n.name }] : []));
-    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled, failed: result.failed, unread: result.unread, components: result.components, alive });
+    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled, failed: result.failed, unread: result.unread, missingLibraries: result.missingLibraries, components: result.components, alive });
     watchChanges();
   } finally {
     busy = false;
@@ -177,10 +185,15 @@ function pageOf(node: BaseNode): PageNode | null {
   return (cur as PageNode | null) ?? null;
 }
 
+/** La última selección pedida: con las flechas llegan varias seguidas, y una anterior más lenta no debe quedar encima. */
+let selecting = 0;
+
 /** Selecciona las capas de una fila: una, o la misma capa en varias variantes de un set. */
 async function select(nodeIds: string[]): Promise<void> {
+  const turn = ++selecting;
   const found: BaseNode[] = [];
   const nodes = await findNodes(nodeIds);
+  if (turn !== selecting) return;
   for (const id of nodeIds) {
     const node = nodes.get(id);
     if (node && node.type !== 'DOCUMENT') found.push(node);
@@ -193,12 +206,14 @@ async function select(nodeIds: string[]): Promise<void> {
   // Un hallazgo de la propia página (sus modos): se va a ella sin seleccionar nada.
   if (first.type === 'PAGE') {
     if (first !== figma.currentPage) await figma.setCurrentPageAsync(first);
+    if (turn !== selecting) return;
     figma.currentPage.selection = [];
     figma.notify(say({ es: `Está en la propia página «${first.name}»`, en: `It’s on the page "${first.name}" itself` }));
     return;
   }
   const page = pageOf(first);
   if (page && page !== figma.currentPage) await figma.setCurrentPageAsync(page);
+  if (turn !== selecting) return;
   const scene = found.filter((n): n is SceneNode => n.type !== 'PAGE' && pageOf(n) === figma.currentPage);
   figma.currentPage.selection = scene;
   figma.viewport.scrollAndZoomIntoView(scene);
@@ -215,7 +230,7 @@ async function fix(msg: Extract<UIToCode, { type: 'fix' }>): Promise<void> {
   let skipped = 0;
   try {
     const ctx = new AuditContext(settings);
-    await ctx.init();
+    await ctx.init({ patience });
     const nodes = await findNodes(msg.items.map((i) => i.nodeId));
     for (const item of msg.items) {
       try {
@@ -345,7 +360,7 @@ figma.ui.onmessage = async (msg: UIToCode) => {
           }
           if (!msg.silent) figma.notify(say({ es: 'Ajustes guardados', en: 'Settings saved' }));
           const ctx = new AuditContext(settings);
-          await ctx.init();
+          await ctx.init({ patience });
           post({ type: 'collections', collections: ctx.collectionsInfo() });
         });
         break;

@@ -6,6 +6,7 @@ import { findNode } from './nodes';
 import { ignoreKeyOf } from './ignore';
 import { DISABLED_VARIANT, DISABLED_WORD, INTERACTIVE_PATTERN, KIND_NAME, NON_SPATIAL, NOT_A_CONTROL, PRIMITIVE_NAME, fold, named, splitWords, stripAccents, wordsRe } from './names';
 import { libraryVariables } from './library';
+import type { Patience } from './library';
 import type { FloatKind } from './names';
 
 export type { FloatKind } from './names';
@@ -221,6 +222,8 @@ export class AuditContext {
   libraryCollections: VariableCollection[] = [];
   /** Nombre de la biblioteca de cada colección suya, por id. */
   private libraryNames = new Map<string, string>();
+  /** Bibliotecas cuyas variables no han llegado a tiempo, por su nombre; vacío si no se sabe cuáles. */
+  missingLibraries: string[] = [];
   /** Ids de las colecciones que vienen de una biblioteca. */
   private libraryIds = new Set<string>();
   /** Ids de las colecciones que vienen de un kit que usa el archivo (ver `fromKit`). */
@@ -359,9 +362,10 @@ export class AuditContext {
    * Lee las variables y colecciones propias del archivo y, salvo `libraries: false`, también las de sus bibliotecas
    * activadas y las de los kits que usa (ver `libraryVariables`): con ellas se proponen correcciones y se saca la
    * escala como con las propias. Los kits se descubren en `scan`, las capas que se van a recorrer: cada una dice qué
-   * colecciones usa dentro (`resolvedVariableModes`), y leerlo no cuesta casi nada.
+   * colecciones usa dentro (`resolvedVariableModes`), y leerlo no cuesta casi nada. Con `patience`, sigue sin las
+   * bibliotecas que no contesten (`missingLibraries`).
    */
-  async init(opts: { libraries?: boolean; scan?: readonly SceneNode[] } = {}): Promise<void> {
+  async init(opts: { libraries?: boolean; scan?: readonly SceneNode[]; patience?: Patience } = {}): Promise<void> {
     this.collections = await figma.variables.getLocalVariableCollectionsAsync();
     this.localVars = await figma.variables.getLocalVariablesAsync();
     let library: Awaited<ReturnType<typeof libraryVariables>> | null = null;
@@ -378,8 +382,9 @@ export class AuditContext {
         if (!floats.some((v) => this.fitsKind(v, 'spacing')) || !floats.some((v) => this.fitsKind(v, 'radius'))) types.add('FLOAT');
         return types;
       };
-      library = await libraryVariables(new Set(this.collections.map((c) => c.key)), used, missing);
+      library = await libraryVariables(new Set(this.collections.map((c) => c.key)), used, missing, opts.patience);
     }
+    this.missingLibraries = library?.missing ?? [];
     this.localIds = new Set(this.localVars.map((v) => v.id));
     this.brokenVars.clear();
     for (const v of this.localVars) this.varCache.set(v.id, v);

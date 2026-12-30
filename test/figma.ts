@@ -33,6 +33,8 @@ const state = {
   libraries: [] as Array<{ library: string; collection: any; variables: any[]; kit?: boolean }>,
   /** Cuántas variables se han importado, para ver que la caché de la sesión funciona. */
   imports: 0,
+  /** Figma no contesta a esa parte hasta que se resuelva (ver `freezeLibraries`). */
+  frozen: null as { what: 'import' | 'list'; until: Promise<void> } | null,
 };
 
 /**
@@ -46,6 +48,19 @@ export function addLibrary(library: string, collection: any, variables: any[], h
   for (const v of hidden) state.remote.set(v.id, { ...v, remote: true });
 }
 export const importCount = () => state.imports;
+
+/**
+ * Con la pestaña en segundo plano, Figma no contesta hasta volver a ella. `what`: lo que se queda esperando.
+ * Devuelve cómo volver: lo que estaba esperando contesta.
+ */
+export function freezeLibraries(what: 'import' | 'list' = 'import'): () => void {
+  let thaw!: () => void;
+  state.frozen = { what, until: new Promise<void>((r) => (thaw = r)) };
+  return () => {
+    state.frozen = null;
+    thaw();
+  };
+}
 
 /**
  * Un kit de Figma, como el de Material 3: su colección se lista y se importa por su clave como la de una biblioteca,
@@ -235,6 +250,7 @@ export function reset() {
   state.other.clear();
   state.libraries = [];
   state.imports = 0;
+  state.frozen = null;
   clearLibraryCache();
   withModes(page);
   withModes(library);
@@ -278,6 +294,7 @@ export function reset() {
     getVariableCollectionByIdAsync: async (id: string) => state.collections.find((c) => c.id === id) ?? state.other.get(id) ?? null,
     setBoundVariableForPaint: (paint: any, _field: string, v: any) => ({ ...paint, boundVariables: v ? { color: alias(v.id) } : {} }),
     importVariableByKeyAsync: async (key: string) => {
+      if (state.frozen?.what === 'import') await state.frozen.until;
       const found = state.libraries.flatMap((l) => l.variables).find((v) => v.id === key);
       if (!found) throw new Error(`No hay ninguna variable publicada con la clave ${key}`);
       state.imports++;
@@ -287,8 +304,10 @@ export function reset() {
     },
   },
   teamLibrary: {
-    getAvailableLibraryVariableCollectionsAsync: async () =>
-      state.libraries.filter((l) => !l.kit).map((l) => ({ key: l.collection.key, name: l.collection.name, libraryName: l.library })),
+    getAvailableLibraryVariableCollectionsAsync: async () => {
+      if (state.frozen?.what === 'list') await state.frozen.until;
+      return state.libraries.filter((l) => !l.kit).map((l) => ({ key: l.collection.key, name: l.collection.name, libraryName: l.library }));
+    },
     getVariablesInLibraryCollectionAsync: async (key: string) => {
       const found = state.libraries.find((l) => l.collection.key === key);
       // Como en Figma: una colección que no se publica (las primitivas ocultas de una biblioteca) no se puede listar.

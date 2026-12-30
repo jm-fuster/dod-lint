@@ -1,4 +1,4 @@
-import type { CheckId, Settings } from './types';
+import type { CheckId, CollectionInfo, Settings } from './types';
 import { INTERACTIVE_PATTERN } from './names';
 
 export const SETTINGS_KEY = 'dodlint.settings.v1';
@@ -100,6 +100,52 @@ export function settingsEdits(base: Settings, draft: Settings): Partial<Settings
 export function changesAudit(audited: Settings, current: Settings): boolean {
   return Object.keys(settingsEdits(audited, current)).some((key) => key !== 'language');
 }
+
+/** Lo que distingue unos ajustes copiados de cualquier otro texto del portapapeles. */
+const COPIED = 'settings';
+type Named = Pick<CollectionInfo, 'id' | 'name'>;
+
+/**
+ * Los ajustes como texto, para llevarlos a otro archivo: lo que difiere de los valores por defecto, sin el idioma, que
+ * es de cada persona. Las primitivas elegidas a mano van por su nombre, porque los ids cambian de un archivo a otro.
+ */
+export function settingsToText(s: Settings, collections: readonly Named[]): string {
+  const { language: _language, primitiveCollectionIds: _ids, ...file } = settingsEdits(DEFAULT_SETTINGS, s);
+  const primitives = s.primitiveAuto ? undefined : collections.filter((c) => s.primitiveCollectionIds.includes(c.id)).map((c) => c.name);
+  return JSON.stringify({ dodLint: COPIED, ...file, ...(primitives ? { primitiveCollections: primitives } : {}) });
+}
+
+/**
+ * Los ajustes que lleva un texto de `settingsToText`, con el idioma de `current`; null si el texto es otra cosa.
+ * `missing`: las primitivas elegidas a mano que no están en este archivo. Si no está ninguna, se quedan las de aquí.
+ */
+export function settingsFromText(text: string, current: Settings, collections: readonly Named[]): { settings: Settings; missing: string[] } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || (parsed as { dodLint?: unknown }).dodLint !== COPIED) return null;
+  const { primitiveCollections, ...rest } = parsed as Partial<Settings> & { primitiveCollections?: unknown };
+  const settings = mergeSettings(rest, { language: current.language, primitiveCollectionIds: [] });
+  try {
+    new RegExp(settings.interactivePattern, 'i');
+  } catch {
+    return null;
+  }
+  if (settings.primitiveAuto) return { settings, missing: [] };
+  const names = Array.isArray(primitiveCollections) ? primitiveCollections.filter((n): n is string => typeof n === 'string') : [];
+  const missing = names.filter((n) => !collections.some((c) => c.name === n));
+  if (names.length && missing.length === names.length) {
+    settings.primitiveAuto = current.primitiveAuto;
+    settings.primitiveCollectionIds = [...current.primitiveCollectionIds];
+  } else settings.primitiveCollectionIds = collections.filter((c) => names.includes(c.name)).map((c) => c.id);
+  return { settings, missing };
+}
+
+/** Cuántos ajustes cambia una edición; de las reglas, cada una cuenta. */
+export const countEdits = ({ enabled, ...rest }: Partial<Settings>): number => Object.keys(enabled ?? {}).length + Object.keys(rest).length;
 
 /**
  * La Definición de hecho del archivo, la misma para quien lo abra con el plugin. Lleva solo lo que difiere de

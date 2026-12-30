@@ -9,10 +9,10 @@ type Results = Extract<CodeToUI, { type: 'results' }>;
  */
 export type Verdict = 'meets' | 'cancelled' | 'nothing' | 'incomplete' | 'truncated';
 
-export function verdictOf(r: Pick<Results, 'cancelled' | 'scanned' | 'failed' | 'unread' | 'truncated'>): Verdict {
+export function verdictOf(r: Pick<Results, 'cancelled' | 'scanned' | 'failed' | 'unread' | 'truncated' | 'missingLibraries'>): Verdict {
   if (r.cancelled) return 'cancelled';
   if (!r.scanned) return 'nothing';
-  if (r.unread || Object.values(r.failed ?? {}).some(Boolean)) return 'incomplete';
+  if (r.unread || r.missingLibraries?.length || Object.values(r.failed ?? {}).some(Boolean)) return 'incomplete';
   if (r.truncated.length) return 'truncated';
   return 'meets';
 }

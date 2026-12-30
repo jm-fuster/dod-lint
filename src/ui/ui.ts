@@ -1,7 +1,7 @@
 // Interfaz del plugin. Se renderiza entera a partir de `state` en cada cambio,
 // conservando scroll y foco para que el re-render sea invisible.
 import type { CategoryId, CheckId, CheckMeta, CodeToUI, CollectionInfo, ComponentInfo, Finding, FixItem, Scope, Settings, Severity, UIToCode } from '../types';
-import { DEFAULT_SETTINGS, changesAudit, mergeSettings, settingsEdits } from '../settings';
+import { DEFAULT_SETTINGS, changesAudit, countEdits, mergeSettings, settingsEdits, settingsFromText, settingsToText } from '../settings';
 import { resolveLang } from '../i18n';
 import type { Lang, LanguageSetting, Text } from '../i18n';
 import { isPlacedKey } from '../ignore';
@@ -61,6 +61,10 @@ interface State {
   draft: Settings | null;
   /** Patrón de nombres a medio escribir que no compila: se conserva para corregirlo y no deja guardar. */
   badPattern: string | null;
+  /** Qué ha pasado con los ajustes pegados de otro archivo. */
+  pasted: { ok: boolean; text: string } | null;
+  /** Los ajustes, como texto a la vista para copiarlo a mano: Figma no ha dejado copiarlos. */
+  copyByHand: string | null;
   /** Tras una auditoría, llevar la vista al principio de los resultados. */
   scrollToResults: boolean;
   /** Reglas con la descripción abierta en ajustes. */
@@ -107,6 +111,8 @@ const state: State = {
   error: null,
   draft: null,
   badPattern: null,
+  pasted: null,
+  copyByHand: null,
   scrollToResults: false,
   rulesInfo: new Set(),
   severities: new Set<Severity>(['error', 'warning']),
@@ -273,8 +279,9 @@ window.onmessage = (event: MessageEvent) => {
   if (!msg) return;
   switch (msg.type) {
     case 'pause':
-      // La auditoría ha cedido el hilo y espera la vuelta: se contesta enseguida, sin redibujar.
-      post({ type: 'resume', id: msg.id });
+      // La auditoría ha cedido el hilo y espera la vuelta: se contesta enseguida o cuando diga, sin redibujar.
+      if (msg.ms) setTimeout(() => post({ type: 'resume', id: msg.id }), msg.ms);
+      else post({ type: 'resume', id: msg.id });
       return;
     case 'ready':
       state.ready = true;
@@ -321,8 +328,16 @@ window.onmessage = (event: MessageEvent) => {
         const [n, s] = [msg.findings.filter((f) => !f.ignored).length, msg.scanned];
         const notes: string[] = [];
         if (msg.cancelled) notes.push(tx({ es: `Auditoría cancelada: resultados parciales de ${layersText(s)}.`, en: `Audit cancelled: partial results from ${layersText(s)}.` }));
+        // Arriba, y no solo al final de la lista. Sin hallazgos, ya lo dice el resultado.
+        else if (msg.missingLibraries?.length && msg.findings.length) {
+          const from = librariesText(msg.missingLibraries);
+          notes.push(tx({
+            es: `Figma no ha cargado a tiempo las variables ${from}: faltan las correcciones que las usan. Vuelve a auditar con este archivo a la vista.`,
+            en: `Figma didn’t load the variables ${from} in time, so the fixes that use them are missing. Audit again with this file in view.`,
+          }));
+        }
         if (notes.length) state.notice = notes.join(' ');
-        announce(tx({ es: `Auditoría terminada: ${findingsText(n)} en ${layersText(s)}`, en: `Audit finished: ${findingsText(n)} in ${layersText(s)}` }));
+        announce([tx({ es: `Auditoría terminada: ${findingsText(n)} en ${layersText(s)}`, en: `Audit finished: ${findingsText(n)} in ${layersText(s)}` }), ...notes].join('. '));
       }
       break;
     case 'fixed': {
@@ -399,6 +414,8 @@ window.onmessage = (event: MessageEvent) => {
       if (state.results) {
         state.results.failed = mergeFailed(state.results.failed, msg.failed);
         state.results.unread = Math.max(state.results.unread ?? 0, msg.unread ?? 0);
+        // Lo que faltó en la auditoría sigue faltando en las capas que no se han vuelto a mirar.
+        state.results.missingLibraries = [...new Set([...(state.results.missingLibraries ?? []), ...(msg.missingLibraries ?? [])])];
         if (msg.alive) state.results.components = mergeComponents(state.results.components ?? [], msg.alive, msg.components ?? []);
       }
       state.stale = false;
@@ -782,8 +799,8 @@ function buildReport(): string {
     for (const c of orderedChecks()) for (const f of ignored.filter((i) => i.checkId === c.id)) lines.push(`- ${tx(c.title)} · ${line(f)}`);
     lines.push('');
   }
-  const untokenized = untokenizedTexts(r.untokenized);
-  const failures = failureTexts(r);
+  const untokenized = untokenizedTexts(r);
+  const failures = [...missingLibraryTexts(r), ...failureTexts(r)];
   const unmeasured = skippedLayers(r);
   if (unmeasured || untokenized.length || failures.length) {
     lines.push(tx({ es: '## No evaluado', en: '## Not evaluated' }));
@@ -805,21 +822,76 @@ function buildReport(): string {
   return lines.join('\n');
 }
 
-async function copyReport() {
-  const text = buildReport();
-  const copied = tx({ es: 'Informe copiado al portapapeles', en: 'Report copied to the clipboard' });
+/** Copia lo que hay en un campo de texto, y lo deja seleccionado por si hay que copiarlo a mano. Devuelve si ha podido. */
+async function copyFrom(field: HTMLTextAreaElement): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
-    post({ type: 'notify', message: copied });
-    return;
+    await navigator.clipboard.writeText(field.value);
+    return true;
   } catch {
-    // El iframe del plugin suele denegar la Clipboard API: se usa el textarea como alternativa.
+    // El iframe del plugin suele denegar la Clipboard API: se copia lo seleccionado, como con el teclado.
   }
-  const ta = document.getElementById('report-text') as HTMLTextAreaElement | null;
-  if (!ta) return;
-  ta.focus();
-  ta.select();
-  const ok = document.execCommand('copy');
+  field.focus();
+  field.select();
+  return document.execCommand('copy');
+}
+
+/** Copia los ajustes que se ven, también los que aún no se han guardado, para pegarlos en otro archivo. */
+async function copySettings() {
+  if (!state.draft) return;
+  const back = document.activeElement as HTMLElement | null;
+  const field = document.createElement('textarea');
+  field.className = 'sr-only';
+  field.value = settingsToText(state.draft, state.collections);
+  app.append(field);
+  const ok = await copyFrom(field);
+  field.remove();
+  back?.focus({ preventScroll: true });
+  if (ok) {
+    const message = tx({ es: 'Ajustes copiados. Pégalos en los ajustes de DoD Lint del otro archivo.', en: 'Settings copied. Paste them into DoD Lint’s settings in the other file.' });
+    post({ type: 'notify', message });
+    announce(message);
+  }
+  state.copyByHand = ok ? null : field.value;
+  render();
+  // El campo dice qué hacer con él, y ya está seleccionado.
+  const byHand = document.getElementById('f-by-hand') as HTMLInputElement | null;
+  byHand?.focus();
+  byHand?.select();
+}
+
+/** Deja en el borrador los ajustes pegados: se ven, y no se guardan hasta pulsar Guardar. */
+function pasteSettings(text: string) {
+  if (!state.draft || !state.settings) return;
+  const read = settingsFromText(text, state.draft, state.collections);
+  if (!read) {
+    state.pasted = {
+      ok: false,
+      text: tx({ es: 'Ese texto no son unos ajustes de DoD Lint. Cópialos con «Copiar ajustes» en el otro archivo.', en: 'That text isn’t a set of DoD Lint settings. Copy them with “Copy settings” in the other file.' }),
+    };
+  } else {
+    const n = countEdits(settingsEdits(state.settings, read.settings));
+    state.draft = read.settings;
+    state.badPattern = null;
+    const names = read.missing.map((name) => tx({ es: `«${name}»`, en: `“${name}”` })).join(', ');
+    state.pasted = {
+      ok: true,
+      text:
+        (n
+          ? tx({ es: `Pegados, con ${n} ${n === 1 ? 'cambio' : 'cambios'}. Revísalos y pulsa Guardar.`, en: `Pasted, with ${n} ${n === 1 ? 'change' : 'changes'}. Review them and press Save.` })
+          : tx({ es: 'Son los mismos que ya tiene este archivo.', en: 'They’re the same ones this file already has.' })) +
+        (names ? tx({ es: ` En este archivo no hay ninguna colección ${names}: revisa las primitivas.`, en: ` This file has no ${names} collection: check the primitive ones.` }) : ''),
+    };
+  }
+  announce(state.pasted.text);
+  render();
+  document.getElementById('f-paste-help')?.scrollIntoView({ block: 'nearest' });
+}
+
+async function copyReport() {
+  const copied = tx({ es: 'Informe copiado al portapapeles', en: 'Report copied to the clipboard' });
+  const field = document.getElementById('report-text') as HTMLTextAreaElement | null;
+  if (!field) return;
+  const ok = await copyFrom(field);
   const manual = tx({ es: 'No se pudo copiar automáticamente: el texto queda seleccionado, pulsa Ctrl/Cmd+C', en: 'Couldn’t copy automatically: the text is selected, press Ctrl/Cmd+C' });
   post({ type: 'notify', message: ok ? copied : manual });
 }
@@ -1140,11 +1212,35 @@ function renderRunning(): string {
     </div>`;
 }
 
+/** De qué bibliotecas; sin nombre, es que Figma ni siquiera dijo cuáles hay. */
+function librariesText(missing: string[]): string {
+  const names = missing.filter(Boolean);
+  return names.length
+    ? tx({ es: `de ${names.map((n) => `«${n}»`).join(', ')}`, en: `from ${names.map((n) => `“${n}”`).join(', ')}` })
+    : tx({ es: 'de las bibliotecas', en: 'from the libraries' });
+}
+
+/** Las bibliotecas que no contestaron a tiempo, y qué le falta a la lista por eso. Vacío si no falta ninguna. */
+function missingLibraryTexts(r: NonNullable<State['results']>): string[] {
+  if (!r.missingLibraries?.length) return [];
+  const from = librariesText(r.missingLibraries);
+  return [
+    tx({
+      es: `Figma no ha cargado a tiempo las variables ${from}: faltan las correcciones que las usan, y no se sabe si se enlazan primitivas. Vuelve a auditar con este archivo a la vista`,
+      en: `Figma didn’t load the variables ${from} in time: the fixes that use them are missing, and links to primitives can’t be told apart. Audit again with this file in view`,
+    }),
+  ];
+}
+
 /** Lo escrito a mano que no se avisa capa a capa porque no se usan variables de ese tipo. */
-function untokenizedTexts(u: Partial<Record<'spacing' | 'radius', number>> | undefined): string[] {
+function untokenizedTexts(results: NonNullable<State['results']>): string[] {
   const out: string[] = [];
-  const s = u?.spacing ?? 0;
-  const r = u?.radius ?? 0;
+  const s = results.untokenized?.spacing ?? 0;
+  const r = results.untokenized?.radius ?? 0;
+  if ((s || r) && results.missingLibraries?.length) {
+    // Que no haya variables de ese tipo no se sabe: pueden estar en la biblioteca que falta.
+    return [tx({ es: `Sin esas variables, ${num(s + r)} medidas escritas a mano (padding, gap o radio) no se avisan una a una`, en: `Without those variables, ${num(s + r)} hand-typed values (padding, gap or radius) aren’t flagged one by one` })];
+  }
   if (s) {
     out.push(
       s === 1
@@ -1257,7 +1353,7 @@ function renderRow(row: Row, within?: ComponentInfo): string {
       : v
         ? tx({ es: 'Ignorar esta regla en estas capas', en: 'Ignore this rule on these layers' })
         : tx({ es: 'Ignorar esta regla en esta capa', en: 'Ignore this rule on this layer' });
-  const selectLabel = v ? tx({ es: `Seleccionar las ${row.nodeIds.length} en el lienzo`, en: `Select the ${row.nodeIds.length} on canvas` }) : tx({ es: 'Seleccionar en el lienzo', en: 'Select on canvas' });
+  const selectLabel = `${v ? tx({ es: `Seleccionar las ${row.nodeIds.length} en el lienzo`, en: `Select the ${row.nodeIds.length} on canvas` }) : tx({ es: 'Seleccionar en el lienzo', en: 'Select on canvas' })} · ${tx({ es: '↑ y ↓, otro hallazgo', en: '↑ and ↓, another finding' })}`;
   const current = state.active === row.key;
   // El nombre de cada botón dice de qué fila es: con el mismo en todas, el lector no las distingue.
   const about = `${v ? placeText : f.nodeName}, ${parts.title}`;
@@ -1370,7 +1466,7 @@ function renderResults(): string {
   if (!ignoredTotal) state.showIgnored = false;
   // Lo que se ve: los hallazgos vigentes o, con el filtro de ignorados, solo los ignorados.
   const pool = state.findings.filter((f) => !!f.ignored === state.showIgnored);
-  const skipped = [...failureTexts(r), skippedContrastText(r), ...untokenizedTexts(r.untokenized)].filter(Boolean).map((t) => `. ${t}`).join('');
+  const skipped = [...missingLibraryTexts(r), ...failureTexts(r), skippedContrastText(r), ...untokenizedTexts(r)].filter(Boolean).map((t) => `. ${esc(t)}`).join('');
   // Sin nada por corregir, pero solo se da por bueno lo que se ha revisado entero (ver `verdictOf`).
   const verdict = (detail: string) => {
     const kind = verdictOf(r);
@@ -1438,9 +1534,9 @@ function renderResults(): string {
 
   const notes: string[] = [];
   if (r.truncated.length) notes.push(tx({ es: 'Algunas comprobaciones se cortaron: caben 1.000 hallazgos de cada una en los componentes y otros 1.000 fuera.', en: 'Some checks were cut off: each one lists up to 1,000 findings in components and 1,000 elsewhere.' }));
-  for (const t of failureTexts(r)) notes.push(`${esc(t)}.`);
+  for (const t of [...missingLibraryTexts(r), ...failureTexts(r)]) notes.push(`${esc(t)}.`);
   if (skippedLayers(r)) notes.push(`${skippedContrastText(r)}.`);
-  for (const t of untokenizedTexts(r.untokenized)) notes.push(`${t}.`);
+  for (const t of untokenizedTexts(r)) notes.push(`${t}.`);
   const foot = notes.length ? `<div class="notes">${notes.join(' ')}</div>` : '';
   if (byComponentNow()) return `${filters}${renderComponents()}${foot}`;
 
@@ -1506,8 +1602,8 @@ function renderSettings(): string {
     <div class="body">
     ${renderError()}
     <p class="help settings-note">${tx({
-      es: 'Estos ajustes se guardan en el archivo y valen para todo el que lo abra con DoD Lint. El idioma, solo para ti.',
-      en: 'These settings are saved in the file and apply to everyone who opens it with DoD Lint. The language is just for you.',
+      es: 'Estos ajustes se guardan en el archivo y valen para todo el que lo abra con DoD Lint. El idioma, solo para ti. Al final puedes llevarlos a otro archivo.',
+      en: 'These settings are saved in the file and apply to everyone who opens it with DoD Lint. The language is just for you. At the end, you can take them to another file.',
     })}</p>
     <div class="section rules-section">
       <h2 class="section-title">${tx({ es: 'Reglas', en: 'Rules' })} <span class="muted">${tx({ es: `${on} de ${state.checks.length} activas`, en: `${on} of ${state.checks.length} on` })}</span></h2>
@@ -1557,6 +1653,14 @@ function renderSettings(): string {
         es: 'Si un padding de 10 no existe como variable pero sí 12, la corrección lo mueve a 12 y lo enlaza. Cambia la medida, así que viene desactivado: sin esto solo se enlazan coincidencias exactas, y del resto se dice el paso más cercano.',
         en: 'If there’s no variable for a padding of 10 but there is one for 12, the fix moves it to 12 and binds it. It changes the measurement, so it’s off by default: without it, only exact matches are bound, and the rest show the nearest step.',
       })}
+    </div>
+    <div class="section">
+      <h2 class="section-title">${tx({ es: 'Los mismos ajustes en otro archivo', en: 'The same settings in another file' })}</h2>
+      <div class="field"><button class="secondary" data-action="copy-settings" aria-describedby="f-copy-help">${tx({ es: 'Copiar ajustes', en: 'Copy settings' })}</button><span class="help" id="f-copy-help">${tx({ es: 'Los que ves aquí, menos el idioma.', en: 'The ones you see here, except the language.' })}</span></div>
+      ${state.copyByHand === null ? '' : `<div class="field"><label for="f-by-hand">${tx({ es: 'Figma no ha dejado copiarlos: pulsa Ctrl+C (Cmd+C en Mac)', en: 'Figma didn’t allow copying them: press Ctrl+C (Cmd+C on Mac)' })}</label><input id="f-by-hand" type="text" readonly value="${esc(state.copyByHand)}"/></div>`}
+      <div class="field"><label for="f-paste">${tx({ es: 'Pegar los de otro archivo', en: 'Paste the ones from another file' })}</label><input id="f-paste" type="text" autocomplete="off" data-action="paste-settings" placeholder="${tx({ es: 'Pega aquí lo copiado', en: 'Paste what you copied here' })}" aria-invalid="${state.pasted?.ok === false}" aria-describedby="f-paste-help"/><span class="${state.pasted ? (state.pasted.ok ? 'field-ok' : 'field-error') : 'help'}" id="f-paste-help">${
+        state.pasted ? esc(state.pasted.text) : tx({ es: 'Sustituyen a los de arriba. No se guardan hasta que pulses Guardar.', en: 'They replace the ones above. Nothing is saved until you press Save.' })
+      }</span></div>
     </div>
     </div>
     <div class="footer">
@@ -1670,6 +1774,45 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
+let selectTimer = 0;
+/** Marca una fila y selecciona sus capas en el lienzo, enseguida o pasados `wait` ms si no se pasa antes a otra. */
+function selectRow(button: HTMLElement, wait = 0) {
+  const row = rowIndex.get(button.dataset.key!);
+  if (!row) return;
+  state.active = row.key;
+  clearTimeout(selectTimer);
+  const go = () => post({ type: 'select', nodeIds: row.nodeIds });
+  if (wait) selectTimer = window.setTimeout(go, wait);
+  else go();
+  // Solo cambia la fila marcada: con miles de hallazgos, redibujar la lista en cada clic se notaba.
+  app.querySelectorAll('.finding-row.current').forEach((r) => {
+    r.classList.remove('current');
+    r.querySelector('.finding')?.setAttribute('aria-current', 'false');
+  });
+  button.closest('.finding-row')?.classList.add('current');
+  button.setAttribute('aria-current', 'true');
+}
+
+/** Por dónde pasan las flechas: los títulos de los grupos, que se abren con Intro, los hallazgos y «Mostrar más». */
+const STOPS = '.group-toggle:not(:disabled), .finding, .more';
+
+// ↑ y ↓ van de hallazgo en hallazgo y lo seleccionan en el lienzo. Con el tabulador había que pasar por los dos o tres
+// botones de cada fila. También valen desde la búsqueda y los filtros, para bajar a la lista.
+document.addEventListener('keydown', (ev) => {
+  if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || ev.isComposing) return;
+  const from = ev.target as HTMLElement | null;
+  if (state.view !== 'main' || !state.results || !from?.closest?.('.body')) return;
+  const stops = Array.from(app.querySelectorAll<HTMLElement>(STOPS));
+  const side = ev.key === 'ArrowDown' ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+  // Desde un botón de la fila, ↓ va a la fila siguiente y ↑ al hallazgo de la suya.
+  const onSide = (stop: HTMLElement) => stop !== from && !!(from.compareDocumentPosition(stop) & side);
+  const next = ev.key === 'ArrowDown' ? stops.find(onSide) : stops.reverse().find(onSide);
+  if (!next) return;
+  ev.preventDefault();
+  next.focus();
+  // Con la tecla pulsada se pasa de largo por muchas: el lienzo solo va a la última.
+  if (next.matches('.finding')) selectRow(next, 120);
+});
 
 function bind() {
   app.querySelectorAll<HTMLElement>('[data-action]').forEach(bindAction);
@@ -1687,6 +1830,20 @@ function bindAction(el: HTMLElement) {
       // Con miles de hallazgos, cada filtrado cuesta: se espera a que pare de escribir.
       clearTimeout(queryTimer);
       queryTimer = window.setTimeout(render, 150);
+    });
+    return;
+  }
+  if (action === 'paste-settings') {
+    const field = el as HTMLInputElement;
+    field.addEventListener('paste', (ev) => {
+      const text = ev.clipboardData?.getData('text/plain').trim();
+      if (!text) return;
+      ev.preventDefault();
+      pasteSettings(text);
+    });
+    // Arrastrado, o escrito y con Intro.
+    field.addEventListener('change', () => {
+      if (field.value.trim()) pasteSettings(field.value);
     });
     return;
   }
@@ -1789,20 +1946,9 @@ function bindAction(el: HTMLElement) {
         app.querySelectorAll<HTMLElement>('.body button')[at]?.focus({ preventScroll: true });
         break;
       }
-      case 'select': {
-        const row = rowIndex.get(el.dataset.key!);
-        if (!row) break;
-        state.active = row.key;
-        post({ type: 'select', nodeIds: row.nodeIds });
-        // Solo cambia la fila marcada: con miles de hallazgos, redibujar la lista en cada clic se notaba.
-        app.querySelectorAll('.finding-row.current').forEach((r) => {
-          r.classList.remove('current');
-          r.querySelector('.finding')?.setAttribute('aria-current', 'false');
-        });
-        el.closest('.finding-row')?.classList.add('current');
-        el.setAttribute('aria-current', 'true');
+      case 'select':
+        selectRow(el);
         break;
-      }
       case 'fix':
         fixGroup(el.dataset.id as CheckId, el.dataset.group);
         break;
@@ -1827,6 +1973,8 @@ function bindAction(el: HTMLElement) {
         if (state.view !== 'settings') {
           state.draft = null;
           state.badPattern = null;
+          state.pasted = null;
+          state.copyByHand = null;
         }
         render();
         break;
@@ -1850,6 +1998,8 @@ function bindAction(el: HTMLElement) {
           }
         }
         state.draft = null;
+        state.pasted = null;
+        state.copyByHand = null;
         focusNext = viewFocus('settings', 'main');
         state.view = 'main';
         render();
@@ -1858,8 +2008,13 @@ function bindAction(el: HTMLElement) {
         focusNext = viewFocus('settings', 'main');
         state.draft = null;
         state.badPattern = null;
+        state.pasted = null;
+        state.copyByHand = null;
         state.view = 'main';
         render();
+        break;
+      case 'copy-settings':
+        void copySettings();
         break;
       case 'copy-report':
         void copyReport();

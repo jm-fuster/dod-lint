@@ -87,7 +87,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 
 1. Consigue DoD Lint en [Figma Community](https://www.figma.com/community/plugin/1687960342520583098), abre un archivo de diseño y ejecuta **Plugins → DoD Lint**.
 2. Elige qué auditar: **Selección**, **Página** o **Archivo** (todas las páginas).
-3. Pulsa **Auditar**. Las reglas que se pasan están en **Ajustes** (el icono de los deslizadores) y se guardan en el archivo, así que quien lo abra con DoD Lint audita con la misma Definición de hecho.
+3. Pulsa **Auditar**. Las reglas que se pasan están en **Ajustes** (el icono de los deslizadores) y se guardan en el archivo, así que quien lo abra con DoD Lint audita con la misma Definición de hecho. Al final de los ajustes puedes copiarlos a otro archivo.
 4. Pulsa un hallazgo para seleccionar su capa en el lienzo.
 5. Corrige con «Corregir las N» o con la llave inglesa de una fila, o ignora el hallazgo con el ojo tachado.
 6. Cambia la lista de **Reglas** a **Componentes** para ver cuántos cumplen la Definición de hecho y qué le falta a cada uno.

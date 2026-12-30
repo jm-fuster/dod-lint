@@ -4,15 +4,16 @@
  * quedaba parada hasta volver a Figma. Los mensajes con la UI sí llegan. Mientras se espera la vuelta, Figma pinta
  * y atiende lo que la UI haya mandado antes, como Cancelar.
  */
-export function uiPause(send: (id: number) => void, fallbackMs = 500) {
+export function uiPause(send: (id: number, ms: number) => void, fallbackMs = 500) {
   let seq = 0;
   const waiting = new Map<number, () => void>();
   return {
     /**
-     * Cede hasta que la UI conteste, que es enseguida. Si no contestara, sigue a los `fallbackMs` (con Figma a la
-     * vista): una espera larga en cada pausa haría eterna una auditoría de un minuto, que hace cientos.
+     * Cede hasta que la UI conteste, que es enseguida o, con `ms`, pasado ese tiempo: su reloj sí anda con Figma
+     * tapado. Si no contestara, sigue a los `fallbackMs` (con Figma a la vista): una espera larga en cada pausa haría
+     * eterna una auditoría de un minuto, que hace cientos.
      */
-    pause(): Promise<void> {
+    pause(ms = 0): Promise<void> {
       const id = ++seq;
       return new Promise<void>((resolve) => {
         const done = () => {
@@ -20,9 +21,9 @@ export function uiPause(send: (id: number) => void, fallbackMs = 500) {
           clearTimeout(timer);
           resolve();
         };
-        const timer = setTimeout(done, fallbackMs);
+        const timer = setTimeout(done, ms + fallbackMs);
         waiting.set(id, done);
-        send(id);
+        send(id, ms);
       });
     },
     /** La respuesta de la UI a la pausa `id`. Una que ya no se espera no hace nada. */

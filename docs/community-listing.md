@@ -54,7 +54,7 @@ Free
 Everything is free: selection, page and whole-file audits with all 17 checks, fixes and the Markdown report.
 
 Private by design
-DoD Lint runs entirely inside Figma and has no network access. Your language stays in Figma's local plugin storage. The settings and the findings you ignore are saved in the file itself, so the whole team audits with the same Definition of Done.
+DoD Lint runs entirely inside Figma and has no network access. Your language stays in Figma's local plugin storage. The settings and the findings you ignore are saved in the file itself, so the whole team audits with the same Definition of Done, and you can copy the settings to other files.
 
 Languages: the interface is in English and Spanish. Component, state and size names are recognized in English, Spanish, French, German, Portuguese and Italian.
 

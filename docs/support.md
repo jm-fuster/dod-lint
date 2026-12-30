@@ -81,13 +81,15 @@ The switch appears when the audit covers at least one whole component. Ignored f
 
 Everything except the language is saved in the file, so everyone who opens it with DoD Lint audits with the same settings.
 
+To use them in another file, press **Copy settings** at the end of the settings, and paste them in the same place in the other file. You see them before they're saved. The language isn't copied, and primitive collections you picked yourself are matched by name.
+
 ## FAQ
 
 **Does DoD Lint change my file?**
 Only when you click Fix, ignore a finding or save the settings. Audits only read. Ignored findings and settings go into the file's plugin data, which doesn't change any layer.
 
 **How long does an audit take?**
-Under 1 ms per layer: the 20,000 layers of the Buttons page in Material 3 take about 16 seconds, and a page with 3,000 layers a few seconds. The first audit in a file can take longer while the variables of its libraries load. You can switch to another window while it runs, and it keeps going, except for that first load of library variables, which waits until Figma is back in front. **Cancel** stops it at any point.
+Under 1 ms per layer: the 20,000 layers of the Buttons page in Material 3 take about 16 seconds, and a page with 3,000 layers a few seconds. The first audit in a file can take longer while the variables of its libraries load. You can switch to another window while it runs, and it keeps going. Only that first load of library variables needs the file in view: if they haven't arrived after 15 seconds without progress, the audit goes on without them and says which library is missing. **Cancel** stops it at any point.
 
 **How do I ignore a finding?**
 Click the crossed-out eye on its row, left of the fix button: that rule is ignored on that layer, for anyone who opens the file with DoD Lint. Ignored findings don't count, aren't fixed and are listed apart in the report. Click "Ignored" to see them, and the eye to bring one back. Right after ignoring, the notice at the bottom can undo it too. For text inside instances, which is listed once, it ignores that component text in all its instances.
@@ -96,7 +98,7 @@ Click the crossed-out eye on its row, left of the fix button: that rule is ignor
 The list starts with errors and warnings. Click **Info** to see the rest: notes that don't break the Definition of Done, such as placeholder text that is a property's default value, or an instance detached from a component that was deleted. If only info findings are left, the list says the Definition of Done is met.
 
 **Why doesn't it say the Definition of Done is met if there are no findings?**
-Because something wasn't checked: the audit was cancelled, there were no layers to audit, a check failed on some layer, or it was cut off at 1,000 findings. The message says which. Those 1,000 are counted separately inside components and everywhere else, and ignored findings don't count.
+Because something wasn't checked: the audit was cancelled, there were no layers to audit, a check failed on some layer, the variables of a library didn't load in time, or it was cut off at 1,000 findings. The message says which. Those 1,000 are counted separately inside components and everywhere else, and ignored findings don't count.
 
 **Why does a row say "18 of 36 variants"?**
 The same finding on the same layer in several variants of a set is listed once. Clicking the row selects all those layers, so you can fix them together in Figma; its fix button fixes them all and the eye ignores them all.
@@ -136,7 +138,7 @@ Yes. The color and number variables of the libraries enabled in the file count l
 Figma's UI kits (Material 3, Simple Design System…) count too when the file uses one of their components, but only for what the file and its libraries don't have of their own: colors, spacing or radius. A stray Material 3 component in a file with its own colors doesn't change anything. The first time in a file, a large kit can take about ten seconds to load.
 
 **Can I use it with the keyboard or a screen reader?**
-Everything in the panel can be done with the keyboard. After you fix or ignore a finding, the focus moves to the next one. To resize the window without dragging, go to its bottom right corner with Tab and use the arrow keys, or press Enter to switch between two sizes. Errors, warnings and info findings have different shapes as well as colors, and screen readers get their names. If something doesn't work with your setup, [open an issue](https://github.com/jm-fuster/dod-lint/issues).
+Everything in the panel can be done with the keyboard. In the results, the up and down arrows go from one finding to the next and select it on the canvas; they also go through the headings, which open with Enter. After you fix or ignore a finding, the focus moves to the next one. To resize the window without dragging, go to its bottom right corner with Tab and use the arrow keys, or press Enter to switch between two sizes. Errors, warnings and info findings have different shapes as well as colors, and screen readers get their names. If something doesn't work with your setup, [open an issue](https://github.com/jm-fuster/dod-lint/issues).
 
 **Is DoD Lint free?**
 Yes, all of it: selection, page and whole-file audits, with every check, fixes and the Markdown report.

@@ -1,8 +1,10 @@
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLUE, addCollection, addKit, addLibrary, alias, audit, collection, color, context, float, importCount, node, place, reset, solid, useVariables } from './figma';
+import { BLUE, addCollection, addKit, addLibrary, alias, audit, collection, color, context, float, freezeLibraries, importCount, node, place, reset, solid, useVariables } from './figma';
 import { onLibraryProgress } from '../src/library';
 import { applyFix } from '../src/fixes';
+import { verdictOf } from '../src/ui/verdict';
 
 // Un archivo de producto que usa las variables de su biblioteca, como el de prueba con FlySplit publicada como
 // biblioteca (octubre de 2026): sin variables propias, el plugin no proponía nada ni conocía la escala.
@@ -215,4 +217,120 @@ test('de un kit no se importa lo que el archivo ya tiene: con colores y escala p
   place([node('FRAME', { name: 'Boceto', resolvedVariableModes: { KS: 'value' } })]);
   await audit();
   assert.equal(importCount(), 0);
+});
+
+// ---------- Bibliotecas que no contestan ----------
+// Con la pestaña en segundo plano, Figma no contesta al importar hasta volver a ella (visto el 30-12-2026 en la página
+// Examples de Material 3): la auditoría se quedaba en «Preparando…» para siempre y sin poder cancelarla.
+
+/** Una espera con el reloj simulado: cada pausa lo adelanta. `waited` dice cuánto se ha esperado. */
+function clock(t: TestContext) {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const start = Date.now();
+  let stop = false;
+  return {
+    patience: {
+      pause: async (ms: number) => {
+        await new Promise((r) => setImmediate(r));
+        t.mock.timers.tick(ms);
+      },
+      stop: () => stop,
+    },
+    cancel: () => (stop = true),
+    waited: () => Date.now() - start,
+  };
+}
+
+/** Una pantalla que usa el fondo de FlySplit escrito a mano y un padding fuera de tokens. */
+const flySplitScreen = () =>
+  place([node('COMPONENT', { name: 'Tarjeta', fills: [solid(CANVAS)], layoutMode: 'VERTICAL', paddingLeft: 16, paddingRight: 16, paddingTop: 16, paddingBottom: 16 }, [node('RECTANGLE')])]);
+
+test('si la biblioteca no contesta, la auditoría sigue sin ella a los 15 s y dice cuál falta', async (t) => {
+  flySplitLibrary();
+  flySplitScreen();
+  const { patience, waited } = clock(t);
+  const thaw = freezeLibraries();
+  const first = await audit({}, { patience });
+  assert.deepEqual(first.missingLibraries, ['FlySplit']);
+  assert.ok(waited() >= 15_000 && waited() < 17_000, String(waited()));
+  assert.equal(first.findings.find((f) => f.checkId === 'color')?.message, 'Relleno #F8FAFC sin token');
+  // No se afirma lo que no se sabe: ni que se cumpla, ni que no haya primitivas, ni que no se usen tokens.
+  assert.equal(verdictOf(first), 'incomplete');
+  assert.deepEqual(first.components[0].unchecked?.sort(), ['primitive', 'spacing']);
+
+  // La siguiente no vuelve a esperar 15 s a lo que ya estaba parado, y lo corregido tampoco.
+  const before = waited();
+  await audit({}, { patience });
+  assert.ok(waited() - before < 4_000, String(waited() - before));
+
+  // Al volver a la pestaña, lo que estaba esperando llega y ya cuenta: no se importa dos veces.
+  thaw();
+  await new Promise((r) => setImmediate(r));
+  const last = await audit({}, { patience });
+  assert.deepEqual(last.missingLibraries, []);
+  assert.equal(last.findings.find((f) => f.checkId === 'color')?.message, 'Relleno #F8FAFC sin token (coincide con color/bg/canvas)');
+  assert.equal(importCount(), 3);
+});
+
+test('se puede cancelar mientras se espera a la biblioteca', async (t) => {
+  flySplitLibrary();
+  flySplitScreen();
+  const { patience, waited, cancel } = clock(t);
+  freezeLibraries();
+  cancel();
+  const result = await audit({}, { patience });
+  assert.deepEqual([result.cancelled, result.scanned], [true, 0]);
+  assert.ok(waited() < 1_000, String(waited()));
+  assert.equal(verdictOf(result), 'cancelled');
+});
+
+test('mientras avanza se espera lo que haga falta, aunque en total sean más de 15 s', async (t) => {
+  reset();
+  // 120 variables, en cinco tandas de 4 s cada una: 20 s.
+  const many = Array.from({ length: 120 }, (_, i) => color(`LM:${i}`, `color/${i}`, 'LM', { value: { r: i / 255, g: 0, b: 0, a: 1 } }));
+  addLibrary('Grande', collection('LM', 'Color'), many);
+  place([node('FRAME', { name: 'Pantalla' })]);
+  const { patience, waited } = clock(t);
+  const api = (globalThis as any).figma.variables;
+  const original = api.importVariableByKeyAsync;
+  let asked = 0;
+  api.importVariableByKeyAsync = async (key: string) => {
+    const until = Date.now() + 4_000;
+    asked++;
+    while (Date.now() < until) await new Promise((r) => setImmediate(r));
+    return original(key);
+  };
+  try {
+    const result = await audit({}, { patience });
+    assert.deepEqual([result.missingLibraries, asked], [[], 120]);
+    assert.ok(waited() >= 20_000, String(waited()));
+  } finally {
+    api.importVariableByKeyAsync = original;
+  }
+});
+
+test('si Figma ni siquiera dice qué bibliotecas hay, se usan las que ya se conocían; sin ninguna, se dice', async (t) => {
+  flySplitLibrary();
+  flySplitScreen();
+  const { patience } = clock(t);
+  let thaw = freezeLibraries('list');
+  assert.deepEqual((await audit({}, { patience })).missingLibraries, ['']);
+  thaw();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual((await audit({}, { patience })).missingLibraries, []);
+  thaw = freezeLibraries('list');
+  const again = await audit({}, { patience });
+  thaw();
+  assert.deepEqual(again.missingLibraries, []);
+  assert.equal(again.findings.find((f) => f.checkId === 'color')?.message, 'Relleno #F8FAFC sin token (coincide con color/bg/canvas)');
+});
+
+test('sin la biblioteca, no se propone el color de un kit en su lugar', async (t) => {
+  flySplitLibrary();
+  addKit(collection('KS', 'M3'), [color('KS:canvas', 'Schemes/Surface', 'KS', { value: CANVAS }, ['ALL_FILLS'])]);
+  place([node('FRAME', { name: 'Pantalla', fills: [solid(CANVAS)], resolvedVariableModes: { KS: 'value' } })]);
+  const { patience } = clock(t);
+  freezeLibraries();
+  const result = await audit({}, { patience });
+  assert.equal(result.findings.find((f) => f.checkId === 'color')?.message, 'Relleno #F8FAFC sin token');
 });

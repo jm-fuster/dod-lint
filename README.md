@@ -87,7 +87,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 
 1. Get DoD Lint from [Figma Community](https://www.figma.com/community/plugin/1687960342520583098), open a design file and run **Plugins → DoD Lint**.
 2. Choose what to audit: **Selection**, **Page** or **File** (every page).
-3. Click **Audit**. The checks that run are in **Settings** (the sliders icon), and they're saved in the file, so everyone who opens it with DoD Lint audits against the same Definition of Done.
+3. Click **Audit**. The checks that run are in **Settings** (the sliders icon), and they're saved in the file, so everyone who opens it with DoD Lint audits against the same Definition of Done. At the end of the settings you can copy them to another file.
 4. Click a finding to select its layer on the canvas.
 5. Fix it with **Fix all** or the wrench on its row, or ignore it with the crossed-out eye.
 6. Switch the list from **Rules** to **Components** to see how many meet the Definition of Done and what each one is missing.
