@@ -207,6 +207,20 @@ export function isPlaceholder(text: string): boolean {
   return PLACEHOLDERS.has(fold(t)) || t === 'TODO';
 }
 
+/**
+ * Nombres que no dicen qué es nada: el tipo y un número, como los que pone Figma al crear («Frame 12», «Property 1»,
+ * «Variant2»). Los traduce con la interfaz: en español, «Propiedad 1=Predeterminada» (visto el 30-12-2026; los demás
+ * idiomas no están comprobados). «Option 1», «Step 2» o «Row 3» sí dicen algo, y un eje «Variant» sin número es de los más usados.
+ */
+const GENERIC_LAYER = /^(?:frame|group|component|marco|grupo|componente|cadre|groupe|composant|rahmen|gruppe|komponente|quadro|gruppo|フレーム|グループ|コンポーネント)\s?\d+$/;
+const GENERIC_PROPERTY = /^(?:property|propiedad|propriete|eigenschaft|propriedade|proprieta|プロパティ)\s?\d+$/;
+const GENERIC_VALUE = /^(?:variante?|バリアント)\s?\d+$/;
+
+export const isGenericLayer = (name: string): boolean => GENERIC_LAYER.test(fold(name.trim()));
+export const isGenericProperty = (name: string): boolean => GENERIC_PROPERTY.test(fold(name.trim()));
+/** Al combinar componentes sin nombre como variantes, cada uno deja el suyo de valor: «Property 1=Frame 12». */
+export const isGenericValue = (value: string): boolean => GENERIC_VALUE.test(fold(value.trim())) || isGenericLayer(value);
+
 /** Iconos, ilustraciones, logos y mapas: varias formas sueltas en un frame pequeño no son un problema de layout. */
 export const ART_NAME = wordsRe('icon|icono|icone|icona|glyph|symbol|illustration|ilustracion|ilustracao|illustrazione|logo|logotipo|canvas|lienzo|map|mapa|mappa');
 

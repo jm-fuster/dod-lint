@@ -9,7 +9,8 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 3. Click **Audit**. To choose which checks run, open **Settings** (the sliders icon): the rules are at the top. Settings are saved in the file, so everyone who opens it with DoD Lint audits with them; only the language is yours alone.
 4. Click a finding to select that layer on the canvas.
 5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable it binds, fixes just that row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
-6. **Report** gives you the audit in Markdown, to copy or download.
+6. To see what each component is missing, switch the list from **Rules** to **Components**. See [Component by component](#component-by-component).
+7. **Report** gives you the audit in Markdown, to copy or download.
 
 ## The checks
 
@@ -25,11 +26,25 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Minimum touch target | Interactive components whose shorter side is below the minimum: 24 px by default, the WCAG 2.2 AA one. With a higher minimum, small sizes (Size=sm, xs, compact…) only need 24 px. |
 | Real content, not placeholders | Generic default text in components ("Text", "Label", "Button"…) and lorem ipsum anywhere. If it’s the default value of a text property, which each instance changes, it’s listed as info. |
 | Exposed properties | Components with text but no text property, or a swappable icon with no instance swap or boolean. |
+| Meaningful names | Components, properties and variant values with a generic name ("Component 1", "Property 1", "Variant2"). Layers inside components ("Frame 12", "Group 3") are listed as info, unless they hold nothing but shapes. |
 | Slots defined and respected | See [Slots](#slots). |
 | Description and documentation | Components without a useful description and, if you turn it on in settings, without a documentation link. Icons don’t count. |
 | No detached instances | Frames detached from their component, which no longer get its changes. The component is named if it’s local. If it was deleted, it’s listed as info: there’s nothing to relink. |
 | Broken references | Variables, styles and main components that no longer resolve, and modes set on layers or pages for collections that no longer exist. On an instance of a component in the same file, only what it overrides: the rest is checked in the component. From a library or a deleted component, the whole instance is checked. |
 | Text contrast | WCAG contrast against the effective background, in each text's own mode and, inside components, in every mode its colors depend on (light and dark, roles, brands). A mode set on a frame or the page is respected. |
+
+## Component by component
+
+A Definition of Done applies to each component, so the list can be grouped that way too. **Components**, above the list, shows how many components meet it and, for each one that doesn't, how many of the active rules it meets and which ones are left. Open it to see its findings by rule, fix them or ignore them, or click the target icon to select the component on the canvas.
+
+- A variant set counts as one component.
+- Errors and warnings count; info findings and ignored ones don't.
+- Rules that don't apply to a component, like slots in one without slots, count as met.
+- If a rule failed in a component or was cut off at 1,000 findings before reaching all of it, the list says it wasn't checked. A component the audit didn't finish says so too.
+- Text that repeats inside instances is listed once under Rules, but under every component that has it here.
+- Findings on screens, or on layers you selected inside a component without selecting the component, are under "Outside components".
+
+The switch appears when the audit covers at least one whole component. Ignored findings are always listed by rule.
 
 ## Slots
 
@@ -69,7 +84,7 @@ Click the crossed-out eye on its row, left of the fix button: that rule is ignor
 The list starts with errors and warnings. Click **Info** to see the rest: notes that don't break the Definition of Done, such as placeholder text that is a property's default value, or an instance detached from a component that was deleted. If only info findings are left, the list says the Definition of Done is met.
 
 **Why doesn't it say the Definition of Done is met if there are no findings?**
-Because something wasn't checked: the audit was cancelled, there were no layers to audit, a check failed on some layer, or it was cut off at 1,000 findings. The message says which. Ignored findings don't count toward those 1,000.
+Because something wasn't checked: the audit was cancelled, there were no layers to audit, a check failed on some layer, or it was cut off at 1,000 findings. The message says which. Those 1,000 are counted separately inside components and everywhere else, and ignored findings don't count.
 
 **Why does a row say "18 of 36 variants"?**
 The same finding on the same layer in several variants of a set is listed once. Clicking the row selects all those layers, so you can fix them together in Figma; its fix button fixes them all and the eye ignores them all.

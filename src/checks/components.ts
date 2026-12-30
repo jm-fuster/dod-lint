@@ -3,7 +3,7 @@ import type { Finding, Severity } from '../types';
 import { round2 } from '../context';
 import type { AuditContext } from '../context';
 import type { Text } from '../i18n';
-import { BUSINESS_AXIS, FIELD_NAME, ICON_LAYER, PRESSABLE_NAME, SMALL_SIZE, STATE_AXIS, STRUCTURAL_GLYPH, axisIsState, fold, interactionStates, limitsStates, named, synonymsOf } from '../names';
+import { BUSINESS_AXIS, FIELD_NAME, ICON_LAYER, PRESSABLE_NAME, SMALL_SIZE, STATE_AXIS, STRUCTURAL_GLYPH, axisIsState, fold, interactionStates, isGenericLayer, isGenericProperty, isGenericValue, limitsStates, named, synonymsOf } from '../names';
 import { VECTORISH } from './layout';
 
 export type Definable = ComponentNode | ComponentSetNode;
@@ -44,6 +44,18 @@ export function definitions(node: Definable): ComponentPropertyDefinitions | nul
   } catch {
     return null;
   }
+}
+
+/** Los ejes de un set según el nombre de sus variantes: con dos iguales, el set tiene un error y Figma no da sus propiedades. */
+function axesFromNames(set: Definable, ctx: AuditContext): Array<{ prop: string; values: string[] }> {
+  const axes = new Map<string, Set<string>>();
+  for (const variant of set.type === 'COMPONENT_SET' ? ctx.childrenOf(set) : []) {
+    for (const [prop, value] of variantValues(ctx.prop<string>(variant, 'name'), []) ?? []) {
+      if (!axes.has(prop)) axes.set(prop, new Set());
+      axes.get(prop)!.add(value);
+    }
+  }
+  return [...axes].map(([prop, values]) => ({ prop, values: [...values] }));
 }
 
 /** Los valores de un eje, sin mayúsculas ni acentos. */
@@ -316,6 +328,66 @@ export const propsCheck: Check = {
       out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin instance swap ni booleano de visibilidad', en: 'Nested icon without an instance swap or a visibility boolean' })));
     } else if (icons.length && !types.has('INSTANCE_SWAP')) {
       out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin propiedad de instance swap', en: 'Nested icon without an instance swap property' })));
+    }
+    return out.length ? out : null;
+  },
+};
+
+/** Nombres que dicen qué es cada cosa, no el que tenía al crearla. */
+export const namesCheck: Check = {
+  meta: {
+    id: 'names',
+    category: 'components',
+    title: { es: 'Nombres con significado', en: 'Meaningful names' },
+    description: {
+      es: 'Componentes, propiedades y valores de variante con un nombre genérico (Component 1, Property 1, Variant2). Las capas de dentro (Frame 12, Group 3) salen como información, y las que solo tienen formas no cuentan.',
+      en: 'Components, properties and variant values with a generic name (Component 1, Property 1, Variant2). Layers inside them (Frame 12, Group 3) are listed as info, and those with nothing but shapes don’t count.',
+    },
+    severity: 'warning',
+    fixable: false,
+  },
+  run(node, ctx, page) {
+    const name = ctx.prop<string>(node, 'name');
+    if (node.type === 'FRAME' || node.type === 'GROUP') {
+      // El nombre de lo que hay dentro de una instancia es el de su componente.
+      if (!isGenericLayer(name) || node.id.startsWith('I') || ctx.isSlot(node) || !ctx.insideComponent(node)) return null;
+      // Sin textos ni instancias dentro es un dibujo: sus grupos no organizan nada que haya que encontrar.
+      if (!node.findAllWithCriteria({ types: ['TEXT', 'INSTANCE', 'SLOT'] }).length) return null;
+      const finding = ctx.finding(node, page, this.meta, ctx.tx({ es: 'Capa con un nombre genérico', en: 'Layer with a generic name' }), { severity: 'info' });
+      // El número cambia en cada variante: sin él, la misma capa de todas ellas es una fila.
+      const at = finding.variantOf;
+      if (at) at.layerPath = at.layerPath.split(' / ').map((step) => (isGenericLayer(step) ? step.replace(/\s?\d+$/, '') : step)).join(' / ');
+      return [finding];
+    }
+    const target = definable(node, ctx);
+    if (!target) return null;
+    const out: Finding[] = [];
+    // De «Forms/Component 4» cuenta lo último: la carpeta sí la ha puesto alguien.
+    if (isGenericLayer(name.slice(name.lastIndexOf('/') + 1))) {
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Componente con un nombre genérico', en: 'Component with a generic name' })));
+    }
+    const known = definitions(target);
+    const defs = known
+      ? Object.entries(known).map(([key, def]) => ({ prop: key.replace(/#[^#]*$/, ''), values: def.type === 'VARIANT' ? def.variantOptions ?? [] : [] }))
+      : axesFromNames(target, ctx);
+    const props = defs.filter((d) => isGenericProperty(d.prop)).map((d) => d.prop);
+    if (props.length) {
+      const list = props.join(', ');
+      out.push(
+        ctx.finding(node, page, this.meta, props.length === 1
+          ? ctx.tx({ es: `Propiedad con un nombre genérico: ${list}`, en: `Property with a generic name: ${list}` })
+          : ctx.tx({ es: `Propiedades con un nombre genérico: ${list}`, en: `Properties with a generic name: ${list}` })),
+      );
+    }
+    for (const { prop, values: options } of defs) {
+      const values = options.filter(isGenericValue);
+      if (!values.length) continue;
+      const list = values.slice(0, 5).join(', ') + (values.length > 5 ? '…' : '');
+      out.push(
+        ctx.finding(node, page, this.meta, values.length === 1
+          ? ctx.tx({ es: `Valor con un nombre genérico en ${prop}: ${list}`, en: `Value with a generic name in ${prop}: ${list}` })
+          : ctx.tx({ es: `${values.length} valores con un nombre genérico en ${prop}: ${list}`, en: `${values.length} values with a generic name in ${prop}: ${list}` })),
+      );
     }
     return out.length ? out : null;
   },

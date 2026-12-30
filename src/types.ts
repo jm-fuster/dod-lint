@@ -15,6 +15,7 @@ export type CheckId =
   | 'touch'
   | 'placeholder'
   | 'props'
+  | 'names'
   | 'slots'
   | 'description'
   | 'detached'
@@ -71,6 +72,10 @@ export interface Finding {
   ignored?: boolean;
   /** Otras capas con el mismo resultado: el mismo texto de un componente en otras instancias. */
   alsoAt?: string[];
+  /** De esas, la primera de cada otro componente (o de fuera de ellos), para la vista por componente. */
+  elsewhere?: Finding[];
+  /** El componente en el que está la capa, o que es ella: el set entero, si es de uno. */
+  componentId?: string;
   /** Se señala en su instancia porque Figma devolvió la capa suelta (ver `NodeScope.anchor`). */
   anchored?: boolean;
   /** Sale de lo que una instancia sobrescribe en esta capa de dentro: al revisarla de nuevo, solo cuenta eso. */
@@ -82,6 +87,21 @@ export interface Finding {
    * La lista une el mismo hallazgo de la misma capa en varias variantes.
    */
   variantOf?: { setId: string; setName: string; variantId: string; variants: number; layerPath: string };
+}
+
+/** Un componente auditado, suelto o set: lo que la Definición de hecho da por terminado o no. */
+export interface ComponentInfo {
+  id: string;
+  name: string;
+  /** Ruta de capas hasta él desde la página, sin incluirlo. */
+  path: string;
+  pageName: string;
+  /** Variantes del set; 0 si es un componente suelto. */
+  variants: number;
+  /** Reglas que fallaron o se cortaron en su tope en alguna de sus capas: ahí no se sabe si las cumple. */
+  unchecked?: CheckId[];
+  /** No se miró entero: la auditoría se canceló a medias, o no se pudo leer alguna de sus capas. */
+  partial?: boolean;
 }
 
 /** Una capa que volver a revisar después de editarla a mano. */
@@ -133,12 +153,6 @@ export interface CollectionInfo {
   library?: string;
 }
 
-export interface PaymentInfo {
-  /** FREE = sin pago: el manifiesto no pide el permiso `payments` (se publica gratis) o estamos fuera de Figma. */
-  type: 'PAID' | 'UNPAID' | 'NOT_SUPPORTED' | 'FREE';
-  trialDaysLeft: number | null;
-}
-
 export interface FixItem {
   nodeId: string;
   fix: FixHint;
@@ -158,9 +172,8 @@ export type UIToCode =
   /** Ctrl+Z con el foco en el plugin y nada que deshacer desde el aviso: el deshacer de siempre de Figma. */
   | { type: 'undo-last' }
   | { type: 'ignore'; keys: string[]; ignore: boolean }
-  | { type: 'recheck'; targets: RecheckTarget[] }
-  | { type: 'checkout' }
-  | { type: 'dev-payment'; status: 'PAID' | 'UNPAID' }
+  /** components: los de la lista, para saber cuáles siguen existiendo. */
+  | { type: 'recheck'; targets: RecheckTarget[]; components: string[] }
   /** Solo lo que cambia el borrador, para no pisar lo que otra persona haya guardado en el archivo. */
   | { type: 'save-settings'; edits: Partial<Settings>; silent?: boolean }
   | { type: 'notify'; message: string }
@@ -170,12 +183,10 @@ export type CodeToUI =
   | {
       type: 'ready';
       fileName: string;
-      payment: PaymentInfo;
       collections: CollectionInfo[];
       settings: Settings;
       selectionCount: number;
       checks: CheckMeta[];
-      dev: boolean;
     }
   | { type: 'progress'; phase: string; scanned: number; findings: number }
   /** La auditoría ha cedido el hilo y espera `resume` con el mismo id (ver `uiPause`). */
@@ -199,6 +210,8 @@ export type CodeToUI =
       failed?: Partial<Record<CheckId, number>>;
       /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
       unread?: number;
+      /** Los componentes auditados enteros, en el orden del recorrido. */
+      components?: ComponentInfo[];
       /** Los ajustes con los que se auditó: si luego cambian, la lista y el informe son de otra Definición de hecho. */
       settings: Settings;
     }
@@ -213,16 +226,14 @@ export type CodeToUI =
   | { type: 'undo-gone'; id: number }
   | { type: 'ignored'; keys: string[]; ignore: boolean }
   /** Los hallazgos nuevos de las capas revisadas otra vez, que sustituyen a los suyos. */
-  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number }
+  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
   /** La página ha cambiado desde los últimos resultados. */
   | { type: 'stale' }
-  | { type: 'payment'; payment: PaymentInfo }
   /** Los ajustes que valen: tras guardar, o al auditar si alguien los ha cambiado en el archivo. */
   | { type: 'settings'; settings: Settings }
   | { type: 'collections'; collections: CollectionInfo[] }
   /** Cuántas variables de las bibliotecas y los kits se han importado de cuántas; done = total, que ya acabó. */
   | { type: 'libraries'; done: number; total: number }
   | { type: 'selection'; count: number }
-  | { type: 'locked'; feature: 'file' | 'fix' | 'export' }
   /** for: la petición que falló, para que la UI deje de esperar solo esa. Sin ella, un fallo de la auditoría. */
   | { type: 'error'; message: string; detail?: string; for?: UIToCode['type'] };

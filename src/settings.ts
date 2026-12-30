@@ -14,6 +14,7 @@ export const ALL_CHECKS: CheckId[] = [
   'touch',
   'placeholder',
   'props',
+  'names',
   'slots',
   'description',
   'detached',

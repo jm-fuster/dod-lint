@@ -10,7 +10,6 @@ import { LastFix } from './undo';
 import type { FixedLayer, UndoResult } from './undo';
 import { findNodes } from './nodes';
 import { writeIgnored } from './ignore';
-import { checkout, devSetPayment, isPro, paymentInfo } from './payments';
 import { uiPause } from './pause';
 import { DEFAULT_SETTINGS, loadSettings, mergeSettings, saveSettings } from './settings';
 import { resolveLang } from './i18n';
@@ -103,12 +102,10 @@ async function sendReady(): Promise<void> {
   post({
     type: 'ready',
     fileName: figma.root.name,
-    payment: paymentInfo(),
     collections: ctx.collectionsInfo(),
     settings,
     selectionCount: figma.currentPage.selection.length,
     checks: CHECK_METAS,
-    dev: __DEV__,
   });
   void withLibraries();
 }
@@ -126,10 +123,6 @@ async function withLibraries(): Promise<void> {
 }
 
 async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
-  if (scope === 'file' && !isPro()) {
-    post({ type: 'locked', feature: 'file' });
-    return;
-  }
   if (busy) {
     post({ type: 'error', message: say({ es: 'Ya hay una auditoría en curso. Espera a que termine.', en: 'An audit is already running. Wait for it to finish.' }) });
     return;
@@ -169,7 +162,8 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
   try {
     // Sin volver a leer el archivo: la lista se actualiza con los ajustes que ya enseña la UI.
     const result = await runAudit('page', settings, { lang: lang(), recheck: msg.targets, shouldStop: () => cancelRequested, withoutTokens: lastWithoutTokens, pause: pauser.pause });
-    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled, failed: result.failed, unread: result.unread });
+    const alive = [...(await findNodes(msg.components)).values()].flatMap((n) => (n && !n.removed ? [{ id: n.id, name: n.name }] : []));
+    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled, failed: result.failed, unread: result.unread, components: result.components, alive });
     watchChanges();
   } finally {
     busy = false;
@@ -211,10 +205,6 @@ async function select(nodeIds: string[]): Promise<void> {
 }
 
 async function fix(msg: Extract<UIToCode, { type: 'fix' }>): Promise<void> {
-  if (!isPro()) {
-    post({ type: 'locked', feature: 'fix' });
-    return;
-  }
   // Cierra cualquier acción previa del plugin para que el lote sea un paso de deshacer limpio.
   figma.commitUndo();
   quiet(60_000);
@@ -269,8 +259,6 @@ function friendly(type: UIToCode['type'] | undefined): string {
       return say({ es: 'No se pudieron guardar los ajustes. ¿Tienes permiso de edición en este archivo?', en: 'Couldn’t save the settings. Do you have edit access to this file?' });
     case 'ignore':
       return say({ es: 'No se pudo guardar. ¿Tienes permiso de edición en este archivo?', en: 'Couldn’t save it. Do you have edit access to this file?' });
-    case 'checkout':
-      return say({ es: 'No se pudo abrir el pago. Vuelve a intentarlo.', en: 'Couldn’t open the checkout. Try again.' });
     default:
       return say({ es: 'Algo falló. Cierra y vuelve a abrir el plugin.', en: 'Something went wrong. Close and reopen the plugin.' });
   }
@@ -341,14 +329,6 @@ figma.ui.onmessage = async (msg: UIToCode) => {
         break;
       case 'recheck':
         await exclusive(() => recheck(msg));
-        break;
-      case 'checkout':
-        await checkout();
-        post({ type: 'payment', payment: paymentInfo() });
-        break;
-      case 'dev-payment':
-        devSetPayment(msg.status);
-        post({ type: 'payment', payment: paymentInfo() });
         break;
       case 'save-settings':
         await exclusive(async () => {

@@ -26,6 +26,7 @@ function summarize(result: AuditResult) {
     untokenized: result.untokenized,
     failed: result.failed,
     unread: result.unread,
+    components: result.components,
     timings: result.timings,
     byCheck,
     sample: result.findings.slice(0, 60).map((f) => ({ check: f.checkId, node: f.nodeName, path: f.path, msg: f.message, sev: f.severity, fix: f.fix?.kind })),

@@ -6,7 +6,7 @@
   <img alt="Plugin de Figma" src="https://img.shields.io/badge/Figma-plugin-D4FF3F?style=flat-square&labelColor=111318">
   <img alt="Precio: gratis" src="https://img.shields.io/badge/precio-gratis-D4FF3F?style=flat-square&labelColor=111318">
   <img alt="Acceso a la red: ninguno" src="https://img.shields.io/badge/red-ninguna-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="15 reglas" src="https://img.shields.io/badge/reglas-15-D4FF3F?style=flat-square&labelColor=111318">
+  <img alt="16 reglas" src="https://img.shields.io/badge/reglas-16-D4FF3F?style=flat-square&labelColor=111318">
   <img alt="Idiomas: inglés y español" src="https://img.shields.io/badge/idiomas-EN%20%C2%B7%20ES-D4FF3F?style=flat-square&labelColor=111318">
 </p>
 
@@ -18,12 +18,12 @@
   <a href="README.md">English</a> · <b>Español</b>
 </p>
 
-Plugin de Figma que comprueba si una página, una selección o un archivo entero cumple una **Definición de hecho** de sistema de diseño: quince comprobaciones que van desde el auto layout y los tokens hasta los estados, el objetivo táctil, los slots, las instancias desvinculadas, la documentación y el contraste. Devuelve una lista navegable de hallazgos, un informe en Markdown y correcciones seguras para los casos en los que ya existe la variable correcta.
+Plugin de Figma que comprueba si una página, una selección o un archivo entero cumple una **Definición de hecho** de sistema de diseño: dieciséis comprobaciones que van desde el auto layout y los tokens hasta los estados, el objetivo táctil, los slots, las instancias desvinculadas, la documentación y el contraste. Devuelve una lista navegable de hallazgos, un informe en Markdown y correcciones seguras para los casos en los que ya existe la variable correcta.
 
 Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar correcciones y exportar el informe. La interfaz y los hallazgos están en inglés y en español. En automático sigue el idioma del sistema, y se puede fijar en los ajustes.
 
 <p align="center">
-  <a href="#las-quince-reglas">Reglas</a> ·
+  <a href="#las-dieciséis-reglas">Reglas</a> ·
   <a href="#correcciones-seguras">Correcciones</a> ·
   <a href="#cómo-se-usa">Cómo se usa</a> ·
   <a href="#privacidad">Privacidad</a> ·
@@ -50,7 +50,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
       <sub><b>Slots.</b> Límites, contenido fuera de las instancias preferidas y slots vacíos.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="docs/readme/es/settings.png" alt="Ajustes con las quince reglas por categoría" width="320"><br>
+      <img src="docs/readme/es/settings.png" alt="Ajustes con las dieciséis reglas por categoría" width="320"><br>
       <sub><b>La Definición de hecho.</b> Las reglas y sus umbrales se guardan en el archivo.</sub>
     </td>
   </tr>
@@ -58,7 +58,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 
 <sub>Capturas del panel con los datos de ejemplo de <code>docs/listing/source/mock.js</code>.</sub>
 
-## Las quince reglas
+## Las dieciséis reglas
 
 | | Regla | Qué marca | Severidad | Corrige |
 |---|---|---|:---:|:---:|
@@ -72,6 +72,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 | | Variantes sin solapar<br>`stacked` | Variantes de un set que se solapan en el lienzo: apiladas si una cubre la mitad o más de otra | 🟠 ⚪ | |
 | | Objetivo táctil mínimo<br>`touch` | Controles cuyo lado más corto no llega al mínimo (24 px por defecto, el de WCAG 2.2 AA) | 🟠 | |
 | | Propiedades expuestas<br>`props` | Componentes sin propiedad de texto, instance swap o booleano (el contenido de los slots no cuenta) | ⚪ | |
+| | Nombres con significado<br>`names` | Componentes, propiedades y valores de variante con un nombre genérico («Component 1», «Property 1», «Variant2»); las capas de dentro («Frame 12», «Group 3») salen como información, salvo si solo tienen formas | 🟠 ⚪ | |
 | | Descripción y documentación<br>`description` | Descripción vacía o corta; sin enlace de documentación, si se pide en ajustes. Los iconos no cuentan | 🟠 ⚪ | |
 | | Sin instancias desvinculadas<br>`detached` | Frames desvinculados de su componente, con su nombre si es local; información si el componente se eliminó | 🟠 ⚪ | |
 | **Slots** | Slots definidos y respetados<br>`slots` | En componentes: propiedad de slot sin capa, slot sin auto layout, contenido por defecto fuera de límites, "solo instancias preferidas" con la lista vacía, slot sin descripción. En instancias: slot por debajo del mínimo, por encima del máximo o con contenido no preferido | 🔴 🟠 ⚪ | |
@@ -94,7 +95,8 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 3. Pulsa **Auditar**. Las reglas que se pasan están en **Ajustes** (el icono de los deslizadores) y se guardan en el archivo, así que quien lo abra con DoD Lint audita con la misma Definición de hecho.
 4. Pulsa un hallazgo para seleccionar su capa en el lienzo.
 5. Corrige con «Corregir las N» o con la llave inglesa de una fila, o ignora el hallazgo con el ojo tachado.
-6. **Informe** te da la auditoría en Markdown, para copiarla o descargarla.
+6. Cambia la lista de **Reglas** a **Componentes** para ver cuántos cumplen la Definición de hecho y qué le falta a cada uno.
+7. **Informe** te da la auditoría en Markdown, para copiarla o descargarla.
 
 ## Privacidad
 

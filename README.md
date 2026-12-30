@@ -6,7 +6,7 @@
   <img alt="Figma plugin" src="https://img.shields.io/badge/Figma-plugin-D4FF3F?style=flat-square&labelColor=111318">
   <img alt="Price: free" src="https://img.shields.io/badge/price-free-D4FF3F?style=flat-square&labelColor=111318">
   <img alt="Network access: none" src="https://img.shields.io/badge/network-none-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="15 checks" src="https://img.shields.io/badge/checks-15-D4FF3F?style=flat-square&labelColor=111318">
+  <img alt="16 checks" src="https://img.shields.io/badge/checks-16-D4FF3F?style=flat-square&labelColor=111318">
   <img alt="Languages: English and Spanish" src="https://img.shields.io/badge/languages-EN%20%C2%B7%20ES-D4FF3F?style=flat-square&labelColor=111318">
 </p>
 
@@ -18,12 +18,12 @@
   <b>English</b> · <a href="README.es.md">Español</a>
 </p>
 
-DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: fifteen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
+DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: sixteen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
 
 It's free, all of it: selection, page and whole-file audits, fixes and the report. The interface and the findings are in English and Spanish. It follows your system language, and you can set it in the settings.
 
 <p align="center">
-  <a href="#the-15-checks">Checks</a> ·
+  <a href="#the-16-checks">Checks</a> ·
   <a href="#safe-fixes">Fixes</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -50,7 +50,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
       <sub><b>Slots.</b> Limits, content outside the preferred instances and empty slots.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="docs/readme/en/settings.png" alt="Settings with the fifteen checks by category" width="320"><br>
+      <img src="docs/readme/en/settings.png" alt="Settings with the sixteen checks by category" width="320"><br>
       <sub><b>Your Definition of Done.</b> The checks and their thresholds are saved in the file.</sub>
     </td>
   </tr>
@@ -58,7 +58,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 
 <sub>Panel screenshots with the sample data in <code>docs/listing/source/mock.js</code>.</sub>
 
-## The 15 checks
+## The 16 checks
 
 | | Check | What it flags | Severity | Fixes |
 |---|---|---|:---:|:---:|
@@ -72,6 +72,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 | | Variants don't overlap<br>`stacked` | Variants in a set that overlap on the canvas. If one covers half or more of another, they're stacked and the one below goes unnoticed | 🟠 ⚪ | |
 | | Minimum touch target<br>`touch` | Interactive components whose shorter side is below the minimum: 24 px by default, the WCAG 2.2 AA one | 🟠 | |
 | | Exposed properties<br>`props` | Components with text but no text property, or a swappable icon with no instance swap or boolean | ⚪ | |
+| | Meaningful names<br>`names` | Components, properties and variant values with a generic name ("Component 1", "Property 1", "Variant2"). Layers inside components ("Frame 12", "Group 3") are listed as info, unless they hold nothing but shapes | 🟠 ⚪ | |
 | | Description and documentation<br>`description` | Components without a useful description and, if you turn it on in settings, without a documentation link. Icons don't count | 🟠 ⚪ | |
 | | No detached instances<br>`detached` | Frames detached from their component, which no longer get its changes. If the component was deleted, it's listed as info: there's nothing to relink | 🟠 ⚪ | |
 | **Slots** | Slots defined and respected<br>`slots` | In components: slot properties with no layer, slots without auto layout, default content that breaks the slot's limits, "Only allow preferred instances" with an empty list, and slots without a description. In instances: slots below their minimum, above their maximum or with content outside the preferred instances | 🔴 🟠 ⚪ | |
@@ -94,7 +95,8 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 3. Click **Audit**. The checks that run are in **Settings** (the sliders icon), and they're saved in the file, so everyone who opens it with DoD Lint audits against the same Definition of Done.
 4. Click a finding to select its layer on the canvas.
 5. Fix it with **Fix all** or the wrench on its row, or ignore it with the crossed-out eye.
-6. **Report** gives you the audit in Markdown, to copy or download.
+6. Switch the list from **Rules** to **Components** to see how many meet the Definition of Done and what each one is missing.
+7. **Report** gives you the audit in Markdown, to copy or download.
 
 ## Privacy
 

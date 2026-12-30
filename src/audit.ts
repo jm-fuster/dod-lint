@@ -1,4 +1,4 @@
-import type { CheckId, Finding, RecheckTarget, Scope, Settings } from './types';
+import type { CheckId, ComponentInfo, Finding, RecheckTarget, Scope, Settings } from './types';
 import { AuditContext } from './context';
 import type { FloatKind, NodeScope, SlotContent } from './context';
 import { CHECKS } from './checks';
@@ -25,6 +25,8 @@ export interface AuditResult {
   failed: Partial<Record<CheckId, number>>;
   /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
   unread: number;
+  /** Los componentes que se han recorrido, con lo que no se haya podido comprobar en cada uno. */
+  components: ComponentInfo[];
   /** Con `profile`: milisegundos de cada regla, y del resto del recorrido en `walk`. */
   timings?: Record<string, number>;
 }
@@ -88,6 +90,7 @@ function anchorTo(f: Finding, anchor: SceneNode, ctx: AuditContext): void {
   f.nodeId = anchor.id;
   f.ignoreKey = ignoreKeyOf(f.checkId, anchor.id);
   f.anchored = true;
+  f.componentId = ctx.componentOf(anchor)?.id;
   delete f.fix;
 }
 
@@ -201,7 +204,9 @@ function withoutUnusedTokens(findings: Finding[], ctx: AuditContext, settings: S
   const unused = opts.withoutTokens ?? (settings.enabled.spacing ? TOKEN_KINDS.filter((k) => !ctx.scaleFor(k).size && !ctx.tokenUse[k]) : []);
   const untokenized: Partial<Record<FloatKind, number>> = {};
   for (const k of unused) untokenized[k] = 0;
-  if (!ctx.unscaled.size) return { kept: findings, untokenized };
+  /** Lo que se queda fuera por el tope: en esos componentes, la regla no se ha comprobado entera. */
+  const cut: Finding[] = [];
+  if (!ctx.unscaled.size) return { kept: findings, untokenized, cut };
   let keptUnscaled = 0;
   let kept = findings.filter((f) => {
     const kind = ctx.unscaled.get(f);
@@ -214,11 +219,15 @@ function withoutUnusedTokens(findings: Finding[], ctx: AuditContext, settings: S
     return false;
   });
   if (keptUnscaled) {
-    let n = 0;
-    kept = kept.filter((f) => f.checkId !== 'spacing' || f.ignored || ++n <= max);
-    if (n > max) truncated.add('spacing');
+    const n = { inside: 0, outside: 0 };
+    kept = kept.filter((f) => {
+      if (f.checkId !== 'spacing' || f.ignored || ++n[f.componentId ? 'inside' : 'outside'] <= max) return true;
+      cut.push(f);
+      return false;
+    });
+    if (cut.length) truncated.add('spacing');
   }
-  return { kept, untokenized };
+  return { kept, untokenized, cut };
 }
 
 /**
@@ -266,7 +275,16 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   const yieldMs = opts.yieldMs ?? 100;
   const pause = opts.pause ?? tick;
   let lastYield = Date.now();
-  const perCheck = new Map<CheckId, number>();
+  // El tope de cada regla se cuenta aparte dentro y fuera de los componentes: si no, las pantallas de un archivo lo
+  // gastaban antes de llegar a ellos y ningún componente se podía dar por bueno (FlySplit: 0 de 47, y cumplen 35).
+  const perCheck = { inside: new Map<CheckId, number>(), outside: new Map<CheckId, number>() };
+  const tallyOf = (node: SceneNode) => {
+    try {
+      return ctx.componentOf(node) ? perCheck.inside : perCheck.outside;
+    } catch {
+      return perCheck.outside; // una capa que ya no se puede leer no dice de quién es
+    }
+  };
   const truncated = new Set<CheckId>();
   const findings: Finding[] = [];
   // Lo ignorado se marca al encontrarlo y no cuenta para el tope: con 1.000 ignorados de una regla, los demás no
@@ -274,6 +292,25 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   const ignored = readIgnored();
   const mark = (list: Finding[]) => {
     for (const f of list) if (Object.prototype.hasOwnProperty.call(ignored, f.ignoreKey)) f.ignored = true;
+  };
+  const components = new Map<string, ComponentInfo>();
+  /** Apunta en su componente que una regla no se ha comprobado en esta capa o, sin regla, que no se ha visto entero. */
+  const unsure = (node: BaseNode, page: PageNode, id?: CheckId) => {
+    let owner: ReturnType<AuditContext['componentOf']>;
+    try {
+      owner = ctx.componentOf(node);
+      if (!owner) return;
+      if (!components.has(owner.id)) {
+        // De un componente sin recorrer solo se guarda al revisar de nuevo: en la auditoría, son capas sueltas suyas.
+        if (!opts.recheck) return;
+        components.set(owner.id, ctx.componentInfo(owner, page));
+      }
+    } catch {
+      return; // una capa que ya no se puede leer tampoco dice de quién es
+    }
+    const info = components.get(owner.id)!;
+    if (!id) info.partial = true;
+    else if (!info.unchecked?.includes(id)) (info.unchecked ??= []).push(id);
   };
   const failed: Partial<Record<CheckId, number>> = {};
   const fail = (id: CheckId) => {
@@ -300,6 +337,8 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
       seen.count++;
       // Dónde más sale, para volver a revisarlas todas.
       (seen.finding.alsoAt ??= []).push(f.nodeId);
+      // A cada componente en el que sale le falta lo mismo, aunque en la lista por reglas sea una fila.
+      if (![seen.finding, ...(seen.finding.elsewhere ?? [])].some((o) => o.componentId === f.componentId)) (seen.finding.elsewhere ??= []).push(f);
     } else repeats.set(key, { finding: f, count: 1 });
     return !!seen;
   };
@@ -320,7 +359,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
           if (result && result.length) {
             mark(result);
             findings.push(...result);
-            perCheck.set(check.meta.id, (perCheck.get(check.meta.id) ?? 0) + result.filter((f) => !f.ignored).length);
+            perCheck.outside.set(check.meta.id, (perCheck.outside.get(check.meta.id) ?? 0) + result.filter((f) => !f.ignored).length);
           }
         } catch (e) {
           fail(check.meta.id);
@@ -351,12 +390,18 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
         } catch {
           skip = true; // una capa que ya no se puede leer no debe tumbar la auditoría
           // Una que se ha borrado mientras tanto no falta; las demás sí.
-          if (!node.removed) ctx.unread++;
+          if (!node.removed) {
+            ctx.unread++;
+            unsure(node, page);
+          }
         }
         if (skip) continue;
         visited.add(node.id);
         scanned++;
+        const unreadBefore = ctx.unread;
         if (entry.anchor) looseNodes++;
+
+        if (!opts.recheck && ctx.componentOf(node)?.id === node.id) components.set(node.id, ctx.componentInfo(node as ComponentNode | ComponentSetNode, page));
 
         let content: SlotContent | null = null;
         if (entry.owner && ctx.isSlot(node)) {
@@ -379,10 +424,12 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
             if (__DEV__) console.warn(`[dod-lint] no se pudo comparar ${node.name} con su componente:`, e);
           }
         }
+        const tally = tallyOf(node);
         for (const check of checksFor(entry)) {
-          const count = perCheck.get(check.meta.id) ?? 0;
+          const count = tally.get(check.meta.id) ?? 0;
           if (count >= max) {
             truncated.add(check.meta.id);
+            unsure(node, page, check.meta.id);
             continue;
           }
           let result: Finding[] | null = null;
@@ -392,22 +439,25 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
             if (opts.profile) timings[check.meta.id] = (timings[check.meta.id] ?? 0) + Date.now() - t;
           } catch (e) {
             // Un fallo puntual en un nodo no debe tumbar la auditoría entera, pero hay que contarlo.
-            if (!node.removed) fail(check.meta.id);
+            if (!node.removed) {
+              fail(check.meta.id);
+              unsure(node, page, check.meta.id);
+            }
             if (__DEV__) console.warn(`[dod-lint] ${check.meta.id} falló en ${node.name}:`, e);
           }
           if (result && result.length) {
             if (entry.inherited) for (const f of result) delete f.fix;
             if (entry.anchor) for (const f of result) if (f.nodeId === node.id) anchorTo(f, entry.anchor, ctx);
             if (entry.placed && check.placed) {
-              result = result.filter((f) => !repeated(f));
               for (const f of result) f.ignoreKey = placedKeyOf(f.checkId, f.nodeId);
+              result = result.filter((f) => !repeated(f));
             } else if (entry.overridden && check.overrides) {
               for (const f of result) if (f.nodeId === node.id) f.overridden = true;
             }
             mark(result);
             findings.push(...result);
             // Lo ignorado y lo que quizá no se avise (ver `AuditContext.unscaled`) no cuentan para el tope.
-            perCheck.set(check.meta.id, count + result.filter((f) => !f.ignored && !ctx.unscaled.has(f)).length);
+            tally.set(check.meta.id, count + result.filter((f) => !f.ignored && !ctx.unscaled.has(f)).length);
           }
         }
 
@@ -423,7 +473,11 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
           }
           if (opts.recheck) for (let i = from; i < stack.length; i++) stack[i].deep = true;
         }
-        if (await rest()) break pages;
+        if (ctx.unread > unreadBefore) unsure(node, page);
+        if (await rest()) {
+          for (const left of stack) unsure(left.node, page);
+          break pages;
+        }
       }
     }
   } finally {
@@ -432,7 +486,12 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   for (const { finding, count } of repeats.values()) {
     if (count > 1) finding.message += ctx.tx({ es: ` (se repite en ${count} instancias)`, en: ` (repeated in ${count} instances)` });
   }
-  const { kept, untokenized } = withoutUnusedTokens(findings, ctx, settings, opts, max, truncated);
+  const { kept, untokenized, cut } = withoutUnusedTokens(findings, ctx, settings, opts, max, truncated);
+
+  for (const f of cut) {
+    const info = f.componentId ? components.get(f.componentId) : undefined;
+    if (info && !info.unchecked?.includes(f.checkId)) (info.unchecked ??= []).push(f.checkId);
+  }
 
   opts.onProgress?.(scanned, kept.length);
   return {
@@ -447,6 +506,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     untokenized,
     failed,
     unread: ctx.unread,
+    components: [...components.values()],
     ...(opts.profile ? { timings: { ...timings, walk: Date.now() - t0 - Object.values(timings).reduce((a, b) => a + b, 0) } } : {}),
   };
 }

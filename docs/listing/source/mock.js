@@ -1,11 +1,9 @@
 // Datos simulados para ver la UI de DoD Lint fuera de Figma (revisión y capturas de la ficha).
-// Parámetros: ?lang=en|es&view=main|results|settings|report|done&pay=FREE|UNPAID|PAID&open=slots,color
+// Parámetros: ?lang=en|es&view=main|results|settings|report|done&open=slots,color&by=component
 (() => {
   const q = new URLSearchParams(location.search);
   const lang = q.get('lang') === 'es' ? 'es' : 'en';
   const view = q.get('view') || 'results';
-  // Por defecto, sin pago: como el plugin publicado, que es gratis.
-  const pay = q.get('pay') || 'FREE';
   const open = (q.get('open') || '').split(',').filter(Boolean);
   const checks = __dodlint.checks;
 
@@ -68,16 +66,25 @@
     F('slots', 'Actions', 'SLOT', 'Checkout / Header', 'warning', 'Slot "Actions" is empty: it needs at least 1 item', 'Slot "Actions" vacío: pide al menos 1 elemento'),
     F('slots', 'Actions', 'SLOT', 'Toolbar / Size=md', 'warning', 'Slot "Actions" has no auto layout: inserted content won’t arrange itself (in 2 of 2 variants)', 'Slot "Actions" sin auto layout: lo que se inserte no se ordena solo (en 2 de 2 variantes)'),
     F('slots', 'Card', 'COMPONENT_SET', '', 'info', 'Slot "Content" has no description: explain what content it takes', 'Slot "Content" sin descripción: explica qué contenido admite'),
+    F('names', 'Card', 'COMPONENT_SET', '', 'warning', 'Property with a generic name: Property 1', 'Propiedad con un nombre genérico: Property 1'),
+    ...V(4, 4, 'Card', 'Frame', 'names', 'Frame 12', 'FRAME', 'info', 'Layer with a generic name', 'Capa con un nombre genérico'),
     F('description', 'Toolbar', 'COMPONENT_SET', '', 'warning', 'No description', 'Sin descripción'),
     F('detached', 'Header', 'FRAME', 'Checkout', 'warning', 'Detached from "Top bar": it no longer gets the component’s changes', 'Desvinculado de «Top bar»: ya no recibe los cambios del componente'),
     F('broken', 'Icon', 'INSTANCE', 'Card / Variant=Outlined', 'error', 'Main component deleted (it can be restored from the instance)', 'Componente principal eliminado (restaurable desde la instancia)'),
   ];
 
+  // Los componentes auditados: los que salen en los hallazgos y otros que ya cumplen. `open` también admite su id.
+  const variants = { Button: 36, Input: 24, Card: 4, Chip: 6, Tag: 5, Toolbar: 2, Avatar: 6, Breadcrumb: 2, Divider: 2, 'Forms/Switch': 8, 'Overlays/Tooltip': 4 };
+  const components = Object.entries(variants).map(([name, n]) => ({ id: 'set:' + name, name, path: '', pageName: 'Components', variants: n }));
+  for (const f of findings) {
+    const root = f.path.split(' / ')[0] || f.nodeName;
+    if (root in variants) f.componentId = 'set:' + root;
+  }
+
   const send = (msg) => window.postMessage({ pluginMessage: msg }, '*');
   send({
     type: 'ready',
     fileName: 'Acme Design System',
-    payment: { type: pay, trialDaysLeft: null },
     collections: [
       { id: 'c1', name: 'Primitives', hidden: true, colorCount: 64, floatCount: 18, modeNames: ['Value'], isPrimitive: true },
       { id: 'c2', name: 'Semantic', hidden: false, colorCount: 42, floatCount: 0, modeNames: ['Light', 'Dark'], isPrimitive: false },
@@ -86,14 +93,14 @@
     settings,
     selectionCount: 3,
     checks,
-    dev: false,
   });
   if (view === 'results' || view === 'report') {
-    send({ type: 'results', findings, scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 3, untokenized: {}, failed: {}, unread: 0, settings });
+    send({ type: 'results', findings, scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 3, untokenized: {}, failed: {}, unread: 0, components, settings });
   }
   // Sin hallazgos: el veredicto «Cumple la Definición de hecho».
   if (view === 'done') send({ type: 'results', findings: [], scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 0, untokenized: {}, failed: {}, unread: 0, settings });
   setTimeout(() => {
+    if (q.get('by') === 'component') document.querySelector('[data-action="group-by"][data-view="component"]')?.click();
     for (const id of open) {
       const head = document.querySelector(`[data-action="toggle-group"][data-id="${id}"]`);
       const expanded = head && head.getAttribute('aria-expanded') === 'true';

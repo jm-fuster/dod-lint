@@ -4,7 +4,7 @@ Con esto se rehacen las capturas de la UI, las imágenes de la ficha y las del R
 
 | Archivo | Para qué |
 |---|---|
-| `mock.js` | Datos simulados de un "Acme Design System" ficticio. Parámetros: `lang=en\|es`, `view=main\|results\|settings\|report\|done` (`done`: sin hallazgos, con el veredicto), `pay=FREE\|UNPAID\|PAID` (FREE por defecto, como el lanzamiento gratuito), `open=<ids de regla>`, `focus=<id>` |
+| `mock.js` | Datos simulados de un "Acme Design System" ficticio. Parámetros: `lang=en\|es`, `view=main\|results\|settings\|report\|done` (`done`: sin hallazgos, con el veredicto), `open=<ids de regla>` (o de componente, `set:Card`), `by=component` (la lista por componente), `focus=<id>` |
 | `frame.html` | Mete la UI en un iframe de 440 × 700 con `zoom: 2`. Chrome sin interfaz no admite ventanas tan estrechas y, sin él, la captura sale cortada. |
 | `listing.html` | Las cinco imágenes de 1920 × 1080 (`?slide=1…5`), con la marca (`docs/brand.md`). Carga Geist de Google Fonts, así que para renderizarlas hace falta conexión. |
 | `bg.html`, `icon.html` | Fondo de puntos, e icono a 1024 px o al tamaño de `?size=` (128 para el formulario) |
@@ -29,7 +29,7 @@ Pasos:
    | `results-contrast.png` | `view=results&open=contrast&focus=contrast` | 4 |
    | `report.png` | `view=report` | 5 |
 
-   `focus` sube el grupo, con su categoría, hasta justo debajo de la cabecera fija, también si es el último. Las capturas de la ficha son de antes de este cambio, que se notaría al rehacerlas: el grupo quedaría arriba del todo.
+   `focus` sube el grupo, con su categoría, hasta justo debajo de la cabecera fija, también si es el último.
 5. Imágenes: la misma orden con `--window-size=1920,1080` sobre `listing.html?slide=N`. Los títulos y las viñetas usan `text-wrap: balance` y `pretty`, para que no quede una palabra sola en la última línea.
    El icono, con `docs/listing/icon.svg` copiado a la carpeta y `--default-background-color=00000000` para que el fondo sea transparente: `icon.html` a `1024,1024` e `icon.html?size=128` a `128,128`.
 6. En Figma, con el Desktop Bridge abierto en el archivo de destino: `new Function('figma', 'SLIDE', 'return (async () => {' + src + '})()')(figma, n)` para cada `n`.

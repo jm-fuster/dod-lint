@@ -1,4 +1,4 @@
-import type { CollectionInfo, Finding, FixHint, Severity, Settings } from './types';
+import type { CollectionInfo, ComponentInfo, Finding, FixHint, Severity, Settings } from './types';
 import type { CheckMeta } from './types';
 import { resolveLang } from './i18n';
 import type { Lang, Text } from './i18n';
@@ -284,6 +284,7 @@ export class AuditContext {
   /** Capas de las que no se pudo leer lo de dentro: la auditoría no lo ha visto todo. */
   unread = 0;
   private variantsMemo = new Map<string, number>();
+  private componentMemo = new Map<string, ComponentNode | ComponentSetNode | null>();
   private nodeMemo = new Map<string, BaseNode | null>();
   /** Campos que una instancia sobrescribe en las capas de dentro a las que se llega por eso. */
   private overridden = new Map<string, Set<string>>();
@@ -1533,7 +1534,32 @@ export class AuditContext {
       fix: opts.fix,
       ignoreKey: ignoreKeyOf(meta.id, node.id),
       variantOf: this.variantOf(node),
+      componentId: this.componentOf(node)?.id,
       ...(target ? { fixTo: this.varName(target) } : {}),
+    };
+  }
+
+  /** El componente en el que está una capa, o que es ella: el set, si es de uno. Un componente no puede ir dentro de otro. */
+  componentOf(node: BaseNode): ComponentNode | ComponentSetNode | null {
+    if (node.type === 'PAGE' || node.type === 'DOCUMENT') return null;
+    if (node.type === 'COMPONENT_SET') return node;
+    let out = this.componentMemo.get(node.id);
+    if (out === undefined) {
+      const parent = this.parentOf(node);
+      out = (parent && this.componentOf(parent)) ?? (node.type === 'COMPONENT' ? node : null);
+      this.componentMemo.set(node.id, out);
+    }
+    return out;
+  }
+
+  /** Lo que la lista cuenta de un componente. */
+  componentInfo(node: ComponentNode | ComponentSetNode, page: PageNode): ComponentInfo {
+    return {
+      id: node.id,
+      name: this.prop<string>(node, 'name'),
+      path: this.path(node),
+      pageName: page.name,
+      variants: node.type === 'COMPONENT_SET' ? this.childrenOf(node).length : 0,
     };
   }
 

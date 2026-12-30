@@ -12,6 +12,7 @@ En el panel, cada regla tiene una descripción corta. Lo que no cabe en ella, y 
 - **Estados.** Se reconocen con sus sinónimos (Enabled = Default, Active = Pressed) y en femenino (Inactiva, Pulsada, Deshabilitada). Manda el eje llamado State, Estado, État, Zustand o Stato que tenga algún estado de interacción; si no lo hay, cualquier eje con dos o más (Hover, Pressed, Focus, Disabled), se llame como se llame. Un eje Status sin ningún estado de interacción (Success, Error…) no cuenta como eje de estado, salvo en un componente con nombre de control. Los iconos no cuentan aunque su nombre suene a control. Un eje propio con valor verdadero (Disabled=True/False, Is hovered) también es tener el estado, menos Active, que suele ser la pestaña seleccionada. Además de los estados que le faltan al eje, se miran las combinaciones: si State está completo pero Size=sm solo tiene Default, sale un aviso con cuántas combinaciones están así y un ejemplo. No cuentan las que ya excluyen a los demás estados (deshabilitada, cargando, con error, de solo lectura).
 - **Objetivo táctil.** Los tamaños pequeños son las variantes Size=xs, xxs, sm, s, small, compact, dense, mini o tiny, también en los otros idiomas (Tamaño=Pequeño, Taille=Petit, Größe=Klein). Cada set se avisa una sola vez, y los iconos no cuentan.
 - **Nombres.** Controles, estados, deshabilitado, tamaños pequeños, iconos, textos de relleno y variables de espaciado y de radio se reconocen en inglés, español, francés, alemán, portugués e italiano, sin distinguir mayúsculas ni acentos. El texto de una variante deshabilitada, en cualquier eje (Type=Disabled, Zustand=Deaktiviert), solo informa del contraste. En otro idioma, el eje de estado se reconoce por sus valores si tiene dos estados de interacción conocidos, y los nombres de control se añaden al patrón de ajustes, en cualquier alfabeto (ボタン, кнопка). «TODO» es relleno solo en mayúsculas: «Todo» es contenido en español. Las palabras pegadas se separan (IconButton, TextField, CTAButton) y manda la última: ButtonIcon es un icono. Los nombres de control valen también en plural (Tabs, Botones).
+- **Nombres genéricos.** Son el tipo y un número: «Frame 12», «Component 4», «Property 1», «Variant2», y sus traducciones: Figma en español pone «Propiedad 1=Predeterminada» (visto el 30-12-2026). «Option 1» o «Step 2» dicen algo y no se avisan, y tampoco un eje «Variant» sin número, que es de los más usados. Del nombre de un componente cuenta lo que va después de la última barra. Las capas se miran solo dentro de los componentes, solo frames y grupos, y solo si tienen dentro algún texto, instancia o slot: los grupos de un dibujo no hay que encontrarlos. La misma capa en todas las variantes es una sola fila, aunque su número cambie. En un archivo que ya usaba DoD Lint, la regla sale activada.
 - **Auto layout.** Los slots tienen su propia regla, tengan los hijos que tengan.
 - **Bibliotecas.** Las variables de color y numéricas de las bibliotecas activadas en el archivo cuentan como las propias: con ellas se proponen correcciones, se saca la escala y se reconocen las primitivas que una biblioteca publica. Un archivo de producto casi no tiene variables propias, y sin ellas el plugin no proponía nada. Hay que importarlas: se importan al abrir el plugin, en segundo plano, y se guardan para la sesión; si se audita antes de que acabe, la auditoría la espera. Con FlySplit publicada como biblioteca (122 variables), la primera auditoría sin nada importado tardó 4,5 s la primera vez en el archivo y 1,6 s la siguiente, y con lo importado, 0,24 s. Importar no cambia el archivo. Si Figma le devolviera al archivo que publica una biblioteca sus propias colecciones (no está documentado ni medido), no se importan: una variable repetida empataría consigo misma y no se propondría. Una colección de biblioteca nunca cuenta como oculta: en el archivo que la usa Figma la da por oculta (visto el 02-10-2026 con FlySplit), pero está publicada, y si no, una biblioteca de colores sin alias, como Material 3, pasaría por primitiva. Para las primitivas de una biblioteca cuentan su nombre y que no tengan alias. Con Figma tapado, la importación espera a que vuelva, como los `setTimeout` (ver [Limitaciones conocidas](#limitaciones-conocidas)). Necesita el permiso `teamlibrary`.
 - **Kits de Figma.** Los kits que Figma da a todo el mundo (Material 3, Simple Design System…) no salen entre las bibliotecas activadas, pero sus colecciones se listan e importan igual por su clave. Se descubren por las colecciones que dicen usar las capas de primer nivel (`resolvedVariableModes`): en las 30 páginas de FlySplit, 126 capas en 0,4 s. Sus variables quedan de reserva, por tipo: colores, espaciado y radio solo cuentan si el archivo y sus bibliotecas no tienen ninguna de ese tipo, y si no hacen falta no se importan. Así, un componente suelto de Material 3 en un boceto de FlySplit no cambia nada; antes de esta regla, sus blancos empataban con los de FlySplit y se proponían colores de Material 3 en sus pantallas. La primera vez en un archivo, las 196 de «M3» tardan 9,9 s (1,9 s otro día), y mientras tanto el panel dice cuántas lleva. Figma solo atiende las llamadas a bibliotecas en la pestaña que está delante: en una de fondo, la importación espera.
@@ -34,7 +35,7 @@ flowchart LR
   UI["Panel<br/>src/ui"] -- "auditar · corregir · ignorar" --> CODE["Sandbox<br/>src/code.ts"]
   CODE -- "hallazgos · progreso" --> UI
   CODE --> AUD["Recorrido<br/>src/audit.ts"]
-  AUD --> CHK["15 reglas<br/>src/checks"]
+  AUD --> CHK["16 reglas<br/>src/checks"]
   CHK --> CTX["Variables, modos y escala<br/>src/context.ts"]
   LIB["Bibliotecas y kits<br/>src/library.ts"] --> CTX
   CODE --> FIX["Correcciones y deshacer<br/>src/fixes.ts · src/undo.ts"]
@@ -45,18 +46,18 @@ flowchart LR
 
 | Archivo | Qué hace |
 |---|---|
-| `manifest.json` | Manifiesto (dynamic-page, sin red, permiso de bibliotecas; sin el permiso de pagos) |
-| `src/code.ts` | Sandbox: mensajes de la UI, auditoría, correcciones, pagos |
+| `manifest.json` | Manifiesto (dynamic-page, sin red, permiso de bibliotecas) |
+| `src/code.ts` | Sandbox: mensajes de la UI, auditoría, correcciones |
 | `src/audit.ts` | Recorrido iterativo del alcance (con los slots de las instancias) y ejecución de comprobaciones |
 | `src/context.ts` | Variables, colecciones primitivas, escala, resolución de modos, slots, cachés |
 | `src/library.ts` | Variables de las bibliotecas activadas y de los kits que usa el archivo, importadas una vez por sesión |
-| `src/checks/*.ts` | Las quince comprobaciones (una función por regla) |
+| `src/checks/*.ts` | Las dieciséis comprobaciones (una función por regla) |
 | `src/fixes.ts` | Correcciones seguras |
 | `src/undo.ts` | Deshacer la última tanda de correcciones desde el plugin |
 | `src/nodes.ts` | Búsqueda de capas por id, también dentro de instancias |
 | `src/i18n.ts` | Idiomas: tipo `Text { en, es }` y resolución del idioma efectivo |
-| `src/payments.ts` | Payments API y muro de pago, inactivos mientras el manifiesto no pida el permiso |
 | `src/settings.ts` | Ajustes por defecto, fusión, y dónde se guarda cada uno (archivo o usuario) |
+| `src/components.ts` | Los hallazgos de cada componente y qué reglas le faltan |
 | `src/ignore.ts` | Hallazgos ignorados, guardados en el archivo |
 | `src/ui/` | Interfaz (HTML + CSS + TS, sin framework) |
 | `src/standalone.ts` | Bundle sin UI para probar las reglas desde una consola |
@@ -94,6 +95,17 @@ Una fila une dos cosas: los iguales de una misma capa (×N) y el mismo hallazgo 
 
 Las reglas activas se eligen en ajustes, arriba del todo. Antes de la primera auditoría, un enlace en la vista vacía lleva a ellas.
 
+### Por componente
+
+La Definición de hecho es de cada componente, así que la lista también se puede agrupar por ellos: cuántos cumplen y, de los demás, cuántas reglas cumplen y cuáles les faltan. Las cuentas están en `src/components.ts`, fuera del panel, para poder probarlas.
+
+- La auditoría apunta cada componente que recorre entero, suelto o set, y cada hallazgo lleva el suyo (`componentId`). Una variante o una capa seleccionadas sueltas no son el componente: van a «Fuera de los componentes».
+- Cumplir es lo mismo que en el veredicto de toda la lista: ni errores ni avisos vigentes, y haberlo mirado todo. Una regla que falla o que se corta en su tope queda «sin comprobar» solo en los componentes a los que afecta. Al cancelar, el que estaba a medias dice que no se ha revisado entero, y no da la cuenta de reglas.
+- Una regla que no se aplica a un componente cuenta como cumplida: saber cuáles se aplican pediría que cada regla lo dijera.
+- Un texto de instancia que se repite es una fila en la lista por reglas, pero les falta a todos los componentes en los que sale. El hallazgo lleva el primero de cada uno en `elsewhere`.
+- «Actualizar la lista» quita los componentes que ya no existen y pone el nombre de ahora.
+- En FlySplit cumplen 35 de 47, y la auditoría da los mismos 3.303 hallazgos que antes y tarda lo mismo (30-12-2026).
+
 ### Ignorar un hallazgo
 
 El ojo tachado de cada fila, a la izquierda de su botón de corregir, ignora esa regla en esa capa. El hallazgo deja de contar, no se corrige y sale aparte en el informe. En un texto de instancia, que se lista una vez aunque se repita, ignora ese texto del componente en todas sus instancias. El filtro "Ignorados" los enseña, y el ojo los recupera. Justo después, el aviso de abajo también lo deshace.
@@ -116,8 +128,6 @@ npm run support-page # docs/site/index.html a partir de docs/support.md
 ```
 
 Cargar en Figma Desktop: **Plugins → Development → Import plugin from manifest…** y elegir `manifest.json`. Cada `npm run build` se refleja al volver a ejecutar el plugin.
-
-Mientras el manifiesto no pida el permiso `payments`, no hay muro de pago: todo está desbloqueado y la interfaz no enseña Pro ni candados. Para probarlo se añade `"permissions": ["payments"]` al manifiesto: en desarrollo sale entonces un botón **Simular pagado / no pagado**, que desaparece al compilar con `node scripts/build.mjs --prod`.
 
 ### Probar las reglas sin la interfaz
 
@@ -146,6 +156,7 @@ Mientras el manifiesto no pida el permiso `payments`, no hay muro de pago: todo 
 | `reads` | Que la auditoría lea una sola vez cada propiedad cara de una capa o de una variable, y que, recorriendo la página entera, busque los textos una vez en cada instancia exterior |
 | `settings` | La Definición de hecho guardada en el archivo y el idioma por usuario, guardar sin pisar lo que otra persona cambió, y ajustes de otras versiones |
 | `contrast` | El contraste en todos los modos, con dos ejes encadenados, los modos fijados y las variables que no se saben resolver a mano |
+| `componentview` | Qué le falta a cada componente: sets, textos repetidos en varios, reglas que fallan o se cortan, auditoría cancelada y «Actualizar la lista» |
 | `verdict` | Cuándo se puede decir que se cumple: fallos contados, cancelada, sin capas o cortada, y si los ajustes han cambiado desde la auditoría |
 | `ignore`, `modes`, `recheck`, `rows` | Ignorar hallazgos, modos huérfanos, «Actualizar la lista» y la agrupación por variantes de la lista |
 | `pause` | Ceder el hilo por tiempo, con la ida y vuelta a la UI, y Cancelar al volver |
@@ -202,8 +213,7 @@ En el plugin, con Figma delante, Buttons de Material 3 tardaba 39,6 s por la ma�
 - **Instancias.** De una instancia se revisa lo que sobrescribe, en ella o en cualquier capa de dentro (rellenos, trazos, padding, gap, radio, tipografía, el contenido de un texto, sus referencias y sus modos), su componente principal y el contraste de sus textos, salvo que se active "entrar en las instancias". Figma marca como sobrescrito el modo puesto en una instancia (los 16 que cambiaban el de su componente en FlySplit y Simple Design System, octubre de 2026); el que hereda se revisa en el componente. Si su componente es de una biblioteca o se ha eliminado, sus referencias rotas se revisan enteras, porque lo que hereda roto solo se ve en ella. Lo que sobrescribe dentro de una instancia anidada también cuenta. El resto de cada capa viene del componente y se revisa en él.
 - **Contenido de los slots.** El contenido que se pone en los slots de una instancia se audita siempre, como cualquier otra capa. El contenido por defecto de un slot se revisa una vez, en el componente. Con "entrar en las instancias" ese contenido por defecto también se recorre dentro de cada instancia, sin ofrecer correcciones: en Figma, tocar una sola capa de un slot sobrescribe el slot entero y deja de recibir los cambios del componente.
 - **Límites de los slots.** Los límites (mínimo, máximo, solo instancias preferidas) los calcula Figma (`limitViolations`). Un slot vacío con mínimo se avisa en cada instancia que no lo rellena; en el componente es el patrón de slot obligatorio y no se avisa.
-- **Pagos.** Con el pago activado, si el servicio de pagos de Figma no responde (estado NOT_SUPPORTED), el plugin no concede las funciones Pro y ofrece reintentar, como pide la documentación de la Payments API.
-- **Tope.** Cada comprobación se corta a 1.000 hallazgos por auditoría y lo indica. Los ignorados no cuentan.
+- **Tope.** Cada comprobación se corta a 1.000 hallazgos dentro de los componentes y otros 1.000 fuera, y lo indica. Van aparte para que las pantallas de un archivo no dejen sin comprobar los componentes: en FlySplit gastaban el tope de espaciado antes de llegar al primero. Los ignorados no cuentan.
 - **Lo que no se pudo comprobar.** Si una regla falla en una capa, o no se puede leer lo que hay dentro de una, la auditoría sigue y lo cuenta. El panel lo dice en las notas y en el informe, y sin hallazgos no afirma que se cumpla. Tampoco lo afirma con una auditoría cancelada, sin capas o cortada en el tope (`src/ui/verdict.ts`).
 - **Ceder el hilo.** La auditoría cede el hilo cada 100 ms de trabajo, para que Figma y el panel respondan, y lo hace con una ida y vuelta a la UI: con Figma tapado por otra ventana los `setTimeout` no se disparan, y una auditoría que cedía con ellos se quedaba parada hasta volver a Figma. Con la ida y vuelta sigue (probado en Material 3, Buttons, el 02-10-2026). Un paso suelto puede tardar más: en los sets más grandes de Material 3, hasta 0,46 s.
 
@@ -224,11 +234,11 @@ Las versiones nuevas no pasan revisión: llegan a todos los usuarios al momento,
 
 ### Cómo se publicó
 
-Decisión del 02-10-2026: se publica gratis, todo y desde el primer día. Los textos, las etiquetas, las imágenes y la lista de comprobación están en [`docs/community-listing.md`](community-listing.md), y la página de soporte, enlazada en la descripción, en [`docs/support.md`](support.md).
+Decisión del 02-10-2026: se publica gratis, todo y desde el primer día, y desde el 30-12-2026 está decidido que no se cobrará nunca. Los textos, las etiquetas, las imágenes y la lista de comprobación están en [`docs/community-listing.md`](community-listing.md), y la página de soporte, enlazada en la descripción, en [`docs/support.md`](support.md).
 
 1. Crear el plugin en Figma (**Plugins → Development → New plugin**) para obtener un `id` real y copiarlo a `manifest.json`.
 2. Compilar con `node scripts/build.mjs --prod`.
-3. Publicar como plugin gratuito desde el perfil personal, no desde un equipo: si el plugin vive en un equipo, los ajustes de precio se desactivan, y harían falta si algún día se añade una función de pago.
+3. Publicar como plugin gratuito desde el perfil personal, no desde un equipo.
 
 Reglas de revisión que este plugin respeta: no ofrece chat de IA ni servidor MCP, no accede a la red (`allowedDomains: ["none"]`) y hace exactamente lo que describe.
 
@@ -241,20 +251,6 @@ Se abrió el 02-10-2026, con estos pasos, que sirven también para otro reposito
 3. Publicar la página de soporte: `gh workflow run pages.yml`. Queda en https://jm-fuster.github.io/dod-lint/, y desde entonces se vuelve a publicar sola con cada cambio de `docs/support.md`, `docs/site/` o `scripts/support-page.mjs` en `main`. Mientras el repositorio era privado, el flujo se saltaba sin hacer nada.
 4. Ponerla como web del repositorio: `gh repo edit jm-fuster/dod-lint --homepage https://jm-fuster.github.io/dod-lint/`. Desde el 03-10-2026, con el plugin publicado, la web del repositorio es su ficha de Community, y la página de soporte se enlaza desde los README.
 5. A mano, en GitHub: el banner (`docs/readme/en/banner.png`) como vista previa social, en Settings del repositorio, y «Keep my email addresses private» en la cuenta.
-
-<details>
-<summary><b>Si algún día se añade una función de pago</b></summary>
-
-<br>
-
-El manifiesto no pide el permiso `payments`. Sin él, leer `figma.payments` da error, así que `src/payments.ts` lo trata como «sin pago» (`FREE`) y todo queda desbloqueado. El código del pago se conserva, inactivo, por si algún día se añade una función nueva de pago:
-
-- Figma deja añadir funciones de pago a un plugin publicado gratis, con la Payments API, siempre que conserve las gratuitas, pero no volverlo de pago entero. Lo que ya es gratis tiene que seguir siéndolo: solo se podría cobrar por algo nuevo.
-- Para activarlo, volver a poner `"permissions": ["payments"]` en el manifiesto: la interfaz enseña Pro, los candados y, en desarrollo, el botón para simular el pago. Antes, comprobar en el perfil de Community que la cuenta individual puede vender y activar Stripe.
-- Un plugin de pago no puede volver a ser gratis, y el modelo (pago único o suscripción) no se puede cambiar después de elegirlo; el precio, sí. Figma retiene el 15 %, y el saldo se puede retirar 30 días hábiles (EE. UU.) después de cada venta.
-- Para probar el muro de pago una vez publicado hace falta otra cuenta: para el propio creador el estado siempre es PAID.
-
-</details>
 
 ### Ficha de Community
 
