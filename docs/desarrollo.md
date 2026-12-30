@@ -216,13 +216,15 @@ Publicado en Figma Community el 03-10-2026: https://www.figma.com/community/plug
 1. `npm run typecheck` y `npm test`.
 2. `node scripts/build.mjs --prod`.
 3. Probarlo en Figma Desktop: el plugin importado desde `manifest.json` ejecuta lo que hay en `dist/`.
-4. En Figma Desktop: **Plugins → Manage plugins**, «…» junto a DoD Lint y **Publish new version**, con las notas de la versión.
+4. En Figma Desktop: **Plugins → Manage plugins**, «…» junto a DoD Lint y **Publish new version**, con las notas de la versión en inglés. El contacto de soporte tiene que ser un correo: desde diciembre de 2026 el formulario no acepta una URL.
+
+Última versión publicada: la del 30-12-2026 (`27e140f`).
 
 Las versiones nuevas no pasan revisión: llegan a todos los usuarios al momento, y nadie puede volver a una anterior por su cuenta. Si una sale mal, se vuelve a publicar la anterior. El `id` del manifiesto (`1687960342520583098`) no se toca nunca: es el que une cada versión con la ficha. Despublicarlo (en la ficha, **Manage resource → Unpublish**) lo quita de Community y deja a sus usuarios sin él, y un plugin publicado desde un perfil personal no se puede transferir a otra cuenta.
 
 ### Cómo se publicó
 
-Decisión del 02-10-2026: se publica gratis, todo y desde el primer día. Los textos, las etiquetas, las imágenes y la lista de comprobación están en [`docs/community-listing.md`](community-listing.md), y la página de soporte, que es la URL de contacto obligatoria, en [`docs/support.md`](support.md).
+Decisión del 02-10-2026: se publica gratis, todo y desde el primer día. Los textos, las etiquetas, las imágenes y la lista de comprobación están en [`docs/community-listing.md`](community-listing.md), y la página de soporte, enlazada en la descripción, en [`docs/support.md`](support.md).
 
 1. Crear el plugin en Figma (**Plugins → Development → New plugin**) para obtener un `id` real y copiarlo a `manifest.json`.
 2. Compilar con `node scripts/build.mjs --prod`.

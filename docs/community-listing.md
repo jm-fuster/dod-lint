@@ -60,7 +60,7 @@ Help, documentation and privacy policy: https://jm-fuster.github.io/dod-lint/
 ```
 
 Notas:
-- La URL de soporte es la página de GitHub Pages. Funciona en cuanto el repositorio sea público y Pages esté activado (ver «Abrir el repositorio» en `docs/desarrollo.md`).
+- El enlace de ayuda de la descripción es la página de GitHub Pages. Funciona en cuanto el repositorio sea público y Pages esté activado (ver «Abrir el repositorio» en `docs/desarrollo.md`).
 - La ficha solo describe lo que ya hace el build que se envía. La migración a Slots y el informe para MCP del plan se añaden a la ficha cuando existan: la revisión rechaza plugins que no hacen lo que dicen.
 - No se menciona Check designs ni ningún otro producto: la política permite rechazar plugins que "recreen funcionalidad de Figma", y compararse con el linter nativo solo llama la atención sobre eso.
 
@@ -76,7 +76,7 @@ design system, linter, design tokens, variables, modes, slots, audit, accessibil
 
 ## Detalles finales
 
-- **Contacto de soporte:** https://jm-fuster.github.io/dod-lint/, la página de soporte.
+- **Contacto de soporte:** un correo. Al publicar la versión del 30-12-2026, el formulario ya no aceptó la URL de la página de soporte («Support contact must be a valid email address»). La dirección no se apunta aquí; la página de soporte sigue enlazada en la descripción.
 - **Acceso a red:** `None`. Coincide con el manifiesto (`allowedDomains: ["none"]`).
 - **Comentarios:** activados. Son la primera vía de feedback y dan señal social a la ficha.
 - **Seguridad de datos:** rellenarlo con las respuestas de la sección siguiente. Casi todas son «no», salvo la del almacenamiento: los ajustes y los ignorados se guardan en el archivo, con el almacenamiento de Figma.
