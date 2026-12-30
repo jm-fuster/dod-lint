@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { audit, collection, context, float, node, page, place, reset, solid, useVariables } from './figma';
 import { compilePattern } from '../src/context';
 import { propsCheck, statesCheck, touchCheck } from '../src/checks/components';
-import { contrastCheck } from '../src/checks/color';
+import { contrastCheck } from '../src/checks/contrast';
 import { autoLayoutCheck } from '../src/checks/layout';
 import { SMALL_SIZE, fold } from '../src/names';
 import type { Settings } from '../src/types';

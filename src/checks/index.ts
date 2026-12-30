@@ -1,7 +1,9 @@
 import type { CheckMeta, Finding } from '../types';
-import type { AuditContext } from '../context';
+import type { AuditContext, PlacedType } from '../context';
 import { autoLayoutCheck, spacingCheck } from './layout';
-import { colorCheck, primitiveCheck, contrastCheck } from './color';
+import { colorCheck, primitiveCheck } from './color';
+import { contrastCheck } from './contrast';
+import { graphicsCheck } from './graphics';
 import { textCheck, placeholderCheck } from './text';
 import { statesCheck, stackedCheck, touchCheck, propsCheck, namesCheck, descriptionCheck, detachedCheck } from './components';
 import { slotsCheck } from './slots';
@@ -15,10 +17,14 @@ export interface Check {
    */
   instanceSlots?: boolean;
   /**
-   * Recibe también los textos de las instancias aunque no se entre en ellas, porque su resultado depende
-   * de dónde está colocada la instancia y en qué modo.
+   * Capas de dentro de una instancia que recibe aunque no se entre en ella, porque su resultado depende de dónde está
+   * colocada y en qué modo: el contraste. `types` es lo que hay que buscar en las instancias y `layers`, cuáles de
+   * esas capas (o de sus contenedores) hay que revisar.
    */
-  placed?: boolean;
+  placed?: {
+    types: readonly PlacedType[];
+    layers(instance: InstanceNode, found: readonly SceneNode[], ctx: AuditContext): readonly SceneNode[];
+  };
   /**
    * Campos que mira en las capas de dentro de una instancia que esta sobrescribe. Recibe esas capas aunque no
    * se entre en la instancia, y en ellas solo debe mirar lo sobrescrito (`ctx.overridesOf`).
@@ -47,6 +53,7 @@ export const CHECKS: Check[] = [
   detachedCheck,
   brokenCheck,
   contrastCheck,
+  graphicsCheck,
 ];
 
 export const CHECK_METAS: CheckMeta[] = CHECKS.map((c) => c.meta);

@@ -1,6 +1,6 @@
 # DoD Lint · Help and support
 
-DoD Lint is a Figma plugin that checks a design system against a Definition of Done: auto layout, tokens, states, overlapping variants, touch targets, real content, component properties, slots, documentation, detached instances, broken references and text contrast. It lists each problem on the layer that has it and fixes the ones with a single right answer.
+DoD Lint is a Figma plugin that checks a design system against a Definition of Done: auto layout, tokens, states, overlapping variants, touch targets, real content, component properties, slots, documentation, detached instances, broken references, and the contrast of text, icons and borders. It lists each problem on the layer that has it and fixes the ones with a single right answer.
 
 ## Getting started
 
@@ -32,6 +32,18 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | No detached instances | Frames detached from their component, which no longer get its changes. The component is named if it’s local. If it was deleted, it’s listed as info: there’s nothing to relink. |
 | Broken references | Variables, styles and main components that were deleted or no longer resolve, and modes set on layers or pages for collections that no longer exist. On an instance of a component in the same file, only what it overrides: the rest is checked in the component. From a library or a deleted component, the whole instance is checked. |
 | Text contrast | WCAG contrast against the effective background, in each text's own mode and, inside components, in every mode its colors depend on (light and dark, roles, brands). A mode set on a frame or the page is respected. |
+| Icon and border contrast | Icons, and borders of fields, checkboxes, radios and switches, below 3:1 against what's next to them (WCAG 1.4.11), in the same modes as text. See [Icons and borders](#icons-and-borders). |
+
+## Icons and borders
+
+WCAG asks for 3:1 on what you need to see to recognize a control or understand a graphic. DoD Lint checks two things:
+
+- **Icons.** Icon instances, small frames with nothing but shapes, and loose vectors with an icon name (`chevron`, `icon/close`). In an icon with several parts, one that stands out is enough.
+- **Fields, checkboxes, radios and switches,** recognized by name in six languages. Either the border or the fill has to stand out from what's around the control. The bottom line of a filled field counts, and so does the thumb of a switch.
+
+A component with a transparent background doesn't say what will be behind it. There, a field's border is measured against its own fill, and its icons where its instances are placed.
+
+Disabled states, logos, avatars and illustrations don't count. Buttons and cards aren't asked for a border, because their text already identifies them. The check can't tell whether an icon carries meaning or only decorates the text next to it: if it's decorative, WCAG exempts it and you can ignore the finding.
 
 ## Component by component
 
@@ -98,7 +110,7 @@ Button, Input, Tab, Slider, Checkbox and similar names, in six languages, in sin
 **Are the layers inside instances checked?**
 Only for what the instance changes in them: fills, strokes, padding, gap, radius, typography and text content overridden on the instance or on any layer inside it, nested instances included. The rest comes from the main component, which is checked where it's defined. The content placed in its slots is checked in full. Turn on "Go inside instances" to check everything.
 
-Text contrast is the exception: it depends on where the instance is placed and in which mode, so the text inside every instance is checked where it sits. If the same text of a component gets the same result in several instances, it's listed once with the count.
+Contrast is the exception: it depends on where the instance is placed and in which mode, so the text, icons and borders inside every instance are checked where they sit. If the same layer of a component gets the same result in several instances, it's listed once with the count.
 
 **Why aren't the labels on my canvas checked?**
 Text placed straight on the page or in a section, outside any frame, titles or annotates what's next to it and isn't part of a design. Colors, text styles, placeholders and contrast skip it; broken references are still checked.
@@ -112,11 +124,11 @@ A fix is offered only when there's a single right answer. That means exactly one
 **Some fixes were skipped.**
 Before applying a fix, DoD Lint checks that the layer and the variable are still as they were during the audit. If you edited the layer, applied a style or changed the variable since then, that fix is skipped. Click **Update the list**, in the bar above the results, to see where those layers stand now.
 
-**Some text says it couldn't be evaluated for contrast.**
-Text over an image, a gradient or a mixed color, or with no solid background under it, can't be measured reliably, so it's counted apart. Inside a component, the background has to be the component's own: text in a transparent component is measured where its instances are placed, not against the canvas around it.
+**Some text or icons couldn't be evaluated for contrast.**
+Anything over an image, a gradient or a mixed color, or with no solid background under it, can't be measured reliably, so it's counted apart. Inside a component, the background has to be the component's own: text and icons in a transparent component are measured where its instances are placed, not against the canvas around it.
 
 **How do I check the dark theme?**
-For components you don't need to switch modes: text inside a component is checked in every mode of the collections its colors depend on, and the finding says which mode fails ("Contrast 2.9:1 in Dark…"). Screens and documentation are checked in the mode they have, so a dark screen is checked in dark and a light one in light. A mode you set on a component, a frame or a page is respected.
+For components you don't need to switch modes: text, icons and borders inside a component are checked in every mode of the collections their colors depend on, and the finding says which mode fails ("Contrast 2.9:1 in Dark…"). Screens and documentation are checked in the mode they have, so a dark screen is checked in dark and a light one in light. A mode you set on a component, a frame or a page is respected.
 
 **Does it work with variables from a library?**
 Yes. The color and number variables of the libraries enabled in the file count like the file's own: fixes can bind them, the spacing and radius scale includes them, and primitives a library publishes are recognized. DoD Lint imports them when it opens, in the background, with Figma's team library permission. For a library of 120 variables that takes about four seconds the first time in a file and a second or two after that; an audit started before it's done waits for it, and the panel shows how many it has loaded. Importing doesn't change your file.

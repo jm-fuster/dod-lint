@@ -784,14 +784,14 @@ function buildReport(): string {
   }
   const untokenized = untokenizedTexts(r.untokenized);
   const failures = failureTexts(r);
-  if (r.skippedContrast || untokenized.length || failures.length) {
-    const n = r.skippedContrast;
+  const unmeasured = skippedLayers(r);
+  if (unmeasured || untokenized.length || failures.length) {
     lines.push(tx({ es: '## No evaluado', en: '## Not evaluated' }));
     lines.push('');
-    if (n) {
+    if (unmeasured) {
       lines.push(tx({
-        es: `- Contraste: ${num(n)} ${n === 1 ? 'texto' : 'textos'} sin un fondo sólido determinable (imagen, degradado, color mixto o sin relleno).`,
-        en: `- Contrast: ${num(n)} text ${n === 1 ? 'layer' : 'layers'} without a solid background to measure against (image, gradient, mixed color or no fill).`,
+        es: `- Contraste: ${unmeasured} sin un fondo sólido determinable (imagen, degradado, color mixto o sin relleno).`,
+        en: `- Contrast: ${unmeasured} without a solid background to measure against (image, gradient, mixed color or no fill).`,
       }));
     }
     for (const t of [...failures, ...untokenized]) lines.push(`- ${t}.`);
@@ -1172,11 +1172,18 @@ function failureTexts(r: NonNullable<State['results']>): string[] {
   return out;
 }
 
-/** Textos a los que no se les pudo medir el contraste. */
-const skippedContrastText = (n: number) =>
-  n === 1
-    ? tx({ es: '1 texto sin fondo evaluable para contraste', en: '1 text layer without a background to check contrast against' })
-    : tx({ es: `${num(n)} textos sin fondo evaluable para contraste`, en: `${num(n)} text layers without a background to check contrast against` });
+/** Los textos, y los iconos y bordes, a los que no se les pudo medir el contraste. Vacío si no hay ninguno. */
+function skippedLayers(r: NonNullable<State['results']>): string {
+  const [texts, graphics] = [r.skippedContrast, r.skippedGraphics];
+  const out: string[] = [];
+  if (texts) out.push(tx({ es: `${num(texts)} ${texts === 1 ? 'texto' : 'textos'}`, en: `${num(texts)} text ${texts === 1 ? 'layer' : 'layers'}` }));
+  if (graphics) out.push(tx({ es: `${num(graphics)} ${graphics === 1 ? 'icono o borde' : 'iconos o bordes'}`, en: `${num(graphics)} ${graphics === 1 ? 'icon or border' : 'icons or borders'}` }));
+  return out.join(tx({ es: ' y ', en: ' and ' }));
+}
+function skippedContrastText(r: NonNullable<State['results']>): string {
+  const layers = skippedLayers(r);
+  return layers && tx({ es: `${layers} sin fondo evaluable para contraste`, en: `${layers} without a background to check contrast against` });
+}
 
 /**
  * Un sitio que, si no cabe, se recorta por partes: primero lo que agrupa (la carpeta del set, el principio de la
@@ -1363,7 +1370,7 @@ function renderResults(): string {
   if (!ignoredTotal) state.showIgnored = false;
   // Lo que se ve: los hallazgos vigentes o, con el filtro de ignorados, solo los ignorados.
   const pool = state.findings.filter((f) => !!f.ignored === state.showIgnored);
-  const skipped = [...failureTexts(r), ...(r.skippedContrast ? [skippedContrastText(r.skippedContrast)] : []), ...untokenizedTexts(r.untokenized)].map((t) => `. ${t}`).join('');
+  const skipped = [...failureTexts(r), skippedContrastText(r), ...untokenizedTexts(r.untokenized)].filter(Boolean).map((t) => `. ${t}`).join('');
   // Sin nada por corregir, pero solo se da por bueno lo que se ha revisado entero (ver `verdictOf`).
   const verdict = (detail: string) => {
     const kind = verdictOf(r);
@@ -1432,7 +1439,7 @@ function renderResults(): string {
   const notes: string[] = [];
   if (r.truncated.length) notes.push(tx({ es: 'Algunas comprobaciones se cortaron: caben 1.000 hallazgos de cada una en los componentes y otros 1.000 fuera.', en: 'Some checks were cut off: each one lists up to 1,000 findings in components and 1,000 elsewhere.' }));
   for (const t of failureTexts(r)) notes.push(`${esc(t)}.`);
-  if (r.skippedContrast) notes.push(`${skippedContrastText(r.skippedContrast)}.`);
+  if (skippedLayers(r)) notes.push(`${skippedContrastText(r)}.`);
   for (const t of untokenizedTexts(r.untokenized)) notes.push(`${t}.`);
   const foot = notes.length ? `<div class="notes">${notes.join(' ')}</div>` : '';
   if (byComponentNow()) return `${filters}${renderComponents()}${foot}`;
@@ -1538,8 +1545,8 @@ function renderSettings(): string {
         en: 'By default, invisible layers and everything inside them are skipped, except those a boolean property or a variable can show.',
       })}
       ${toggle('includeInstanceInternals', { es: 'Entrar en las instancias', en: 'Go inside instances' }, {
-        es: 'Audita las capas internas de cada instancia. Sin esto, de una instancia solo se revisan sus overrides propios, lo que se haya puesto en sus slots y el contraste de sus textos.',
-        en: 'Audits the inner layers of every instance. Without this, only an instance’s own overrides, the content placed in its slots and the contrast of its text are checked.',
+        es: 'Audita las capas internas de cada instancia. Sin esto, de una instancia solo se revisan sus overrides propios, lo que se haya puesto en sus slots y el contraste de sus textos, iconos y bordes.',
+        en: 'Audits the inner layers of every instance. Without this, only an instance’s own overrides, the content placed in its slots and the contrast of its text, icons and borders are checked.',
       })}
       ${toggle('includeTopLevelFrames', { es: 'Exigir auto layout a los frames de primer nivel', en: 'Require auto layout on top-level frames' }, { es: 'Los artboards de una página suelen ser lienzos libres; actívalo para bibliotecas.', en: 'Top-level artboards are usually free canvases; turn this on for libraries.' })}
       ${toggle('spacingComponentsOnly', { es: 'Espaciado y radio, solo dentro de componentes', en: 'Spacing and radius, only inside components' }, {

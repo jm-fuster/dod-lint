@@ -28,7 +28,7 @@ export function findingsByComponent(findings: Finding[], components: ComponentIn
   };
   for (const f of findings) {
     add(f);
-    // Ignorar un texto de instancia lo ignora en todas, y el aviso solo se marca en el primero.
+    // Ignorar una capa de instancia la ignora en todas, y el aviso solo se marca en el primero.
     for (const other of f.elsewhere ?? []) add({ ...other, ignored: f.ignored });
   }
   return out;

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BLUE, WHITE, alias, collection, color, context, fixTarget, float, node, page, place, reset, solid, useVariables } from './figma';
-import { colorCheck, contrastCheck } from '../src/checks/color';
+import { colorCheck } from '../src/checks/color';
+import { contrastCheck } from '../src/checks/contrast';
 
 // Colores compuestos (actualización 139 de la API, septiembre de 2026): un color y una opacidad de 0 a 100, al
 // menos uno de ellos alias a otra variable. Figma los devuelve aplanados al resolverlos, con la opacidad en el

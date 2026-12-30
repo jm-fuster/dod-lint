@@ -12,12 +12,12 @@ const PART_MAX = 90_000;
 export const ignoreKeyOf = (checkId: string, nodeId: string) => `${checkId}|${nodeId}`;
 
 /**
- * Clave de un texto de instancia revisado donde está colocado: la capa original del componente, que es el
+ * Clave de una capa de instancia revisada donde está colocada: la capa original del componente, que es el
  * último tramo del id. Ignorarlo lo ignora en todas las instancias, igual que sale una sola vez en la lista.
  */
 export const placedKeyOf = (checkId: string, nodeId: string) => ignoreKeyOf(checkId, `src:${nodeId.slice(nodeId.lastIndexOf(';') + 1)}`);
 
-/** ¿Es la clave de un texto de instancia, que se ignora en todas? */
+/** ¿Es la clave de una capa de instancia, que se ignora en todas? */
 export const isPlacedKey = (key: string) => key.includes('|src:');
 
 type Ignored = Record<string, { at: string }>;

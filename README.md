@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/en/banner.png" alt="DoD Lint: your design system has lint. 16 checks; variables, modes and slots; safe fixes; free" width="100%">
+  <img src="docs/readme/en/banner.png" alt="DoD Lint: your design system has lint. 17 checks; variables, modes and slots; safe fixes; free" width="100%">
 </p>
 
 <p align="center">
@@ -11,12 +11,12 @@
   <sub>Free · The plugin speaks both · No network access</sub>
 </p>
 
-DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: sixteen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
+DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: seventeen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
 
 It's free, all of it: selection, page and whole-file audits, fixes and the report. The interface and the findings are in English and Spanish. It follows your system language, and you can set it in the settings.
 
 <p align="center">
-  <a href="#the-16-checks">Checks</a> ·
+  <a href="#the-17-checks">Checks</a> ·
   <a href="#safe-fixes">Fixes</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -43,12 +43,12 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 </p>
 
 <p align="center">
-  <img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the sixteen checks by category" width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="50%">
+  <img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the seventeen checks by category" width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="50%">
 </p>
 
 <sub>Panel screenshots with the sample data in <code>docs/listing/source/mock.js</code>.</sub>
 
-## The 16 checks
+## The 17 checks
 
 | | Check | What it flags | Severity | Fixes |
 |---|---|---|:---:|:---:|
@@ -68,6 +68,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 | **Slots** | Slots defined and respected<br>`slots` | In components: slot properties with no layer, slots without auto layout, default content that breaks the slot's limits, "Only allow preferred instances" with an empty list, and slots without a description. In instances: slots below their minimum, above their maximum or with content outside the preferred instances | 🔴 🟠 ⚪ | |
 | **References** | Broken references<br>`broken` | Variables, styles and main components that no longer resolve, and modes set on layers or pages for collections that no longer exist | 🔴 🟠 | ✓ |
 | **Accessibility** | Text contrast<br>`contrast` | WCAG contrast against the effective background, in each text's own mode and, inside components, in every mode its colors depend on (light and dark, roles, brands). A mode set on a frame or the page is respected | 🔴 🟠 | |
+| | Icon and border contrast<br>`graphics` | Icons, and borders of fields, checkboxes, radios and switches, below 3:1 against what's next to them (WCAG 1.4.11), in the same modes as text. Disabled states, logos and illustrations don't count, and buttons with text need no border | 🔴 🟠 | |
 
 <sub>🔴 error · 🟠 warning · ⚪ info · ✓ has a safe fix. Names and states are recognized in English, Spanish, French, German, Portuguese and Italian. The <a href="docs/support.md">help page</a> explains each check in full.</sub>
 

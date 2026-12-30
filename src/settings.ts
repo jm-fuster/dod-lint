@@ -20,6 +20,7 @@ export const ALL_CHECKS: CheckId[] = [
   'detached',
   'broken',
   'contrast',
+  'graphics',
 ];
 
 export const DEFAULT_SETTINGS: Settings = {

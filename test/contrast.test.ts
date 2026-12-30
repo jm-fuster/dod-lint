@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WHITE, alias, collection, color, context, node, page, place, reset, solid, useVariables } from './figma';
 import type { Color } from './figma';
-import { contrastCheck } from '../src/checks/color';
+import { contrastCheck } from '../src/checks/contrast';
 import { AuditContext } from '../src/context';
 import { splitMessage } from '../src/ui/messages';
 

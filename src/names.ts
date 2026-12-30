@@ -239,6 +239,51 @@ export const STRUCTURAL_GLYPH = wordsRe(
   ].join('|'),
 );
 
+/**
+ * Lo que se reconoce por su recuadro: un campo, una casilla, un radio o un interruptor. Un botón se reconoce por su
+ * texto, y un campo sin borde es solo un texto.
+ */
+export const SELECTION_NAME = wordsRe(
+  'check\\s?box|radio|switch|toggle|casilla|interruptor|conmutador|case a cocher|interrupteur|bascule|\\w*kastchen|\\w*schalter|caixa de selecao|casella|interruttore',
+  true,
+);
+const BOXED_NAME = wordsRe(
+  [
+    'input|field|text\\s?area|text\\s?box|search\\s?(?:bar|box)|select|drop\\s?down|combo\\s?box',
+    'campo|buscador|desplegable',
+    'champ|saisie|deroulante?',
+    '\\w*feld|\\w*eingabe',
+    'caixa de texto|seletor',
+    'selettore|tendina',
+  ].join('|'),
+  true,
+);
+/** Lo que, al final de un nombre, dice que es una parte del control, un grupo de ellos u otra cosa. */
+const NOT_BOXED = wordsRe(
+  'stepper|slider|button|btn|chip|tab|segment(?:ed)?|menu|list|item|option|opcion|group|gruppe|row|form|label|helper|hint|message|text|header|title|icon|glyph|' +
+    'knob|thumb|handle|track|dot|check|mark|card|boton|bouton|schaltflache|botao|pulsante|bottone',
+  true,
+);
+/** Lo mismo al principio, donde lo ponen las lenguas romances: «Grupo de casillas». */
+const PART_FIRST = wordsRe('grupo|groupe|gruppo|etiqueta|etiquette|etichetta|icono|icone|icona|mensaje|message|messaggio');
+
+/** «Radio button» es el nombre de un radio, no el de un botón. */
+const RADIO_BUTTON = wordsRe('radio\\s?(?:button|btn)', true);
+
+/** ¿Se reconoce por su recuadro lo que tiene este nombre? «Input/Label» e «Input/Stepper» no. */
+export function isBoxedControl(name: string): boolean {
+  if (named(RADIO_BUTTON, name)) return true;
+  if (!named(SELECTION_NAME, name) && !named(BOXED_NAME, name)) return false;
+  const last = name.split('/').pop()!.trim();
+  const words = fold(splitWords(last)).split(/[^\p{L}\d]+/u).filter(Boolean);
+  return !NOT_BOXED.test(words[words.length - 1] ?? '') && !PART_FIRST.test(words[0] ?? '');
+}
+
+/** Nombres de lo que no es un icono: los logos están exentos, una ilustración adorna y el tirador de un área de texto lo pone el navegador. */
+export const NOT_AN_ICON = wordsRe('logo|logotipo|logotype|isotipo|brand|marca|marque|marke|avatar|skeleton|resizer?|illustration|ilustracion|ilustracao|illustrazione');
+/** Dentro de algo con uno de estos nombres tampoco hay iconos. «Brand» no está: es también un valor de variante («Tone=Brand»). */
+export const ARTWORK = wordsRe('logo|logotipo|logotype|isotipo|avatar|skeleton|illustration|ilustracion|ilustracao|illustrazione');
+
 /** Colecciones con nombre de primitiva. */
 export const PRIMITIVE_NAME = /primitiv|^0?1\b|\bcore\b|\bbase\b|\bbasis\b|\bkern\b|\bnucleo\b|\bnoyau\b|palette|paleta|tavolozza|raw|global/;
 

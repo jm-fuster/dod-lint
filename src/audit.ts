@@ -1,9 +1,10 @@
 import type { CheckId, ComponentInfo, Finding, RecheckTarget, Scope, Settings } from './types';
 import { AuditContext } from './context';
-import type { FloatKind, NodeScope, SlotContent } from './context';
+import type { FloatKind, NodeScope, PlacedType, SlotContent } from './context';
 import { CHECKS } from './checks';
+import type { Check } from './checks';
 import type { Lang } from './i18n';
-import { ignoreKeyOf, placedKeyOf, readIgnored } from './ignore';
+import { ignoreKeyOf, isPlacedKey, placedKeyOf, readIgnored } from './ignore';
 import { findNodes } from './nodes';
 
 export interface AuditResult {
@@ -12,7 +13,10 @@ export interface AuditResult {
   pages: number;
   durationMs: number;
   truncated: CheckId[];
+  /** Textos sin un fondo contra el que medir el contraste. */
   skippedContrast: number;
+  /** Iconos y bordes sin un fondo contra el que medirlos. */
+  skippedGraphics: number;
   cancelled: boolean;
   /** Capas recorridas que Figma devolvió sueltas (ver `NodeScope.anchor`). */
   looseNodes: number;
@@ -75,8 +79,8 @@ type Group = { page: PageNode; roots: readonly SceneNode[]; pageTarget?: boolean
 /** Qué se revisa de una instancia sin entrar en ella. */
 interface Walk {
   internals: boolean;
-  /** Sus textos, para las reglas que dependen de dónde está. */
-  placed: boolean;
+  /** Lo que buscan en ella las reglas que dependen de dónde está, y esas reglas. */
+  placed: { types: readonly PlacedType[]; checks: readonly Check[] };
   /** Las capas que sobrescribe en alguno de estos campos. */
   overrides: ReadonlySet<string>;
 }
@@ -144,13 +148,13 @@ async function collectRoots(scope: Scope, opts: AuditOptions): Promise<Group[]> 
 
 /**
  * Apila los hijos que hay que recorrer. De una instancia, salvo que se entre en las instancias, solo se
- * llega a sus slots, a sus textos (para el contraste) y a las capas que sobrescribe (para lo sobrescrito).
+ * llega a sus slots, a sus textos, iconos y bordes (para el contraste) y a las capas que sobrescribe (para lo sobrescrito).
  * De un slot de instancia, solo al contenido propio, porque el heredado es el contenido por defecto del
  * componente y ya se audita en él.
  */
 async function descend(stack: Entry[], entry: Entry, content: SlotContent | null, ctx: AuditContext, walk: Walk): Promise<void> {
   const { node, owner, inherited, anchor } = entry;
-  // Lo que cuelga de un texto o de una capa sobrescrita de una instancia viene del componente.
+  // Lo que cuelga de una capa que se revisa por su sitio, o de una sobrescrita, viene del componente.
   if ((entry.placed || entry.overridden) && !entry.shell) return;
   const push = (kids: readonly SceneNode[], scope: (kid: SceneNode) => NodeScope) => {
     for (let i = kids.length - 1; i >= 0; i--) {
@@ -173,12 +177,15 @@ async function descend(stack: Entry[], entry: Entry, content: SlotContent | null
       push(ctx.childrenOf(node), () => ({ owner: top, inherited }));
       return;
     }
-    // El contraste depende de dónde está la instancia y en qué modo, y lo sobrescrito se define en ella. Los
-    // textos y las capas sobrescritas van debajo de los slots en la pila: el contenido propio de un slot se
+    // El contraste depende de dónde está la instancia y en qué modo, y lo sobrescrito se define en ella. Lo
+    // que mide y las capas sobrescritas van debajo de los slots en la pila: el contenido propio de un slot se
     // audita entero antes y no se repite. Una misma capa puede llegar por los dos lados.
     const slots = ctx.instanceSlots(node);
     const layers = new Map<string, { layer: SceneNode; scope: NodeScope }>();
-    if (walk.placed) for (const t of ctx.placedTexts(node)) layers.set(t.id, { layer: t, scope: { placed: true } });
+    const found = walk.placed.checks.length ? ctx.placedIn(node, walk.placed.types) : [];
+    for (const check of walk.placed.checks) {
+      for (const layer of check.placed!.layers(node, found, ctx)) layers.set(layer.id, { layer, scope: { placed: true } });
+    }
     for (const layer of walk.overrides.size ? await ctx.overriddenLayers(node, walk.overrides) : []) {
       layers.set(layer.id, { layer, scope: { ...layers.get(layer.id)?.scope, overridden: true } });
     }
@@ -258,7 +265,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   // Qué se mira de una instancia sin entrar en ella: los campos sobrescritos que interesan a alguna regla.
   const walk: Walk = {
     internals: settings.includeInstanceInternals,
-    placed: placedChecks.length > 0,
+    placed: { types: [...new Set(placedChecks.flatMap((c) => c.placed!.types))], checks: placedChecks },
     overrides: new Set(enabled.flatMap((c) => c.overrides ?? [])),
   };
   /** Reglas de una capa según cómo se llegó a ella: entera, o solo por lo que depende de su instancia. */
@@ -328,10 +335,10 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     if (opts.shouldStop?.()) cancelled = true;
     return cancelled;
   };
-  // El mismo texto de un componente con el mismo resultado en varias instancias sale una vez, con la cuenta.
+  // La misma capa de un componente con el mismo resultado en varias instancias sale una vez, con la cuenta.
   const repeats = new Map<string, { finding: Finding; count: number }>();
   const repeated = (f: Finding) => {
-    const key = `${f.checkId}|${f.nodeId.slice(f.nodeId.lastIndexOf(';') + 1)}|${f.message}`;
+    const key = `${f.ignoreKey}|${f.message}`;
     const seen = repeats.get(key);
     if (seen) {
       seen.count++;
@@ -351,7 +358,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     pages: for (const { page, roots, pageTarget } of groups) {
       // Los slots y los textos de las instancias, de una vez, si se recorre la página entera. Con una selección, o al
       // revisar de nuevo unas pocas capas, sale más barato buscarlos instancia por instancia.
-      if (!opts.recheck && scope !== 'selection') await timed('descend', () => ctx.noteInstances(page, walk.placed, rest));
+      if (!opts.recheck && scope !== 'selection') await timed('descend', () => ctx.noteInstances(page, walk.placed.types, rest));
       if (cancelled) break;
       for (const check of opts.recheck ? (pageTarget ? allPageChecks : []) : pageChecks) {
         try {
@@ -371,7 +378,8 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
         const root = roots[i];
         const scope = ctx.scopeOf(root, internals);
         const target = targets.get(root.id);
-        const how: NodeScope = target?.placed ? { placed: true } : {};
+        // El recuadro de un campo que es la propia instancia no está dentro de otra: se revisa entera, como en la auditoría.
+        const how: NodeScope = target?.placed && scope.owner && !internals ? { placed: true } : {};
         // Una capa a la que se llegó por su instancia (un texto, algo sobrescrito) se vuelve a mirar igual, con lo
         // que la instancia le sobrescriba ahora. Si ya no le sobrescribe nada, sus hallazgos desaparecen; los de
         // un slot se quedan en sus reglas.
@@ -416,7 +424,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
         }
 
         // Lo que la raíz de una instancia marca como sobrescrito, comparado con su componente.
-        if (node.type === 'INSTANCE' && !internals && !entry.overridden) {
+        if (node.type === 'INSTANCE' && !internals && !entry.overridden && !entry.placed) {
           try {
             await timed('compare', () => ctx.compareRoot(node, walk.overrides));
           } catch (e) {
@@ -450,10 +458,10 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
             if (entry.anchor) for (const f of result) if (f.nodeId === node.id) anchorTo(f, entry.anchor, ctx);
             if (entry.placed && check.placed) {
               for (const f of result) f.ignoreKey = placedKeyOf(f.checkId, f.nodeId);
-              result = result.filter((f) => !repeated(f));
             } else if (entry.overridden && check.overrides) {
               for (const f of result) if (f.nodeId === node.id) f.overridden = true;
             }
+            result = result.filter((f) => !isPlacedKey(f.ignoreKey) || !repeated(f));
             mark(result);
             findings.push(...result);
             // Lo ignorado y lo que quizá no se avise (ver `AuditContext.unscaled`) no cuentan para el tope.
@@ -501,6 +509,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     durationMs: Date.now() - t0,
     truncated: [...truncated],
     skippedContrast: ctx.skippedContrast,
+    skippedGraphics: ctx.skippedGraphics,
     cancelled,
     looseNodes,
     untokenized,

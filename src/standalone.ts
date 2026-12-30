@@ -22,6 +22,7 @@ function summarize(result: AuditResult) {
     durationMs: result.durationMs,
     truncated: result.truncated,
     skippedContrast: result.skippedContrast,
+    skippedGraphics: result.skippedGraphics,
     looseNodes: result.looseNodes,
     untokenized: result.untokenized,
     failed: result.failed,

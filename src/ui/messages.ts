@@ -41,7 +41,7 @@ export function splitMessage(message: string): { title: string; notes: string[];
     if (/^#[0-9a-f]{6}/i.test(inner)) break;
     const repeated = inner.match(/^(?:se repite en|repeated in) (\d+) (?:instancias|instances)$/);
     if (/^(override en instancia|instance override)$/.test(inner)) flags.unshift(OVERRIDE_FLAG);
-    else if (repeated) flags.unshift({ label: { es: `en ${repeated[1]} instancias`, en: `in ${repeated[1]} instances` }, title: { es: 'El mismo texto de un componente da este resultado en todas ellas', en: 'The same component text gets this result in all of them' } });
+    else if (repeated) flags.unshift({ label: { es: `en ${repeated[1]} instancias`, en: `in ${repeated[1]} instances` }, title: { es: 'La misma capa de un componente da este resultado en todas ellas', en: 'The same component layer gets this result in all of them' } });
     else notes.unshift(inner);
     title = title.slice(0, start).trimEnd();
   }

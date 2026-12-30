@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WHITE, context, node, page, place, reset, solid } from './figma';
 import { colorEq, compilePattern, composite, contrastRatio, over, round2, slotContentOf, toHex } from '../src/context';
-import { contrastCheck } from '../src/checks/color';
+import { contrastCheck } from '../src/checks/contrast';
 import { DEFAULT_SETTINGS, mergeSettings } from '../src/settings';
 import { resolveLang } from '../src/i18n';
 import type { Settings } from '../src/types';

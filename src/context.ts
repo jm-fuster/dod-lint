@@ -10,6 +10,9 @@ import type { FloatKind } from './names';
 
 export type { FloatKind } from './names';
 
+/** Lo que una regla puede pedir que se busque dentro de las instancias (ver `Check.placed`). */
+export type PlacedType = 'TEXT' | 'INSTANCE' | 'VECTOR' | 'BOOLEAN_OPERATION' | 'STAR' | 'POLYGON';
+
 export interface RGBA {
   r: number;
   g: number;
@@ -120,8 +123,8 @@ export interface NodeScope {
   /** Slot de una instancia al que se llega sin entrar en ella: solo lo revisan las reglas de slots. */
   shell?: boolean;
   /**
-   * Texto de una instancia al que se llega sin entrar en ella: solo lo revisan las reglas que dependen de
-   * dónde está colocada la instancia (el contraste).
+   * Texto, icono o borde de una instancia al que se llega sin entrar en ella: solo lo revisan las reglas que
+   * dependen de dónde está colocada la instancia (las de contraste).
    */
   placed?: boolean;
   /**
@@ -239,6 +242,8 @@ export class AuditContext {
   interactiveRe: RegExp;
   /** Nodos de contraste que no se pudieron evaluar (sin fondo sólido determinable). */
   skippedContrast = 0;
+  /** Iconos y bordes que no se pudieron evaluar, por lo mismo. */
+  skippedGraphics = 0;
   /**
    * Si alguna capa recorrida tiene un campo de espaciado o de radio enlazado a una variable, local o de una
    * biblioteca: entonces se usan esos tokens, y lo escrito a mano se avisa capa a capa (ver `unscaled`).
@@ -278,8 +283,8 @@ export class AuditContext {
   private knownSlots = new Set<string>();
   /** La página que se recorre no tiene ningún slot (ver `noteInstances`). */
   private slotlessPage = false;
-  /** Los textos de la página que se recorre, por instancia que los contiene (ver `noteInstances`). */
-  private textsByInstance: Map<string, TextNode[]> | null = null;
+  /** Lo que las reglas miran dentro de las instancias, por instancia que lo contiene (ver `noteInstances`). */
+  private placedByInstance: Map<string, SceneNode[]> | null = null;
   private slotsMemo = new Map<string, SlotNode[]>();
   private hostMemo = new Map<string, InstanceNode | ComponentNode | null>();
   private kidsMemo = new Map<string, readonly SceneNode[]>();
@@ -1323,30 +1328,29 @@ export class AuditContext {
   }
 
   /**
-   * Busca una vez los slots y los textos de la página que se va a recorrer entera. Sin ningún slot, `slotsUnder` no
+   * Busca una vez los slots de la página, y lo que miran las reglas dentro de las instancias, en la página que se va a recorrer entera. Sin ningún slot, `slotsUnder` no
    * busca: era un recorrido por cada instancia y cada componente, 1,2 s en la página Buttons de Material 3, que no
-   * tiene slots (octubre de 2026). Los textos quedan apuntados en cada instancia, para `placedTexts`.
+   * tiene slots (octubre de 2026). Lo que las reglas miran en las instancias (`types`) queda apuntado en cada una, para `placedIn`.
    *
    * Lo de dentro de las instancias se busca en cada una de las exteriores. En una página que no se ha abierto, Figma
    * aún no ha montado sus capas y una búsqueda desde la página se las deja: en el prototipo de un sistema de pruebas
    * daba 184 textos de 1.276 (diciembre de 2026). Buscar en la instancia las monta, también las anidadas; con la
    * página ya montada son unos 0,1 ms por instancia. `rest` cede el hilo, y devuelve true si hay que parar.
    */
-  async noteInstances(page: PageNode, withTexts: boolean, rest: () => Promise<boolean>): Promise<void> {
+  async noteInstances(page: PageNode, types: readonly PlacedType[], rest: () => Promise<boolean>): Promise<void> {
     this.slotlessPage = false;
-    this.textsByInstance = null;
-    const texts = new Map<string, TextNode>();
+    this.placedByInstance = null;
+    const placed = new Map<string, SceneNode>();
     let slotless: boolean;
     try {
       const slots = page.findAllWithCriteria({ types: ['SLOT'] });
       for (const s of slots) this.knownSlots.add(s.id);
       slotless = slots.length === 0;
-      const types: ('SLOT' | 'TEXT')[] = withTexts ? ['SLOT', 'TEXT'] : ['SLOT'];
       for (const instance of page.findAllWithCriteria({ types: ['INSTANCE'] })) {
         // Las capas de dentro de una instancia tienen un id que empieza por «I»: ya salen al buscar en la exterior.
         if (instance.id.startsWith('I')) continue;
-        for (const n of instance.findAllWithCriteria({ types })) {
-          if (n.type === 'TEXT') texts.set(n.id, n);
+        for (const n of instance.findAllWithCriteria({ types: ['SLOT', ...types] })) {
+          if ((types as readonly string[]).includes(n.type)) placed.set(n.id, n);
           else {
             this.knownSlots.add(n.id);
             slotless = false;
@@ -1358,21 +1362,21 @@ export class AuditContext {
       return; // si no se puede saber, se busca instancia por instancia
     }
     this.slotlessPage = slotless;
-    if (withTexts) this.textsByInstance = this.byInstance(texts.values());
+    if (types.length) this.placedByInstance = this.byInstance(placed.values());
   }
 
   /**
-   * Los textos de cada instancia que los contiene. Buscarlos instancia por instancia era 1,3 s en la página Buttons de
+   * Lo apuntado, por cada instancia que lo contiene. Buscarlo instancia por instancia era 1,3 s en la página Buttons de
    * Material 3: 5.566 búsquedas para 438 textos (octubre de 2026). Los padres que hay que leer son los que el
-   * contraste sube después buscando el fondo. Como en `placedTexts`, un texto cuenta en una instancia si llega a ella
+   * contraste sube después buscando el fondo. Como en `placedIn`, una capa cuenta en una instancia si llega a ella
    * sin pasar por una capa ignorada, y los nombres solo se leen por debajo de la instancia más alta.
    */
-  private byInstance(texts: Iterable<TextNode>): Map<string, TextNode[]> {
-    const byInstance = new Map<string, TextNode[]>();
-    for (const text of texts) {
+  private byInstance(layers: Iterable<SceneNode>): Map<string, SceneNode[]> {
+    const byInstance = new Map<string, SceneNode[]>();
+    for (const layer of layers) {
       const chain: BaseNode[] = [];
       let top = -1;
-      for (let p = this.parentOf(text); p && p.type !== 'PAGE' && p.type !== 'DOCUMENT'; p = this.parentOf(p)) {
+      for (let p = this.parentOf(layer); p && p.type !== 'PAGE' && p.type !== 'DOCUMENT'; p = this.parentOf(p)) {
         if (p.type === 'INSTANCE') top = chain.length;
         chain.push(p);
       }
@@ -1380,8 +1384,8 @@ export class AuditContext {
         const p = chain[i];
         if (p.type === 'INSTANCE') {
           const list = byInstance.get(p.id);
-          if (list) list.push(text);
-          else byInstance.set(p.id, [text]);
+          if (list) list.push(layer);
+          else byInstance.set(p.id, [layer]);
         }
         if (i < top && this.isIgnored(p)) break;
       }
@@ -1416,23 +1420,23 @@ export class AuditContext {
   }
 
   /**
-   * Textos de una instancia colocada, para las reglas que dependen de dónde está. Se dejan fuera los que
-   * cuelgan de una capa ignorada y los que Figma devuelve sin camino hasta la instancia (ver `slotHost`).
+   * Las capas de esos tipos de una instancia colocada, para las reglas que dependen de dónde está. Se dejan fuera las
+   * que cuelgan de una capa ignorada y las que Figma devuelve sin camino hasta la instancia (ver `slotHost`).
    */
-  placedTexts(node: InstanceNode): TextNode[] {
-    if (this.textsByInstance) return this.textsByInstance.get(node.id) ?? [];
-    let texts: TextNode[];
+  placedIn(node: InstanceNode, types: readonly PlacedType[]): readonly SceneNode[] {
+    if (this.placedByInstance) return this.placedByInstance.get(node.id) ?? [];
+    let found: SceneNode[];
     try {
-      texts = node.findAllWithCriteria({ types: ['TEXT'] });
+      found = node.findAllWithCriteria({ types: [...types] });
     } catch {
       return [];
     }
     // Capas ya vistas camino de la instancia: true si llegan a ella sin pasar por una ignorada.
     const reaches = new Map<string, boolean>([[node.id, true]]);
-    return texts.filter((t) => {
+    return found.filter((n) => {
       const path: BaseNode[] = [];
       let ok = false;
-      for (let p: BaseNode | null = this.parentOf(t); p; p = this.parentOf(p)) {
+      for (let p: BaseNode | null = this.parentOf(n); p; p = this.parentOf(p)) {
         const known = reaches.get(p.id);
         if (known !== undefined) {
           ok = known;

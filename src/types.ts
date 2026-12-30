@@ -20,7 +20,8 @@ export type CheckId =
   | 'description'
   | 'detached'
   | 'broken'
-  | 'contrast';
+  | 'contrast'
+  | 'graphics';
 
 /** Tema con el que la interfaz y el informe agrupan las reglas. */
 export type CategoryId = 'layout' | 'tokens' | 'text' | 'components' | 'slots' | 'references' | 'accessibility';
@@ -66,11 +67,11 @@ export interface Finding {
   message: string;
   severity: Severity;
   fix?: FixHint;
-  /** Con qué se ignora: la regla y la capa, o la capa original del componente si es un texto de instancia. */
+  /** Con qué se ignora: la regla y la capa, o la capa original del componente si se revisó donde está colocada su instancia. */
   ignoreKey: string;
   /** Ignorado en este archivo: no cuenta ni se corrige, pero se puede ver y recuperar. */
   ignored?: boolean;
-  /** Otras capas con el mismo resultado: el mismo texto de un componente en otras instancias. */
+  /** Otras capas con el mismo resultado: la misma de un componente en otras instancias. */
   alsoAt?: string[];
   /** De esas, la primera de cada otro componente (o de fuera de ellos), para la vista por componente. */
   elsewhere?: Finding[];
@@ -107,7 +108,7 @@ export interface ComponentInfo {
 /** Una capa que volver a revisar después de editarla a mano. */
 export interface RecheckTarget {
   nodeId: string;
-  /** Texto de instancia: solo con las reglas que dependen de dónde está (el contraste). */
+  /** Texto, icono o borde de una instancia: solo con las reglas que dependen de dónde está (las de contraste). */
   placed?: boolean;
   /** Capa de dentro de una instancia: solo con lo que la instancia le sobrescribe, si aún le sobrescribe algo. */
   overridden?: boolean;
@@ -200,6 +201,7 @@ export type CodeToUI =
       durationMs: number;
       truncated: CheckId[];
       skippedContrast: number;
+      skippedGraphics: number;
       /** La auditoría se canceló a medias: los hallazgos son parciales. */
       cancelled?: boolean;
       /** Capas de slots que Figma devolvió sueltas, sin sitio en la página. */

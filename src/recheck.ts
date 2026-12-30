@@ -3,23 +3,27 @@ import type { Finding, RecheckTarget } from './types';
 import { isPlacedKey } from './ignore';
 
 /**
- * Cada capa con hallazgos, una vez. Un texto de instancia se revisa como en la auditoría, solo por
- * contraste, y con las demás instancias que daban su mismo resultado; una capa sobrescrita en una
+ * Cada capa con hallazgos, una vez. Un texto, un icono o un borde de una instancia se revisa como en la auditoría,
+ * solo por contraste, y con las demás instancias que daban su mismo resultado; una capa sobrescrita en una
  * instancia, solo por lo sobrescrito; una instancia con capas sueltas, entera, porque sus hallazgos
  * venían de dentro.
  */
 export function recheckTargets(findings: Finding[]): RecheckTarget[] {
   const out = new Map<string, RecheckTarget>();
+  /** Capas con algún hallazgo de los que salen al revisarlas enteras. */
+  const whole = new Set<string>();
   for (const f of findings) {
     const placed = isPlacedKey(f.ignoreKey);
     for (const nodeId of [f.nodeId, ...(f.alsoAt ?? [])]) {
       const target = out.get(nodeId) ?? { nodeId };
       if (placed) target.placed = true;
+      else if (!f.overridden) whole.add(nodeId);
       if (f.overridden) target.overridden = true;
       if (f.anchored) target.deep = true;
       out.set(nodeId, target);
     }
   }
+  for (const id of whole) delete out.get(id)!.placed;
   return [...out.values()];
 }
 
