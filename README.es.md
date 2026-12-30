@@ -3,19 +3,12 @@
 </p>
 
 <p align="center">
-  <img alt="Plugin de Figma" src="https://img.shields.io/badge/Figma-plugin-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="Precio: gratis" src="https://img.shields.io/badge/precio-gratis-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="Acceso a la red: ninguno" src="https://img.shields.io/badge/red-ninguna-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="16 reglas" src="https://img.shields.io/badge/reglas-16-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="Idiomas: inglés y español" src="https://img.shields.io/badge/idiomas-EN%20%C2%B7%20ES-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img src="docs/readme/es/button.png" width="392" alt="Consíguelo en Figma Community"></a>
 </p>
 
 <p align="center">
-  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img alt="Consíguelo en Figma Community" src="https://img.shields.io/badge/Cons%C3%ADguelo_en-Figma_Community-FFA3CF?style=for-the-badge&labelColor=7A0B2E&logo=figma&logoColor=white"></a>
-</p>
-
-<p align="center">
-  <a href="README.md">English</a> · <b>Español</b>
+  <a href="README.md">English</a> · <b>Español</b><br>
+  <sub>Gratis · El plugin habla los dos · Sin acceso a la red</sub>
 </p>
 
 Plugin de Figma que comprueba si una página, una selección o un archivo entero cumple una **Definición de hecho** de sistema de diseño: dieciséis comprobaciones que van desde el auto layout y los tokens hasta los estados, el objetivo táctil, los slots, las instancias desvinculadas, la documentación y el contraste. Devuelve una lista navegable de hallazgos, un informe en Markdown y correcciones seguras para los casos en los que ya existe la variable correcta.
@@ -31,30 +24,27 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
   <a href="#desarrollo">Desarrollo</a>
 </p>
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-searching.svg" alt="La pelusa busca, con un ojo entornado" width="100%"><br><b>Audita</b><br>La selección, la página o el archivo entero.</td>
-    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-caught.svg" alt="La pelusa, pillada, se eriza" width="100%"><br><b>Revisa</b><br>Cada hallazgo te lleva a su capa.</td>
-    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-happy.svg" alt="La pelusa, feliz" width="100%"><br><b>Corrige</b><br>Enlaza el token que ya tienes.</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/pelusa-searching.svg" alt="La pelusa busca, con un ojo entornado" width="33.3%"><img src="docs/readme/pelusa-caught.svg" alt="La pelusa, pillada, se eriza" width="33.3%"><img src="docs/readme/pelusa-happy.svg" alt="La pelusa, feliz" width="33.3%">
+</p>
+
+<p align="center">
+  <b>Audita</b> la selección, la página o el archivo entero. <b>Revisa</b> cada hallazgo en su capa.<br><b>Corrígelo</b> con el token que ya tienes.
+</p>
 
 ## Así se ve
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/readme/es/findings.png" alt="Cada hallazgo, en su capa: la lista con la regla de espaciado abierta y el token que enlaza cada corrección" width="100%"></td>
-    <td width="50%"><img src="docs/readme/es/components.png" alt="Qué le falta a cada componente: cuántos cumplen y las reglas pendientes de los demás" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/readme/es/contrast.png" alt="El contraste, en cada modo: los avisos dicen en qué modo falla cada texto" width="100%"></td>
-    <td width="50%"><img src="docs/readme/es/slots.png" alt="Slots, por los dos lados: límites, contenido no preferido y slots vacíos" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/readme/es/settings.png" alt="Tu Definición de hecho: los ajustes, con las dieciséis reglas por categoría" width="100%"></td>
-    <td width="50%"><img src="docs/readme/es/report.png" alt="Un informe para compartir: la auditoría entera en Markdown" width="100%"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/es/findings.png" alt="Cada hallazgo, en su capa: la lista con la regla de espaciado abierta y el token que enlaza cada corrección" width="50%"><img src="docs/readme/es/components.png" alt="Qué le falta a cada componente: cuántos cumplen y las reglas pendientes de los demás" width="50%">
+</p>
+
+<p align="center">
+  <img src="docs/readme/es/contrast.png" alt="El contraste, en cada modo: los avisos dicen en qué modo falla cada texto" width="50%"><img src="docs/readme/es/slots.png" alt="Slots, por los dos lados: límites, contenido no preferido y slots vacíos" width="50%">
+</p>
+
+<p align="center">
+  <img src="docs/readme/es/settings.png" alt="Tu Definición de hecho: los ajustes, con las dieciséis reglas por categoría" width="50%"><img src="docs/readme/es/report.png" alt="Un informe para compartir: la auditoría entera en Markdown" width="50%">
+</p>
 
 <sub>Capturas del panel con los datos de ejemplo de <code>docs/listing/source/mock.js</code>.</sub>
 

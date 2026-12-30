@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>DoD Lint · botón de los README</title>
+    <style>
+      /* El botón de los README, dibujado ya al doble: 128 px de alto, y de ancho, el de la ventana (lo pone `npm run images`).
+         Rosa, para que se vea con el tema claro y con el oscuro de GitHub. Marca en docs/brand.md. */
+      @font-face { font-family: 'Bricolage Grotesque'; src: url('BricolageGrotesque-Variable.woff2') format('woff2'); font-weight: 200 800; }
+      html, body { margin: 0; background: transparent; overflow: hidden; -webkit-font-smoothing: antialiased; }
+      .button { box-sizing: border-box; height: 128px; display: flex; align-items: center; justify-content: center; gap: 24px; padding-right: 16px; border-radius: 999px; background: #ffa3cf; color: #7a0b2e; font: 700 50px/1 'Bricolage Grotesque', sans-serif; letter-spacing: -0.01em; white-space: nowrap; }
+      .button svg { display: block; flex: none; }
+    </style>
+  </head>
+  <body>
+    <div class="button"><svg width="92" height="92" viewBox="32 42 336 336"></svg><span></span></div>
+    <script src="brand.js"></script>
+    <script>
+      const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'es';
+      document.documentElement.lang = lang;
+      document.querySelector('.button svg').innerHTML = Brand.pelusaSmall();
+      document.querySelector('.button span').textContent = { es: 'Consíguelo en Figma Community', en: 'Get it on Figma Community' }[lang];
+    </script>
+  </body>
+</html>

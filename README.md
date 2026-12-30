@@ -3,19 +3,12 @@
 </p>
 
 <p align="center">
-  <img alt="Figma plugin" src="https://img.shields.io/badge/Figma-plugin-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="Price: free" src="https://img.shields.io/badge/price-free-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="Network access: none" src="https://img.shields.io/badge/network-none-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="16 checks" src="https://img.shields.io/badge/checks-16-FFA3CF?style=flat-square&labelColor=7A0B2E">
-  <img alt="Languages: English and Spanish" src="https://img.shields.io/badge/languages-EN%20%C2%B7%20ES-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img src="docs/readme/en/button.png" width="338" alt="Get it on Figma Community"></a>
 </p>
 
 <p align="center">
-  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img alt="Get it on Figma Community" src="https://img.shields.io/badge/Get_it_on-Figma_Community-FFA3CF?style=for-the-badge&labelColor=7A0B2E&logo=figma&logoColor=white"></a>
-</p>
-
-<p align="center">
-  <b>English</b> · <a href="README.es.md">Español</a>
+  <b>English</b> · <a href="README.es.md">Español</a><br>
+  <sub>Free · The plugin speaks both · No network access</sub>
 </p>
 
 DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: sixteen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
@@ -31,30 +24,27 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
   <a href="#development">Development</a>
 </p>
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-searching.svg" alt="The lint ball searching, one eye half closed" width="100%"><br><b>Audit</b><br>The selection, the page or the whole file.</td>
-    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-caught.svg" alt="The lint ball, caught, with its hair on end" width="100%"><br><b>Review</b><br>Each finding takes you to its layer.</td>
-    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-happy.svg" alt="The lint ball, happy" width="100%"><br><b>Fix</b><br>Bind the token you already have.</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/pelusa-searching.svg" alt="The lint ball searching, one eye half closed" width="33.3%"><img src="docs/readme/pelusa-caught.svg" alt="The lint ball, caught, with its hair on end" width="33.3%"><img src="docs/readme/pelusa-happy.svg" alt="The lint ball, happy" width="33.3%">
+</p>
+
+<p align="center">
+  <b>Audit</b> the selection, the page or the whole file. <b>Review</b> each finding on its layer.<br><b>Fix</b> it with the token you already have.
+</p>
 
 ## What it looks like
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/readme/en/findings.png" alt="Every finding, on its layer: the list with the spacing check open and the token each fix binds" width="100%"></td>
-    <td width="50%"><img src="docs/readme/en/components.png" alt="What each component is missing: how many are done and the checks the others have left" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/readme/en/contrast.png" alt="Contrast in every mode: each finding says which mode fails" width="100%"></td>
-    <td width="50%"><img src="docs/readme/en/slots.png" alt="Slots, audited both ways: limits, content that isn’t preferred and empty slots" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the sixteen checks by category" width="100%"></td>
-    <td width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="100%"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/en/findings.png" alt="Every finding, on its layer: the list with the spacing check open and the token each fix binds" width="50%"><img src="docs/readme/en/components.png" alt="What each component is missing: how many are done and the checks the others have left" width="50%">
+</p>
+
+<p align="center">
+  <img src="docs/readme/en/contrast.png" alt="Contrast in every mode: each finding says which mode fails" width="50%"><img src="docs/readme/en/slots.png" alt="Slots, audited both ways: limits, content that isn’t preferred and empty slots" width="50%">
+</p>
+
+<p align="center">
+  <img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the sixteen checks by category" width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="50%">
+</p>
 
 <sub>Panel screenshots with the sample data in <code>docs/listing/source/mock.js</code>.</sub>
 

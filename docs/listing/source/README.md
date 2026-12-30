@@ -8,6 +8,7 @@
 | `frame.html` | Mete la UI en un iframe de 440 × 700 con `zoom: 2`. Chrome sin interfaz no admite ventanas tan estrechas y, sin él, la captura sale cortada |
 | `listing.html` | Las cinco imágenes de 1920 × 1080 (`?slide=1…5`) |
 | `banner.html` | El banner de los README, 1280 × 640 al doble (`?lang=en\|es`) |
+| `button.html` | El botón de los README, 128 px de alto, ya al doble (`?lang=en\|es`). El ancho de cada idioma está en `scripts/images.mjs` |
 | `readme.html` | Las tarjetas de los README y el antes y después de las correcciones (`?piece=…&lang=en\|es`). Los pasos animados (`docs/readme/pelusa-*.svg`) los escribe `scripts/images.mjs` |
 | `icon.html` | El icono, a 1024 px o al tamaño de `?size=` (128 para el formulario) |
 | `serve.mjs` | Servidor local para todo lo anterior |
