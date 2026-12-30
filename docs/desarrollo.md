@@ -288,7 +288,7 @@ Publicado en Figma Community el 03-10-2026: https://www.figma.com/community/plug
 3. Probarlo en Figma Desktop: el plugin importado desde `manifest.json` ejecuta lo que hay en `dist/`.
 4. En Figma Desktop: **Plugins → Manage plugins**, «…» junto a DoD Lint y **Publish new version**, con las notas de la versión en inglés. El contacto de soporte tiene que ser un correo: desde diciembre de 2026 el formulario no acepta una URL.
 
-Última versión publicada: la cuarta, del 30-12-2026 (`0e4650f`). La segunda (`27e140f`) y la tercera (`f097b6f`) salieron ese mismo día.
+Última versión publicada: la sexta, del 30-12-2026 (`51d8abe`). Ese mismo día salieron también la segunda (`27e140f`), la tercera (`a4d1de7`), la cuarta (`f097b6f`) y la quinta (`0e4650f`).
 
 Las versiones nuevas no pasan revisión: llegan a todos los usuarios al momento, y nadie puede volver a una anterior por su cuenta. Si una sale mal, se vuelve a publicar la anterior. El `id` del manifiesto (`1687960342520583098`) no se toca nunca: es el que une cada versión con la ficha. Despublicarlo (en la ficha, **Manage resource → Unpublish**) lo quita de Community y deja a sus usuarios sin él, y un plugin publicado desde un perfil personal no se puede transferir a otra cuenta.
 

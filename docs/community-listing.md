@@ -9,15 +9,15 @@ Requisitos del formulario comprobados el 28-09-2026 en el centro de ayuda de Fig
 ## Nombre
 
 ```
-DoD Lint: design system linter for variables, modes & slots
+DoD Lint
 ```
 
-Si en las tarjetas de Community se corta demasiado, la alternativa corta es `DoD Lint: design system linter`.
+Es el nombre desde la primera versión. El largo que se pensó antes, `DoD Lint: design system linter for variables, modes & slots`, no se ha usado.
 
 ## Tagline
 
 ```
-Check components and screens against a Definition of Done, and fix what has a single right answer.
+Audit hardcoded values, missing states, detached instances and contrast.
 ```
 
 ## Descripción
@@ -139,5 +139,5 @@ Con los ajustes por defecto y el código de `main` del 30-12-2026, auditar la p�
 - [x] Compilar con `node scripts/build.mjs --prod`. Comprobado el 02-10-2026 (`code.js` 98 KB, `ui.html` 79 KB, sin avisos de depuración); repetirlo justo antes de enviar, ya con el `id` real.
 - [ ] Cuenta: doble factor activado.
 - [x] Página de soporte publicada en https://jm-fuster.github.io/dod-lint/. La publica `.github/workflows/pages.yml`, que la regenera desde `docs/support.md`, en cuanto el repositorio sea público y Pages esté activado: ver «Abrir el repositorio» en `docs/desarrollo.md`. El contacto son los issues del repositorio.
-- [x] Icono, miniatura e imágenes del carrusel con la pelusa: subidos el 30-12-2026 con la tercera versión. El icono, `docs/listing/icon-128.png`.
+- [x] Icono, miniatura e imágenes del carrusel con la pelusa: subidos el 30-12-2026 con la tercera versión. Con la sexta se volvieron a subir las cinco imágenes, ya con la lista por secciones. El icono, `docs/listing/icon-128.png`.
 - [x] Formulario de seguridad de datos, con las respuestas de [su sección](#formulario-de-seguridad-de-datos), rellenado al publicar.
