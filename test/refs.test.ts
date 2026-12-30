@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WHITE, alias, audit, library, node, place, reset, solid } from './figma';
+import { WHITE, addCollection, addDeleted, addRemote, alias, audit, collection, color, library, node, place, reset, solid, useVariables } from './figma';
 import { ALL_CHECKS } from '../src/settings';
 import type { Finding, Settings } from '../src/types';
 
@@ -101,4 +101,33 @@ test('sin trazos no se lee el estilo de trazo, y de la instancia que hereda no s
   assert.deepEqual(instReads, {});
   // Con trazos, el estilo se mira, y uno que ya no existe se avisa.
   assert.deepEqual(broken(findings), [['3:2', 'Estilo no disponible en strokeStyleId']]);
+});
+
+test('una variable borrada del archivo, que Figma aún devuelve por id, se avisa con su nombre y se puede desenlazar', async () => {
+  reset();
+  // La colección sigue ahí, sin ella.
+  useVariables([{ ...collection('C', 'Color'), variableIds: ['live'] }], [color('live', 'color/text', 'C', { value: WHITE })]);
+  addDeleted(color('old', 'color/old', 'C', { value: WHITE }));
+  place([
+    node('FRAME', { id: '1:1', name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias('old') } })] }),
+    node('FRAME', { id: '1:2', name: 'Row', fills: [solid(WHITE, { boundVariables: { color: alias('live') } })], boundVariables: { paddingLeft: alias('old') } }),
+  ]);
+  const { findings } = await audit();
+  assert.deepEqual(broken(findings), [
+    ['1:1', 'Variable borrada en fills[0] (color/old)'],
+    ['1:2', 'Variable borrada en paddingLeft (color/old)'],
+  ]);
+  assert.deepEqual(findings.filter((f) => f.checkId === 'broken').map((f) => f.fix), [
+    { kind: 'unbind-paint', target: 'fills', index: 0, variableId: 'old' },
+    { kind: 'unbind', field: 'paddingLeft', variableId: 'old' },
+  ]);
+});
+
+test('una variable de biblioteca, o una que sigue en su colección aunque no se liste entre las locales, no está borrada', async () => {
+  reset();
+  addRemote({ ...color('lib', 'color/lib', 'L', { value: WHITE }), remote: true });
+  addCollection({ ...collection('E', 'Extendida'), variableIds: ['ext'] });
+  addRemote({ ...color('ext', 'color/ext', 'E', { value: WHITE }), remote: false });
+  place(['lib', 'ext'].map((id, i) => node('FRAME', { id: `1:${i}`, name: id, fills: [solid(WHITE, { boundVariables: { color: alias(id) } })] })));
+  assert.deepEqual(broken((await audit()).findings), []);
 });

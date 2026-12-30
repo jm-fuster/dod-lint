@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GREY, WHITE, addRemote, addStyle, alias, collection, color, context, float, node, reset, solid, useVariables } from './figma';
+import { GREY, WHITE, addDeleted, addRemote, addStyle, alias, collection, color, context, float, node, reset, solid, useVariables } from './figma';
 import { applyFix, fixApplied } from '../src/fixes';
 import type { FixHint } from '../src/types';
 
@@ -198,4 +198,18 @@ test('fixApplied da por puesta una referencia rota una vez quitada', async () =>
   const mode: FixHint = { kind: 'clear-mode', collectionId: 'gone', modeId: 'dark' };
   assert.equal(fixApplied(node('FRAME', { explicitVariableModes: { gone: 'dark' } }), mode), false);
   assert.equal(fixApplied(node('FRAME', { explicitVariableModes: {} }), mode), true);
+});
+
+test('desenlazar una variable borrada del archivo funciona aunque Figma aún la devuelva, y se omite si ha vuelto', async () => {
+  reset();
+  const old = color('old', 'color/old', 'C', { value: WHITE });
+  addDeleted(old);
+  const hint: FixHint = { kind: 'unbind-paint', target: 'fills', index: 0, variableId: 'old' };
+  const frame = () => node('FRAME', { fills: [solid(WHITE, { boundVariables: { color: alias('old') } })] });
+  const broken = frame();
+  assert.equal(await apply(broken, hint), true);
+  assert.equal(broken.fills[0].boundVariables.color, undefined);
+  // Se deshizo el borrado: vuelve a ser local.
+  useVariables([collection('C', 'Color')], [old]);
+  assert.equal(await apply(frame(), hint), false);
 });

@@ -144,7 +144,7 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
       if (!(fix.field in node)) return false;
       const alias = ((node.boundVariables ?? {}) as Record<string, unknown>)[fix.field] as VariableAlias | undefined;
       // Solo si sigue enlazado a la misma variable y esta sigue sin resolver.
-      if (alias?.id !== fix.variableId || (await ctx.getVariable(fix.variableId))) return false;
+      if (alias?.id !== fix.variableId || !(await ctx.brokenVariable(fix.variableId))) return false;
       await ensureFonts(node);
       (node as unknown as { setBoundVariable(field: string, v: Variable | null): void }).setBoundVariable(fix.field, null);
       return true;
@@ -155,7 +155,7 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
       const p = paints[fix.index];
       // Solo se toca la pintura que sigue enlazada a la variable rota, y si sigue rota.
       if (!p || p.type !== 'SOLID' || p.boundVariables?.color?.id !== fix.variableId) return false;
-      if (await ctx.getVariable(fix.variableId)) return false;
+      if (!(await ctx.brokenVariable(fix.variableId))) return false;
       const next = [...paints];
       next[fix.index] = figma.variables.setBoundVariableForPaint(p, 'color', null);
       setPaints(node, fix.target, next);

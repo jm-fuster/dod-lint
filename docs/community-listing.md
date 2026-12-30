@@ -123,9 +123,11 @@ Dónde están:
 - **En PNG:** `docs/listing/` (`icon.svg`, `icon-128.png` para el formulario, `icon-1024.png` y `slide-1.png` a `slide-5.png`). `mark.svg` es la marca con las esquinas redondeadas, para todo lo que no es el icono de Community.
 - **Para rehacerlos:** `npm run images`. Las fuentes están en `docs/listing/source/`.
 
-## Playground (opcional)
+## Archivo de prueba
 
-Un archivo de Community con componentes y pantallas preparados para que se pruebe en un minuto: una Card con slot con límites, instancias que los incumplen, colores literales y un par de contrastes justos. Los fixtures del 28-09 sirven de base.
+El archivo «Try DoD Lint» (30-12-2026), para el campo «Incluir un archivo de área de pruebas» del formulario. Una página con los pasos, los componentes de una tienda de plantas inventada y una pantalla que los usa, con fallos puestos a propósito.
+
+Con los ajustes por defecto y el código de `main` del 30-12-2026, auditar la página da 59 hallazgos de las 16 reglas. 29 se corrigen solos sin que cambie el diseño, y quedan 28. Plant row no tiene ninguno. Si cambia una regla, conviene volver a auditarlo.
 
 ## Antes de enviar
 

@@ -30,7 +30,7 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Slots defined and respected | See [Slots](#slots). |
 | Description and documentation | Components without a useful description and, if you turn it on in settings, without a documentation link. Icons don’t count. |
 | No detached instances | Frames detached from their component, which no longer get its changes. The component is named if it’s local. If it was deleted, it’s listed as info: there’s nothing to relink. |
-| Broken references | Variables, styles and main components that no longer resolve, and modes set on layers or pages for collections that no longer exist. On an instance of a component in the same file, only what it overrides: the rest is checked in the component. From a library or a deleted component, the whole instance is checked. |
+| Broken references | Variables, styles and main components that were deleted or no longer resolve, and modes set on layers or pages for collections that no longer exist. On an instance of a component in the same file, only what it overrides: the rest is checked in the component. From a library or a deleted component, the whole instance is checked. |
 | Text contrast | WCAG contrast against the effective background, in each text's own mode and, inside components, in every mode its colors depend on (light and dark, roles, brands). A mode set on a frame or the page is respected. |
 
 ## Component by component
@@ -122,6 +122,9 @@ For components you don't need to switch modes: text inside a component is checke
 Yes. The color and number variables of the libraries enabled in the file count like the file's own: fixes can bind them, the spacing and radius scale includes them, and primitives a library publishes are recognized. DoD Lint imports them when it opens, in the background, with Figma's team library permission. For a library of 120 variables that takes about four seconds the first time in a file and a second or two after that; an audit started before it's done waits for it, and the panel shows how many it has loaded. Importing doesn't change your file.
 
 Figma's UI kits (Material 3, Simple Design System…) count too when the file uses one of their components, but only for what the file and its libraries don't have of their own: colors, spacing or radius. A stray Material 3 component in a file with its own colors doesn't change anything. The first time in a file, a large kit can take about ten seconds to load.
+
+**Can I use it with the keyboard or a screen reader?**
+Everything in the panel can be done with the keyboard. After you fix or ignore a finding, the focus moves to the next one. To resize the window without dragging, go to its bottom right corner with Tab and use the arrow keys, or press Enter to switch between two sizes. Errors, warnings and info findings have different shapes as well as colors, and screen readers get their names. If something doesn't work with your setup, [open an issue](https://github.com/jm-fuster/dod-lint/issues).
 
 **Is DoD Lint free?**
 Yes, all of it: selection, page and whole-file audits, with every check, fixes and the Markdown report.

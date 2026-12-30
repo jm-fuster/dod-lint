@@ -2,6 +2,7 @@ import type { Check } from './index';
 import type { CheckMeta, Finding, FixHint } from '../types';
 import type { AuditContext } from '../context';
 import { OVERRIDE_NOTE } from '../context';
+import type { Text } from '../i18n';
 import { paintsOf } from './color';
 
 const STYLE_FIELDS = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId', 'gridStyleId'] as const;
@@ -43,6 +44,13 @@ async function orphanModes(target: SceneNode | PageNode, ctx: AuditContext, page
   }
   return out;
 }
+
+/** Una variable borrada del archivo se dice con su nombre; una que no resuelve no lo tiene. */
+const variableMessage = (ctx: AuditContext, broken: { name?: string }, where: Text) =>
+  broken.name === undefined
+    ? ctx.tx({ es: `Variable no disponible en ${where.es}`, en: `Unavailable variable in ${where.en}` })
+    : ctx.tx({ es: `Variable borrada en ${where.es} (${broken.name})`, en: `Deleted variable in ${where.en} (${broken.name})` });
+const same = (where: string): Text => ({ es: where, en: where });
 
 /** Transversal: cero referencias rotas a variables, estilos o componentes principales. */
 export const brokenCheck: Check = {
@@ -100,10 +108,10 @@ export const brokenCheck: Check = {
           for (const a of Object.values(value as Record<string, unknown>)) if (a && typeof a === 'object' && 'id' in (a as object)) aliases.push(a as VariableAlias);
         }
         for (const alias of aliases) {
-          const v = await ctx.getVariable(alias.id);
-          if (v) continue;
+          const gone = await ctx.brokenVariable(alias.id);
+          if (!gone) continue;
           const fix: FixHint | undefined = NO_UNBIND.has(field) || Array.isArray(value) ? undefined : { kind: 'unbind', field, variableId: alias.id };
-          fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Variable no disponible en ${field}`, en: `Unavailable variable in ${field}` }), { fix }));
+          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, same(field)), { fix }));
         }
       }
     }
@@ -117,9 +125,9 @@ export const brokenCheck: Check = {
         if (p.type === 'SOLID') {
           const alias = p.boundVariables?.color;
           if (!alias) continue;
-          const v = await ctx.getVariable(alias.id);
-          if (!v) {
-            const message = ctx.tx({ es: `Variable no disponible en ${target}[${index}]`, en: `Unavailable variable in ${target}[${index}]` });
+          const gone = await ctx.brokenVariable(alias.id);
+          if (gone) {
+            const message = variableMessage(ctx, gone, same(`${target}[${index}]`));
             fields.push(ctx.finding(node, page, this.meta, message, { fix: { kind: 'unbind-paint', target, index, variableId: alias.id } }));
           }
         } else if (p.type.startsWith('GRADIENT')) {
@@ -127,10 +135,10 @@ export const brokenCheck: Check = {
           for (let s = 0; s < stops.length; s++) {
             const alias = stops[s].boundVariables?.color;
             if (!alias) continue;
-            const v = await ctx.getVariable(alias.id);
-            if (v) continue;
+            const gone = await ctx.brokenVariable(alias.id);
+            if (!gone) continue;
             const where = `${target}[${index}]`;
-            fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Variable no disponible en la parada ${s + 1} del degradado (${where})`, en: `Unavailable variable in gradient stop ${s + 1} (${where})` })));
+            fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, { es: `la parada ${s + 1} del degradado (${where})`, en: `gradient stop ${s + 1} (${where})` })));
           }
         }
       }
@@ -142,8 +150,9 @@ export const brokenCheck: Check = {
           const alias = p.type === 'SOLID' ? p.boundVariables?.color : undefined;
           if (!alias || seen.has(alias.id)) continue;
           seen.add(alias.id);
-          if (await ctx.getVariable(alias.id)) continue;
-          fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Variable no disponible en un segmento de texto', en: 'Unavailable variable in a text segment' })));
+          const gone = await ctx.brokenVariable(alias.id);
+          if (!gone) continue;
+          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, { es: 'un segmento de texto', en: 'a text segment' })));
         }
       }
     }

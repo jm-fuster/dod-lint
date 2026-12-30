@@ -118,7 +118,7 @@
       const target = prev && prev.classList.contains('cat') ? prev : group;
       const body = document.querySelector('.body');
       body.insertAdjacentHTML('beforeend', `<div style="height:${body.clientHeight}px"></div>`);
-      target.style.scrollMarginTop = `${document.querySelector('.filters')?.offsetHeight ?? 0}px`;
+      // La cabecera ya la descuenta el panel con su `scroll-padding-top`.
       target.scrollIntoView({ block: 'start' });
     }
     document.body.dataset.ready = '1';

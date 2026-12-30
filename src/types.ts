@@ -35,7 +35,7 @@ export interface CheckMeta {
 }
 
 /**
- * Pista de corrección que el sandbox sabe aplicar (solo en la versión de pago). Lleva también lo que había
+ * Pista de corrección que el sandbox sabe aplicar. Lleva también lo que había
  * al auditar (`from`, `variableId`, `styleId`): si la capa ha cambiado desde entonces, la corrección se omite.
  */
 export type FixHint =

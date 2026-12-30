@@ -4,21 +4,26 @@
   --bg-hover: var(--figma-color-bg-hover, #f0f0f0);
   --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
   --text: var(--figma-color-text, #1e1e1e);
-  --text-2: var(--figma-color-text-secondary, #6b6b6b);
+  /*
+   * Los fondos y el texto principal son los de Figma. Lo demás, no: con los suyos, el botón «Auditar» se quedaba en
+   * 3:1, el texto secundario en 4:1 y el triángulo de aviso en 1,5:1 (medido el 30-12-2026 con su tema claro). Estos
+   * llegan a 4,5:1 en texto y a 3:1 en marcas y bordes, sobre el fondo normal, el gris y la fila seleccionada.
+   */
+  --text-2: rgba(0, 0, 0, 0.6);
   --text-3: var(--figma-color-text-tertiary, #9a9a9a);
   --border: var(--figma-color-border, #e6e6e6);
-  --brand: var(--figma-color-bg-brand, #0d99ff);
-  --brand-text: var(--figma-color-text-onbrand, #fff);
-  --brand-hover: var(--figma-color-bg-brand-hover, #007be5);
-  --brand-fg: var(--figma-color-text-brand, #007be5);
-  --danger: var(--figma-color-icon-danger, #e03e1a);
-  /* Rojo para texto: el de icono se queda en 4,3:1 sobre blanco. */
-  --danger-fg: var(--figma-color-text-danger, #c4320a);
-  --warning: var(--figma-color-icon-warning, #f2a33c);
-  --info: var(--figma-color-icon-secondary, #8f8f8f);
+  --field-border: rgba(0, 0, 0, 0.45);
+  --brand: #0768cf;
+  --brand-text: #fff;
+  --brand-hover: #0b57a8;
+  --brand-fg: #0768cf;
+  /* Sobre la fila seleccionada y los filtros activos, que en oscuro son más claros. */
+  --on-selected: #0768cf;
+  --danger: #dc3412;
+  --danger-fg: #c4320a;
+  --warning: #b86800;
   --success: var(--figma-color-icon-success, #14ae5c);
-  /* Verde para texto: el de icono, #14ae5c, se queda en 2,9:1 sobre blanco. */
-  --success-fg: var(--figma-color-text-success, #008043);
+  --success-fg: #00713a;
   /* Fondo de «Corregir todas»: verde oscuro para que el texto blanco se lea (5:1). */
   --fix-strong: #008043;
   /* La pelusa (docs/brand.md), del tono más oscuro al más claro. */
@@ -40,6 +45,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3, h4 { margin: 0; font: inherit; font-weight: 600; }
+/* El foco del teclado, igual en todo. Por dentro en lo que llega al borde de la lista, que lo recortaría. */
+:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 1px; }
+.finding:focus-visible, .group-toggle:focus-visible, .more:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.fix-btn:focus-visible, .primary:focus-visible { outline-offset: 2px; }
+.toast :focus-visible { outline-color: currentColor; }
 button { cursor: pointer; }
 /* Barras finas y sin flechas; en Windows, Chromium dibuja las clásicas. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -60,7 +71,7 @@ button { cursor: pointer; }
 .sr-only { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Cabecera */
-.subheader { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 12px 0 4px; border-bottom: 1px solid var(--border); flex: none; font-weight: 600; }
+.subheader { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 12px 0 4px; border-bottom: 1px solid var(--border); flex: none; }
 .badge {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px;
   border-radius: 10px; font-size: 10px; font-weight: 600; border: 1px solid var(--border); background: var(--bg); color: var(--text-2);
@@ -85,12 +96,13 @@ button { cursor: pointer; }
 .secondary { border: 1px solid var(--border); background: var(--bg); font-weight: 500; }
 .secondary:hover { background: var(--bg-hover); }
 .secondary.small, .primary.small { height: 24px; padding: 0 8px; font-size: 10px; gap: 4px; }
+.secondary[aria-disabled='true'] { color: var(--text-3); cursor: default; }
 .bar .primary, .bar .secondary { min-width: 96px; }
 .progress { height: 2px; background: var(--bg-2); overflow: hidden; flex: none; }
 .progress > div { height: 100%; width: 30%; background: var(--brand); animation: slide 1.1s infinite ease-in-out; }
 @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(400%); } }
 .running { padding: 28px 28px 48px; text-align: center; color: var(--text-2); }
-.running b { display: block; color: var(--text); font-size: 13px; line-height: 18px; margin: 14px 0 2px; }
+.running h2 { color: var(--text); font-size: 13px; line-height: 18px; margin: 14px 0 2px; }
 .running p { margin: 14px auto 0; max-width: 280px; }
 
 /* La pelusa parpadea y, mientras busca, mira a los lados. */
@@ -101,28 +113,36 @@ button { cursor: pointer; }
 .pelusa.searching .pupila { animation: look 3.2s infinite ease-in-out; }
 @keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.08); } }
 @keyframes look { 0%, 20%, 100% { transform: none; } 35%, 55% { transform: translateX(-13px); } 75% { transform: translate(-4px, 5px); } }
-@media (prefers-reduced-motion: reduce) { .pelusa .ojo, .pelusa.searching .pupila { animation: none; } }
+/* La barra de progreso, quieta y entera: que sigue en marcha lo dice el recuento. */
+@media (prefers-reduced-motion: reduce) {
+  .pelusa .ojo, .pelusa.searching .pupila { animation: none; }
+  .progress > div { width: 100%; animation: none; opacity: 0.6; }
+  .group-toggle .ico { transition: none; }
+}
 
 /* Reglas, en ajustes */
 .rules-section { padding: 12px 0 4px; }
 .rules-section .section-title { padding: 0 12px; }
 .rules-section .section-title .muted { font-weight: 400; }
 .rules { padding: 0 0 8px; }
-.rules-actions { display: flex; gap: 12px; padding: 4px 12px 0; }
+.rules-actions { display: flex; gap: 12px; padding: 2px 12px 0; }
 .rules-link { display: inline-block; margin-top: 16px; }
-.link { border: 0; background: none; padding: 0; color: var(--brand-fg); font-weight: 500; }
+.link { min-height: 24px; border: 0; background: none; padding: 0; color: var(--brand-fg); font-weight: 500; }
 .link:hover { text-decoration: underline; }
 .cat { padding: 12px 12px 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
-.rule { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 28px; padding: 0 8px 0 12px; }
+.rule { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 28px; padding: 0 8px 0 12px; }
 .rule:hover { background: var(--bg-hover); }
-.rule input { margin: 0; }
+.rule label { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.rule input { flex: none; margin: 0; }
 .rule .icon-btn { width: 24px; height: 24px; }
 .rule .icon-btn[aria-expanded='true'] { color: var(--brand-fg); }
 .rule-desc { padding: 0 12px 8px 33px; color: var(--text-2); }
-.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.dot.error { background: var(--danger); }
-.dot.warning { background: var(--warning); }
-.dot.info { background: var(--info); }
+/* La gravedad: cada una con su forma (desde ui.ts) y su color. Miden 10 px y ocupan 8, como los puntos que había. */
+.sev-mark { width: 10px; height: 10px; margin: 0 -1px; display: inline-block; flex: none; }
+.sev-mark.error { background: var(--danger); }
+.sev-mark.warning { background: var(--warning); }
+.sev-mark.info { background: var(--text-2); }
+.sev-mark.met { background: var(--success-fg); }
 
 /* Cuerpo */
 .body { flex: 1; overflow: auto; }
@@ -130,13 +150,14 @@ button { cursor: pointer; }
 .notice, .error-box { margin: 12px 12px 0; padding: 8px 10px; border-radius: var(--radius); background: var(--bg-2); display: flex; gap: 8px; align-items: center; }
 .notice { border-left: 3px solid var(--brand); }
 .error-box { border-left: 3px solid var(--danger); display: block; }
-.notice .icon-btn { width: 20px; height: 20px; margin-left: auto; }
+.notice .icon-btn { width: 24px; height: 24px; flex: none; margin-left: auto; }
 .filters .notice, .filters .error-box { margin: 0; }
-/* Aviso de abajo: los colores del tema al revés, como los avisos de Figma. Flota sobre el final de la lista. */
+/* Aviso de abajo: los colores del tema al revés, como los avisos de Figma. Flota sobre el final de la lista, con
+   el fondo debajo del color del texto, que en Figma deja pasar un 10 %. */
 .toast-slot { position: relative; height: 0; flex: none; z-index: 2; }
 .toast {
   position: absolute; left: 12px; right: 12px; bottom: 8px; display: flex; align-items: center; gap: 4px;
-  min-height: 36px; padding: 4px 4px 4px 12px; border-radius: var(--radius); background: var(--text); color: var(--bg);
+  min-height: 36px; padding: 4px 4px 4px 12px; border-radius: var(--radius); background: linear-gradient(var(--text), var(--text)) var(--bg); color: var(--bg);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 .toast > span:not(.ico) { flex: 1; }
@@ -149,26 +170,26 @@ button { cursor: pointer; }
 
 /* Estado vacío */
 .empty { padding: 28px; text-align: center; color: var(--text-2); }
-.empty b { display: block; color: var(--text); font-size: 13px; line-height: 18px; margin-bottom: 6px; }
+.empty h2 { color: var(--text); font-size: 13px; line-height: 18px; margin-bottom: 6px; }
 .empty p { margin: 0 auto 16px; max-width: 300px; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 .tag { padding: 0 8px; height: 20px; line-height: 20px; border-radius: 10px; background: var(--bg-2); color: var(--text-2); font-size: 10px; }
 .ok { padding: 32px 24px; text-align: center; color: var(--text-2); }
-.ok b { color: var(--text); display: block; font-size: 13px; margin-bottom: 4px; }
-.ok.meets b { color: var(--success-fg); }
+.ok h2 { color: var(--text); font-size: 13px; margin-bottom: 4px; }
+.ok.meets h2 { color: var(--success-fg); }
 
 /* Filtros */
 .filters { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .stale { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: var(--radius); background: var(--bg-selected); color: var(--brand-fg); }
 .stale > span:not(.ico) { flex: 1; color: var(--text); }
-.filters .sev { display: flex; flex-wrap: wrap; gap: 4px; }
+.filters .sev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .filters .find { display: flex; align-items: center; gap: 6px; }
 .filters .find .chip { height: 26px; border-radius: 13px; flex: none; }
-.chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg); color: var(--text-2); }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text-2); }
 .chip:hover { color: var(--text); }
 .chip b { color: var(--text); font-weight: 600; }
-.chip[aria-pressed='true'] { background: var(--bg-selected); border-color: var(--brand); color: var(--brand-fg); }
-.chip[aria-pressed='true'] b { color: var(--brand-fg); }
+.chip[aria-pressed='true'] { background: var(--bg-selected); border-color: var(--brand-fg); color: var(--on-selected); }
+.chip[aria-pressed='true'] b { color: var(--on-selected); }
 .search { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: var(--radius); background: var(--bg-2); color: var(--text-2); }
 .search input { flex: 1; border: 0; background: transparent; outline: none; color: var(--text); min-width: 0; }
 .search input::placeholder { color: var(--text-2); }
@@ -176,6 +197,7 @@ button { cursor: pointer; }
 /* Grupos y filas */
 .group-head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 12px; }
 .group-head:hover { background: var(--bg-hover); }
+.group-head h3 { flex: 1; display: flex; align-self: stretch; min-width: 0; font-weight: 400; }
 .group-toggle { flex: 1; display: flex; align-items: center; gap: 8px; height: 100%; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; }
 .group-toggle .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group-toggle .n { color: var(--text-2); }
@@ -183,7 +205,7 @@ button { cursor: pointer; }
 .group[data-open='false'] .group-toggle .ico { transform: rotate(-90deg); }
 /* Corregir, en la regla y en cada fila: lo que más se usa, así que destaca. */
 .fix-btn, .row-fix {
-  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; white-space: nowrap;
   border: 1px solid color-mix(in srgb, var(--success-fg) 40%, transparent); background: color-mix(in srgb, var(--success) 12%, var(--bg));
   color: var(--success-fg); font-size: 10px; font-weight: 600;
 }
@@ -195,7 +217,7 @@ button { cursor: pointer; }
 /* Una fila: lo que pasa y dónde (al pulsar, va a la capa), y a la derecha corregir e ignorar. */
 .finding-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .finding-row:hover { background: var(--bg-hover); }
-.finding-row[aria-current='true'] { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--brand); }
+.finding-row.current { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--brand-fg); }
 .finding { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; width: 100%; padding: 6px 4px 7px 32px; border: 0; background: transparent; text-align: left; }
 .row-actions { display: flex; align-items: center; gap: 2px; padding: 3px 8px 0 0; }
 .row-fix { max-width: 132px; }
@@ -203,9 +225,9 @@ button { cursor: pointer; }
 .fix-slot { display: flex; justify-content: flex-end; }
 .with-fixes .fix-slot { width: 132px; }
 .row-fix > span:not(.ico) { overflow: hidden; text-overflow: ellipsis; }
-.finding-row .ignore { width: 22px; height: 22px; }
+.finding-row .ignore { width: 24px; height: 24px; }
 .finding-row .ignore:hover { color: var(--text); }
-.finding .dot { margin-top: 4px; }
+.finding .sev-mark { margin-top: 3px; }
 .finding .msg { color: var(--text); font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .flag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--bg-2); color: var(--text-2); font-size: 10px; font-weight: 400; line-height: 15px; vertical-align: 1px; }
 .finding .where { display: flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 10px; line-height: 14px; margin-top: 2px; min-width: 0; }
@@ -225,15 +247,15 @@ button { cursor: pointer; }
 .finding .where .ico { color: var(--text-2); }
 .finding:hover .where, .finding:focus-visible .where { color: var(--brand-fg); }
 .finding:hover .where .ico, .finding:focus-visible .where .ico { color: var(--brand-fg); }
+.current .finding:hover .where, .current .finding:focus-visible .where, .current .finding:hover .where .ico, .current .finding:focus-visible .where .ico { color: var(--on-selected); }
 .finding .where b { color: var(--text); font-weight: 500; }
 .finding .note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); font-size: 10px; line-height: 14px; margin-top: 2px; }
 .finding .side { display: flex; gap: 4px; align-items: flex-start; padding-top: 1px; }
 .finding .times { font-size: 10px; color: var(--text-2); background: var(--bg-2); border-radius: 8px; padding: 0 5px; line-height: 16px; }
 /* Vista por componente: el nombre y cuántas reglas cumple, y debajo lo que le falta. */
 .segmented.two { flex: none; grid-template-columns: auto auto; margin-left: auto; }
-.segmented.two button { height: 18px; padding: 0 8px; }
+.segmented.two button { padding: 0 8px; }
 .summary { padding: 10px 12px 6px; font-weight: 600; }
-.dot.met { background: var(--success); }
 .component .group-head { height: auto; min-height: 40px; }
 .component .group-toggle { padding: 5px 0; }
 .component .group-toggle:disabled { cursor: default; }
@@ -255,8 +277,9 @@ button { cursor: pointer; }
 .notes { padding: 8px 12px 16px; color: var(--text-2); font-size: 10px; }
 
 /* Pie */
-.footer { position: relative; display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 6px 20px 6px 12px; border-top: 1px solid var(--border); flex: none; }
-.grip { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; color: var(--text-3); cursor: nwse-resize; touch-action: none; }
+.footer { position: relative; display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 6px 26px 6px 12px; border-top: 1px solid var(--border); flex: none; }
+.grip { position: absolute; right: 0; bottom: 0; display: grid; place-items: end; width: 24px; height: 24px; padding: 2px; border: 0; background: transparent; color: var(--text-2); cursor: nwse-resize; touch-action: none; }
+.grip:focus-visible { outline-offset: -2px; border-radius: 4px; }
 .grip:hover { color: var(--text); }
 
 /* Ajustes */
@@ -268,9 +291,9 @@ button { cursor: pointer; }
 .field label { font-weight: 500; }
 .help { color: var(--text-2); }
 .field input[type='text'], .field input[type='number'], .field textarea, .field select {
-  height: 28px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 0 8px;
+  height: 28px; color: var(--text); background: var(--bg); border: 1px solid var(--field-border); border-radius: 5px; padding: 0 8px;
 }
-.field input:focus, .field select:focus, .search:focus-within { outline: 1px solid var(--brand); outline-offset: -1px; }
+.field input:focus, .field select:focus, .search:focus-within { outline: 2px solid var(--brand-fg); outline-offset: -1px; }
 .field input[aria-invalid='true'] { border-color: var(--danger); }
 .field-error { color: var(--danger-fg); }
 .toggle { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0 8px; cursor: pointer; }
@@ -287,6 +310,28 @@ button { cursor: pointer; }
 
 /* Tema: los controles nativos siguen el esquema de Figma */
 /* En oscuro, el verde de Figma oscurecido: tal cual, el texto blanco se queda en 4,1:1. */
-html.figma-dark { color-scheme: dark; --pelusa-0: #c4508b; --pelusa-1: #ff8ac2; --pelusa-2: #ffa9d3; --pelusa-3: #ffd3e8; --fix-strong: color-mix(in srgb, var(--figma-color-bg-success, #198f51) 85%, #000); }
+html.figma-dark {
+  color-scheme: dark; --text-2: rgba(255, 255, 255, 0.74); --field-border: rgba(255, 255, 255, 0.4);
+  --brand-fg: var(--figma-color-text-brand, #7cc4f8); --on-selected: #b8dffb;
+  --danger: #ff8f75; --danger-fg: var(--figma-color-text-danger, #fca397); --warning: var(--figma-color-icon-warning, #f3c11b); --success-fg: var(--figma-color-text-success, #79d297);
+  --pelusa-0: #c4508b; --pelusa-1: #ff8ac2; --pelusa-2: #ffa9d3; --pelusa-3: #ffd3e8; --fix-strong: color-mix(in srgb, var(--figma-color-bg-success, #198f51) 85%, #000);
+}
 html.figma-light { color-scheme: light; }
 #library-load { margin: 6px 0; }
+
+/*
+ * Alto contraste de Windows: los colores los pone el sistema y quita los fondos, que es con lo que se pintan los iconos,
+ * las marcas de gravedad y lo que está activo. Se vuelven a pintar con los colores del sistema.
+ */
+@media (forced-colors: active) {
+  .mask, .sev-mark.mask { forced-color-adjust: none; background-color: CanvasText; }
+  button .mask, button .sev-mark.mask { background-color: ButtonText; }
+  button:disabled .mask { background-color: GrayText; }
+  .segmented button[aria-pressed='true'], .chip[aria-pressed='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .chip[aria-pressed='true'] b { color: HighlightText; }
+  button[aria-pressed='true'] .mask, button[aria-pressed='true'] .sev-mark.mask { background-color: HighlightText; }
+  .primary, .secondary, .fix-btn, .icon-btn:hover { border: 1px solid ButtonText; }
+  .finding-row.current { outline: 2px solid Highlight; outline-offset: -2px; }
+  .toast, .search { border: 1px solid CanvasText; }
+  .progress > div { forced-color-adjust: none; background: Highlight; }
+}

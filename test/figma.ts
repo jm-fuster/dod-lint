@@ -130,6 +130,8 @@ export function useVariables(collections: any[], variables: any[]) {
 }
 /** Una variable que resuelve por id pero no es local (o que vuelve a estar disponible). */
 export const addRemote = (v: any) => state.remote.set(v.id, v);
+/** Una variable borrada del archivo: Figma la sigue devolviendo por id, pero ya no es local (medido el 30-12-2026). */
+export const addDeleted = (v: any) => state.remote.set(v.id, { ...v, remote: false });
 export const addStyle = (id: string) => state.styles.set(id, { id, name: id });
 
 export const page: any = { type: 'PAGE', id: '0:1', name: 'Pruebas', children: [], selection: [], loadAsync: async () => {} };

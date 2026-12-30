@@ -10,8 +10,10 @@ import { findingsByComponent, mergeComponents, statusOf } from '../components';
 import type { ComponentStatus } from '../components';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
+import { neighbours, selectorOf } from './focus';
 import { ANCHORED, splitMessage } from './messages';
 import { mergeFailed, verdictOf } from './verdict';
+import { fitPanel, resizeByKey, toggledPanel } from '../panel';
 import { pelusa, type Mood } from '../pelusa';
 
 /** Lo último que se puede deshacer desde el aviso de abajo: una tanda de correcciones o lo último ignorado. */
@@ -156,12 +158,34 @@ const iconRules: string[] = [];
  * filas, los SVG en línea eran un tercio de la página y casi la mitad de lo que costaba pintarla. El CSP de un plugin
  * sin red es `default-src data:`, así que las máscaras en data: cargan.
  */
-const svg = (body: string, cls = 'ico') => {
+const maskOf = (paint: string, body: string) => {
   const name = `i${iconRules.length}`;
-  const src = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const src = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" ${paint}>${body}</svg>`;
   const url = `url("data:image/svg+xml,${encodeURIComponent(src)}")`;
   iconRules.push(`.${name}{-webkit-mask-image:${url};mask-image:${url}}`);
-  return `<span class="${cls} mask ${name}" aria-hidden="true"></span>`;
+  return `mask ${name}`;
+};
+const svg = (body: string, cls = 'ico') =>
+  `<span class="${cls} ${maskOf('fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"', body)}" aria-hidden="true"></span>`;
+/**
+ * La gravedad, por su forma además de por su color: disco, triángulo y aro, y una marca para lo que cumple. Rojo y
+ * ámbar se confunden con daltonismo y en blanco y negro (visto el 30-12-2026).
+ */
+const FILLED = 'fill="#000" stroke="#000" stroke-width="2" stroke-linejoin="round"';
+const MARK_SHAPE = {
+  error: maskOf(FILLED, '<circle cx="8" cy="8" r="6"/>'),
+  warning: maskOf(FILLED, '<path d="M8 2.5L14.5 13.5h-13z"/>'),
+  info: maskOf('fill="none" stroke="#000" stroke-width="3"', '<circle cx="8" cy="8" r="5.5"/>'),
+  met: maskOf('fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"', '<path d="M2.5 8.5l3.75 4 7.25-8.5"/>'),
+};
+/** Una marca de gravedad. Con `label`, el lector la dice; sin él, es que el texto de al lado ya lo dice. */
+const mark = (kind: keyof typeof MARK_SHAPE, label?: string) =>
+  `<span class="sev-mark ${kind} ${MARK_SHAPE[kind]}" ${label ? `role="img" aria-label="${label}" title="${label}"` : 'aria-hidden="true"'}></span>`;
+/** Lo peor que hay en un grupo: no es de una fila, así que se dice de otra manera. */
+const WORST_LABEL: Record<Severity, Text> = {
+  error: { es: 'Con errores', en: 'Has errors' },
+  warning: { es: 'Con avisos', en: 'Has warnings' },
+  info: { es: 'Solo información', en: 'Info only' },
 };
 /** La marca (docs/brand.md), solo donde no hay lista. Los tonos son variables: cambian con el tema claro y oscuro de Figma. */
 const mascot = (mood: Mood) =>
@@ -187,9 +211,18 @@ const ICON = {
 };
 document.head.insertAdjacentHTML('beforeend', `<style>${iconRules.join('')}</style>`);
 
+/** Lo dice el lector de pantalla, sin mover el foco. Dos anuncios iguales seguidos no se repetirían: el segundo lleva un espacio más. */
 const announce = (text: string) => {
-  status.textContent = text;
+  status.textContent = text === status.textContent ? `${text}\u00a0` : text;
 };
+/** El progreso cambia unas diez veces por segundo: en pantalla se ve cada cambio, y el lector lo dice de vez en cuando. */
+const PROGRESS_EVERY = 10_000;
+let progressSaid = 0;
+function announceProgress(text: string) {
+  if (Date.now() - progressSaid < PROGRESS_EVERY) return;
+  progressSaid = Date.now();
+  announce(text);
+}
 
 let toastTimer = 0;
 /** Aviso de abajo que se va solo: confirma algo que ya se ve en la lista y, si se puede, ofrece deshacerlo. */
@@ -255,7 +288,7 @@ window.onmessage = (event: MessageEvent) => {
     case 'progress': {
       state.progress = { scanned: msg.scanned, findings: msg.findings };
       const text = progressText(msg.scanned, msg.findings);
-      announce(text);
+      announceProgress(text);
       // Actualización en sitio: no hay que reconstruir la vista en cada tick.
       const el = document.getElementById('progress-text');
       if (el) {
@@ -312,7 +345,10 @@ window.onmessage = (event: MessageEvent) => {
       // La tanda anterior ya no se puede deshacer desde aquí: el sandbox solo guarda la última.
       state.toast = null;
       if (n) flash(tx({ es: `${num(n)} ${n === 1 ? 'corregido' : 'corregidos'}`, en: `${num(n)} fixed` }), msg.undoId ? { kind: 'fix', id: msg.undoId, count: n, before } : undefined);
-      announce(n === 1 ? tx({ es: '1 corrección aplicada', en: '1 fix applied' }) : tx({ es: `${num(n)} correcciones aplicadas`, en: `${num(n)} fixes applied` }));
+      {
+        const applied = n === 1 ? tx({ es: '1 corrección aplicada', en: '1 fix applied' }) : tx({ es: `${num(n)} correcciones aplicadas`, en: `${num(n)} fixes applied` });
+        announce(s && state.notice ? `${applied}. ${state.notice}` : applied);
+      }
       break;
     }
     case 'undone': {
@@ -380,6 +416,7 @@ window.onmessage = (event: MessageEvent) => {
     case 'stale':
       if (!state.results) return;
       state.stale = true;
+      announce(PAGE_CHANGED());
       if (state.view !== 'main') return;
       break;
     case 'ignored': {
@@ -597,6 +634,7 @@ function startAudit() {
   if (!state.settings || state.running || state.fixing || state.undoing) return;
   if (!state.checks.some((c) => state.settings!.enabled[c.id])) {
     state.error = { message: tx({ es: 'Activa al menos una comprobación antes de auditar.', en: 'Turn on at least one check before auditing.' }) };
+    announce(state.error.message);
     render();
     return;
   }
@@ -609,6 +647,7 @@ function startAudit() {
   // Se vacía la lista anterior para que los ticks de progreso no reconstruyan cientos de filas.
   state.results = null;
   state.findings = [];
+  progressSaid = Date.now();
   post({ type: 'audit', scope: state.scope });
   announce(tx({ es: 'Auditoría en curso', en: 'Audit in progress' }));
   render();
@@ -815,18 +854,13 @@ function render() {
     app.innerHTML = `<div class="ok"><span class="muted">${tx({ es: 'Cargando variables y ajustes…', en: 'Loading variables and settings…' })}</span></div>`;
     return;
   }
-  // Conserva scroll, foco y cursor: el DOM se reconstruye entero.
+  // Conserva scroll, foco y cursor: el DOM se reconstruye entero. Cada vista tiene su scroll: con uno para todas, los
+  // ajustes se abrían a la altura a la que estaba la lista.
   const prevBody = app.querySelector<HTMLElement>('.body');
-  const scrollTop = prevBody?.scrollTop ?? 0;
-  const active = document.activeElement as HTMLElement | null;
-  let focusKey: string | null = null;
-  let caret: number | null = null;
-  if (active && app.contains(active)) {
-    const d = active.dataset;
-    if (d.field) focusKey = `[data-field="${d.field}"]${d.id ? `[data-id="${d.id}"]` : ''}`;
-    else if (d.action) focusKey = `[data-action="${d.action}"]${d.id ? `[data-id="${d.id}"]` : ''}${d.group ? `[data-group="${d.group}"]` : ''}${d.scope ? `[data-scope="${d.scope}"]` : ''}${d.view ? `[data-view="${d.view}"]` : ''}${d.sev ? `[data-sev="${d.sev}"]` : ''}`;
-    if (active instanceof HTMLInputElement && active.type === 'text') caret = active.selectionStart;
-  }
+  if (prevBody && painted) scrolls[painted] = prevBody.scrollTop;
+  if (painted !== state.view && state.view !== 'main') scrolls[state.view] = 0;
+  painted = state.view;
+  const focus = rememberFocus();
 
   let html = '';
   if (state.view === 'settings') html = renderSettings();
@@ -836,21 +870,111 @@ function render() {
   bind();
 
   const nextBody = app.querySelector<HTMLElement>('.body');
-  if (nextBody) nextBody.scrollTop = scrollTop;
-  if (state.scrollToResults && state.view === 'main' && nextBody) {
-    state.scrollToResults = false;
-    nextBody.scrollTop = 0;
+  if (nextBody) {
+    // Al ir con el tabulador hacia atrás, la fila enfocada quedaba debajo de la cabecera fija.
+    nextBody.style.scrollPaddingTop = `${app.querySelector<HTMLElement>('.filters')?.offsetHeight ?? 0}px`;
+    if (state.scrollToResults && state.view === 'main') {
+      state.scrollToResults = false;
+      scrolls.main = 0;
+    }
+    nextBody.scrollTop = scrolls[state.view];
   }
-  if (focusKey) {
-    const el = app.querySelector<HTMLElement>(focusKey);
-    el?.focus();
-    if (caret !== null && el instanceof HTMLInputElement) el.setSelectionRange(caret, caret);
+  if (focus) restoreFocus(focus);
+}
+
+// ---------- Foco ----------
+
+let painted: State['view'] | null = null;
+const scrolls: Record<State['view'], number> = { main: 0, settings: 0, report: 0 };
+
+/** Adónde llevar el foco al redibujar: el primer selector que se encuentre. */
+interface FocusMemory {
+  selectors: string[];
+  /** Dónde estaba el cursor, en un campo de texto. */
+  caret: number | null;
+}
+/** Adónde va el foco en el próximo redibujado, en vez de quedarse donde estaba: al cambiar de vista. */
+let focusNext: string[] | null = null;
+/** El último sitio con el foco fuera del aviso de abajo: ahí vuelve cuando el aviso se va. */
+let lastFocus: string[] = [];
+/** El foco que se perdió al redibujar con el foco en Figma: vuelve a su sitio cuando se vuelve al plugin. */
+let focusLater: FocusMemory | null = null;
+/**
+ * ¿Lo último ha sido con el ratón? Entonces el foco no salta a un botón que no se ha pulsado: con él en «Cancelar» tras
+ * pulsar «Auditar», la barra espaciadora, que en Figma mueve el lienzo, cancelaría la auditoría.
+ */
+let byPointer = false;
+document.addEventListener('pointerdown', () => (byPointer = true), true);
+document.addEventListener('keydown', () => (byPointer = false), true);
+// Un clic del teclado o de un lector de pantalla llega sin pulsaciones de ratón.
+document.addEventListener('click', (ev) => ev.detail === 0 && (byPointer = false), true);
+
+const selectorFor = (el: Element | null | undefined): string[] => {
+  const selector = el instanceof HTMLElement ? selectorOf({ ...el.dataset }) : undefined;
+  return selector ? [selector] : [];
+};
+
+/** El sitio del foco y, por si desaparece, a los que puede ir: la fila de al lado, su grupo, los demás grupos. */
+function placesFor(active: HTMLElement): string[] {
+  const places = selectorFor(active);
+  const row = active.closest('.finding-row');
+  if (row) {
+    // Al botón principal de la fila, no a su «Corregir» ni a su «Ignorar»: el lector dice qué hallazgo es, y otro
+    // Intro solo lo selecciona.
+    const rows = Array.from(app.querySelectorAll('.finding-row'));
+    const group = row.closest('.group');
+    for (const next of neighbours(rows, rows.indexOf(row))) if (next.closest('.group') === group) places.push(...selectorFor(next.querySelector('.finding')));
+  }
+  const group = active.closest('.group');
+  if (group) {
+    const groups = Array.from(app.querySelectorAll('.group'));
+    for (const g of [group, ...neighbours(groups, groups.indexOf(group))]) places.push(...selectorFor(g.querySelector('.group-toggle')));
+  }
+  return places;
+}
+
+function rememberFocus(): FocusMemory | null {
+  const wanted = focusNext;
+  focusNext = null;
+  if (wanted) return { selectors: wanted, caret: null };
+  const active = document.activeElement;
+  // Redibujado otra vez sin que haya vuelto el foco al plugin: sigue pendiente el de antes.
+  if (!(active instanceof HTMLElement) || !app.contains(active)) return focusLater;
+  const selectors = active.closest('.toast') ? [...selectorFor(active), ...lastFocus] : placesFor(active);
+  const caret = active instanceof HTMLInputElement && active.type === 'text' ? active.selectionStart : null;
+  return { selectors, caret };
+}
+
+function restoreFocus(memory: FocusMemory) {
+  // Con el foco en el lienzo no se toca: enfocar algo aquí se lo quitaría a Figma en mitad de otra cosa.
+  if (!document.hasFocus()) {
+    focusLater = memory;
+    return;
+  }
+  focusLater = null;
+  // Con el teclado, lo último es el botón de la barra, que está siempre: «Cancelar» mientras se audita y si no, «Auditar».
+  const last = byPointer ? [] : ['[data-action="cancel"]', '[data-action="audit"]'];
+  for (const [i, selector] of [...memory.selectors, ...last].entries()) {
+    const el = app.querySelector<HTMLElement>(selector);
+    if (!el || el.matches(':disabled')) continue;
+    el.focus({ preventScroll: true });
+    if (i > 0 && !byPointer) el.scrollIntoView({ block: 'nearest' });
+    else if (i === 0 && memory.caret !== null && el instanceof HTMLInputElement) el.setSelectionRange(memory.caret, memory.caret);
+    return;
   }
 }
 
+app.addEventListener('focusin', (ev) => {
+  const el = ev.target as HTMLElement;
+  if (!el.closest('.toast')) lastFocus = placesFor(el);
+});
+window.addEventListener('focus', () => {
+  if (focusLater && document.activeElement === document.body) restoreFocus(focusLater);
+});
+
 function renderSubheader(title: string): string {
   const back = tx({ es: 'Volver', en: 'Back' });
-  return `<div class="subheader"><button class="icon-btn" data-action="view" data-view="main" title="${back}" aria-label="${back}">${ICON.back}</button>${esc(title)}</div>`;
+  return `<div class="subheader"><button class="icon-btn" data-action="view" data-view="main" title="${back}" aria-label="${back}">${ICON.back}</button><h1 tabindex="-1">${esc(title)}</h1></div>`;
 }
 
 function renderError(): string {
@@ -862,6 +986,12 @@ function renderNotice(): string {
   if (!state.notice) return '';
   const close = tx({ es: 'Cerrar', en: 'Close' });
   return `<div class="notice"><span>${esc(state.notice)}</span><button class="icon-btn" data-action="dismiss" title="${close}" aria-label="${close}">${ICON.close}</button></div>`;
+}
+
+/** La esquina que cambia el tamaño: arrastrando, con las flechas o, al pulsarla, entre el de siempre y uno mayor. */
+function renderGrip(): string {
+  const title = tx({ es: 'Arrastra o usa las flechas para cambiar el tamaño. Al pulsar, agranda la ventana o la deja como estaba.', en: 'Drag, or use the arrow keys, to resize. Click to enlarge the window or put it back.' });
+  return `<button class="grip" data-action="grip" title="${title}" aria-label="${tx({ es: 'Tamaño de la ventana', en: 'Window size' })}">${ICON.grip}</button>`;
 }
 
 /** Flota sobre la lista, justo encima del pie: se ve aunque se haya bajado hasta la fila corregida. */
@@ -909,7 +1039,7 @@ function renderMain(): string {
       </div>
       ${
         state.running
-          ? `<button class="secondary" data-action="cancel" ${state.cancelling ? 'disabled' : ''}>${state.cancelling ? tx({ es: 'Cancelando…', en: 'Cancelling…' }) : tx({ es: 'Cancelar', en: 'Cancel' })}</button>`
+          ? `<button class="secondary" data-action="cancel" aria-disabled="${state.cancelling}">${state.cancelling ? tx({ es: 'Cancelando…', en: 'Cancelling…' }) : tx({ es: 'Cancelar', en: 'Cancel' })}</button>`
           : `<button class="primary" data-action="audit" ${enabledCount === 0 ? 'disabled' : ''}>${tx({ es: 'Auditar', en: 'Audit' })}</button>`
       }
       <button class="icon-btn" data-action="view" data-view="settings" title="${settingsLabel}" aria-label="${settingsLabel}">${ICON.settings}</button>
@@ -933,19 +1063,21 @@ function renderMain(): string {
     : tx({ es: 'Gratis, y sin conexión a internet: todo se queda en Figma.', en: 'Free, with no network access: everything stays in Figma.' });
 
   // Sin cabecera propia: la ventana de Figma ya lleva el nombre del plugin justo encima.
-  return `${bar}${progress}
+  return `<h1 class="sr-only">DoD Lint</h1>${bar}${progress}
     <div class="body${state.toast ? ' with-toast' : ''}">${inHeader ? '' : renderNotice() + renderError()}${content}</div>
     ${renderToast()}
     <div class="footer">
       <span class="muted tiny">${footerNote}</span>
       <span class="spacer"></span>
       ${state.results ? `<button class="secondary small" data-action="view" data-view="report">${tx({ es: 'Informe', en: 'Report' })}</button>` : ''}
-      <span class="grip" data-action="grip" title="${tx({ es: 'Arrastra para cambiar el tamaño', en: 'Drag to resize' })}">${ICON.grip}</span>
+      ${renderGrip()}
     </div>`;
 }
 
 /** ¿Son los resultados de otra Definición de hecho? Alguien ha cambiado los ajustes después de auditar. */
 const outdatedSettings = () => !!state.results && !!state.settings && changesAudit(state.results.settings, state.settings);
+
+const PAGE_CHANGED = () => tx({ es: 'La página ha cambiado desde la auditoría.', en: 'The page changed since the audit.' });
 
 /**
  * Franja de «página cambiada»: el único momento en que tiene sentido revisar de nuevo solo lo señalado, que es
@@ -960,7 +1092,7 @@ function renderStale(): string {
   }
   if (!state.stale || state.running || (!state.findings.length && !state.fixedSince.length)) return '';
   const title = tx({ es: 'Vuelve a revisar solo las capas con hallazgos, más rápido que auditar de nuevo', en: 'Checks only the layers with findings again, faster than a new audit' });
-  return `<div class="stale">${ICON.refresh}<span>${tx({ es: 'La página ha cambiado desde la auditoría.', en: 'The page changed since the audit.' })}</span>
+  return `<div class="stale">${ICON.refresh}<span>${PAGE_CHANGED()}</span>
       <button class="primary small" data-action="recheck" title="${title}">${tx({ es: 'Actualizar la lista', en: 'Update the list' })}</button></div>`;
 }
 
@@ -971,14 +1103,13 @@ function renderRules(s: Settings): string {
       .filter((c) => c.category === cat)
       .map((c) => {
         const open = state.rulesInfo.has(c.id);
-        return `<label class="rule"><input type="checkbox" data-field="check" data-id="${c.id}" ${s.enabled[c.id] ? 'checked' : ''}/>
-            <span>${esc(tx(c.title))}</span>
-            <span class="dot ${c.severity}" title="${tx(SEVERITY_LABEL[c.severity])}"></span>
-            <button class="icon-btn" data-action="rule-info" data-id="${c.id}" aria-expanded="${open}" title="${infoLabel}" aria-label="${infoLabel}">${ICON.info}</button></label>
+        return `<div class="rule"><label><input type="checkbox" data-field="check" data-id="${c.id}" ${s.enabled[c.id] ? 'checked' : ''}/><span>${esc(tx(c.title))}</span></label>
+            ${mark(c.severity, tx(SEVERITY_LABEL[c.severity]))}
+            <button class="icon-btn" data-action="rule-info" data-id="${c.id}" aria-expanded="${open}" title="${infoLabel}" aria-label="${esc(`${infoLabel}: ${tx(c.title)}`)}">${ICON.info}</button></div>
           ${open ? `<div class="rule-desc">${esc(tx(c.description))}</div>` : ''}`;
       })
       .join('');
-    return rows ? `<div class="cat">${tx(CATEGORIES[cat])}</div>${rows}` : '';
+    return rows ? `<h3 class="cat">${tx(CATEGORIES[cat])}</h3>${rows}` : '';
   }).join('');
   return `<div class="rules">${cats}
       <div class="rules-actions"><button class="link" data-action="all-checks" data-value="1">${tx({ es: 'Activar todas', en: 'Turn all on' })}</button><button class="link" data-action="all-checks" data-value="0">${tx({ es: 'Desactivar todas', en: 'Turn all off' })}</button></div>
@@ -988,7 +1119,7 @@ function renderRules(s: Settings): string {
 function renderEmpty(enabledCount: number): string {
   const rules = tx({ es: `${enabledCount} de ${state.checks.length} reglas activas`, en: `${enabledCount} of ${state.checks.length} rules on` });
   return `<div class="empty">${MASCOT.empty}
-      <b>${tx({ es: 'Revisa componentes y pantallas contra tu Definición de hecho', en: 'Check components and screens against your Definition of Done' })}</b>
+      <h2>${tx({ es: 'Revisa componentes y pantallas contra tu Definición de hecho', en: 'Check components and screens against your Definition of Done' })}</h2>
       <p>${tx({
         es: 'Elige qué auditar y pulsa Auditar. Cada hallazgo te lleva a su capa y, si tiene una única solución correcta, se corrige solo.',
         en: 'Pick what to audit and press Audit. Each finding takes you to its layer and, when it has a single right answer, fixes itself.',
@@ -1003,7 +1134,7 @@ function renderRunning(): string {
   const counts = runningText();
   return `<div class="running">
       ${MASCOT.running}
-      <b>${tx({ es: `Auditando ${scope}`, en: `Auditing ${scope}` })}</b>
+      <h2>${tx({ es: `Auditando ${scope}`, en: `Auditing ${scope}` })}</h2>
       <span id="progress-text">${counts}</span>
       <p>${tx({ es: 'Si cancelas, verás lo encontrado hasta ese momento.', en: 'If you cancel, you’ll see what was found up to that point.' })}</p>
     </div>`;
@@ -1073,6 +1204,9 @@ function pathInside(f: Finding, component: ComponentInfo): string {
   return f.path.startsWith(`${base} / `) ? f.path.slice(base.length + 3) : f.path;
 }
 
+/** Las filas de un grupo, como lista: el lector dice cuántas son. */
+const rowList = (rows: string[]) => `<div role="list">${rows.join('')}</div>`;
+
 /** Una fila de la lista. `within`: el componente bajo el que sale, que no se repite en su sitio. */
 function renderRow(row: Row, within?: ComponentInfo): string {
   rowIndex.set(row.key, row);
@@ -1117,21 +1251,26 @@ function renderRow(row: Row, within?: ComponentInfo): string {
         ? tx({ es: 'Ignorar esta regla en estas capas', en: 'Ignore this rule on these layers' })
         : tx({ es: 'Ignorar esta regla en esta capa', en: 'Ignore this rule on this layer' });
   const selectLabel = v ? tx({ es: `Seleccionar las ${row.nodeIds.length} en el lienzo`, en: `Select the ${row.nodeIds.length} on canvas` }) : tx({ es: 'Seleccionar en el lienzo', en: 'Select on canvas' });
-  return `<div class="finding-row" aria-current="${state.active === row.key}"><button class="finding" data-action="select" data-key="${esc(row.key)}" title="${selectLabel}">
-      <span class="dot ${f.severity}"></span>
+  const current = state.active === row.key;
+  // El nombre de cada botón dice de qué fila es: con el mismo en todas, el lector no las distingue.
+  const about = `${v ? placeText : f.nodeName}, ${parts.title}`;
+  // El nombre lleva lo que se lee en el botón, para quien lo pulsa con la voz.
+  const fixName = fixer ? `${fixTitle.includes(fixer.label) ? '' : `${fixer.label}. `}${fixTitle}: ${about}` : '';
+  return `<div class="finding-row${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
+      ${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
       <span><span class="msg">${esc(parts.title)}${flags}</span><span class="where" title="${esc(placeText)}">${ICON.target}<span class="place">${place}</span></span>${notes.length ? `<span class="note">${esc(notes.join(' · '))}</span>` : ''}</span>
       <span class="side">${times}</span></button>
-      <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${ignoreLabel}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixTitle)}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>`;
+      <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
+      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName)}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>`;
 }
 
 /** El botón que corrige todo lo que se ve de una regla o, con `group`, lo de esa regla en un componente. */
-function renderFixAll(id: CheckId, fixable: number, group?: string): string {
+function renderFixAll(check: CheckMeta, fixable: number, group?: string): string {
   const title = group === undefined
     ? tx({ es: 'Aplica todas las correcciones seguras de esta regla', en: 'Apply all of this rule’s safe fixes' })
     : tx({ es: 'Aplica aquí todas las correcciones seguras de esta regla', en: 'Apply all of this rule’s safe fixes here' });
   const label = fixable > 1 ? tx({ es: `Corregir las ${num(fixable)}`, en: `Fix all ${num(fixable)}` }) : tx({ es: 'Corregir 1', en: 'Fix 1' });
-  return `<button class="fix-btn" data-action="fix" data-id="${id}"${group === undefined ? '' : ` data-group="${esc(group)}"`} title="${title}">${ICON.fix}${label}</button>`;
+  return `<button class="fix-btn" data-action="fix" data-id="${check.id}"${group === undefined ? '' : ` data-group="${esc(group)}"`} title="${title}" aria-label="${esc(`${label}: ${tx(check.title)}`)}">${ICON.fix}${label}</button>`;
 }
 
 const componentsText = (n: number) => (n === 1 ? tx({ es: '1 componente', en: '1 component' }) : tx({ es: `${num(n)} componentes`, en: `${num(n)} components` }));
@@ -1157,8 +1296,8 @@ function renderComponentRules(rules: ComponentGroup['rules'], group: string, wit
       const visible = rows.slice(0, left);
       left -= visible.length;
       const fixable = check.fixable ? findings.filter((f) => f.fix).length : 0;
-      return `<div class="${rows.some((row) => row.fixes.length) ? 'with-fixes' : ''}"><div class="rule-head"><span>${esc(tx(check.title))}</span><span class="n">${num(findings.length)}</span><span class="spacer"></span>${fixable ? renderFixAll(check.id, fixable, group) : ''}</div>
-          ${visible.map((row) => renderRow(row, within)).join('')}</div>`;
+      return `<div class="${rows.some((row) => row.fixes.length) ? 'with-fixes' : ''}"><div class="rule-head"><h4>${esc(tx(check.title))}</h4><span class="n">${num(findings.length)}</span><span class="spacer"></span>${fixable ? renderFixAll(check, fixable, group) : ''}</div>
+          ${rowList(visible.map((row) => renderRow(row, within)))}</div>`;
     })
     .join('');
   return html + (more > 0 ? `<button class="more" data-action="more" data-id="${esc(group)}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, more)} más de ${more}`, en: `Show ${Math.min(PAGE_SIZE, more)} more of ${more}` })}</button>` : '');
@@ -1191,30 +1330,30 @@ function renderComponents(): string {
       const scoreTitle = tx({ es: `Cumple ${status.met} de las ${rulesOn} reglas activas`, en: `Meets ${status.met} of the ${rulesOn} active rules` });
       const pending = pendingTexts(c, status).join('. ');
       return `<div class="group component" data-open="${open}">
-          <div class="group-head"><button class="group-toggle" data-action="toggle-group" data-id="${esc(c.id)}" aria-expanded="${open}" ${rules.length ? '' : 'disabled'}>
-            ${ICON.chevron}<span class="dot ${status.meets ? 'met' : status.missing.length ? worst : 'info'}"></span><span class="about"><span class="line">${componentName(c)}${score ? `<span class="n" title="${scoreTitle}">${score}</span>` : ''}</span>${pending ? `<span class="pending" title="${esc(pending)}">${esc(pending)}</span>` : ''}</span></button>${locate(c)}</div>
+          <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${esc(c.id)}" aria-expanded="${open}" ${rules.length ? '' : 'disabled'}>
+            ${ICON.chevron}${status.meets ? mark('met', tx({ es: 'Cumple', en: 'Meets' })) : status.missing.length ? mark(worst, tx(WORST_LABEL[worst])) : mark('info')}<span class="about"><span class="line">${componentName(c)}${score ? `<span class="n" title="${scoreTitle}">${score}</span>` : ''}</span>${pending ? `<span class="pending" title="${esc(pending)}">${esc(pending)}</span>` : ''}</span></button></h3>${locate(c)}</div>
           ${open ? renderComponentRules(rules, c.id, c) : ''}</div>`;
     })
     .join('');
   const outsideCount = view.outside.reduce((n, g) => n + g.findings.length, 0);
   const outsideOpen = state.open.has(OUTSIDE);
   const outside = outsideCount
-    ? `<div class="cat">${tx({ es: 'Fuera de los componentes', en: 'Outside components' })}</div><div class="group" data-open="${outsideOpen}">
-        <div class="group-head"><button class="group-toggle" data-action="toggle-group" data-id="${OUTSIDE}" aria-expanded="${outsideOpen}">${ICON.chevron}<span class="title">${tx({ es: 'Pantallas y otras capas', en: 'Screens and other layers' })}</span><span class="n">${num(outsideCount)}</span></button></div>
+    ? `<h2 class="cat">${tx({ es: 'Fuera de los componentes', en: 'Outside components' })}</h2><div class="group" data-open="${outsideOpen}">
+        <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${OUTSIDE}" aria-expanded="${outsideOpen}">${ICON.chevron}<span class="title">${tx({ es: 'Pantallas y otras capas', en: 'Screens and other layers' })}</span><span class="n">${num(outsideCount)}</span></button></h3></div>
         ${outsideOpen ? renderComponentRules(view.outside, OUTSIDE) : ''}</div>`
     : '';
   const meetingOpen = state.open.has(MEETING);
   const meeting = view.meeting.length
-    ? `<div class="cat">${tx({ es: 'Terminados', en: 'Done' })}</div><div class="group" data-open="${meetingOpen}">
-        <div class="group-head"><button class="group-toggle" data-action="toggle-group" data-id="${MEETING}" aria-expanded="${meetingOpen}">${ICON.chevron}<span class="dot met"></span><span class="title">${tx({ es: 'Cumplen todas las reglas', en: 'Meet every rule' })}</span><span class="n">${num(view.meeting.length)}</span></button></div>
-        ${meetingOpen ? view.meeting.slice(0, shown(MEETING)).map((c) => `<div class="met-row">${componentName(c)}${locate(c)}</div>`).join('') + more(MEETING, view.meeting.length) : ''}</div>`
+    ? `<h2 class="cat">${tx({ es: 'Terminados', en: 'Done' })}</h2><div class="group" data-open="${meetingOpen}">
+        <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${MEETING}" aria-expanded="${meetingOpen}">${ICON.chevron}${mark('met')}<span class="title">${tx({ es: 'Cumplen todas las reglas', en: 'Meet every rule' })}</span><span class="n">${num(view.meeting.length)}</span></button></h3></div>
+        ${meetingOpen ? rowList(view.meeting.slice(0, shown(MEETING)).map((c) => `<div class="met-row" role="listitem">${componentName(c)}${locate(c)}</div>`)) + more(MEETING, view.meeting.length) : ''}</div>`
     : '';
   const summary = tx({
     es: `${num(view.met)} de ${componentsText(view.total)} ${view.met === 1 ? 'cumple' : 'cumplen'} la Definición de hecho`,
     en: `${num(view.met)} of ${componentsText(view.total)} ${view.met === 1 ? 'meets' : 'meet'} the Definition of Done`,
   });
   const none = listed || outside || meeting ? '' : `<div class="ok"><span class="muted">${tx({ es: 'Ningún componente con estos filtros.', en: 'No components match these filters.' })}</span></div>`;
-  return `<div class="summary">${summary}</div>${listed}${more('components', view.listed.length)}${outside}${meeting}${none}`;
+  return `<h2 class="summary">${summary}</h2>${listed}${more('components', view.listed.length)}${outside}${meeting}${none}`;
 }
 
 function renderResults(): string {
@@ -1228,9 +1367,9 @@ function renderResults(): string {
   // Sin nada por corregir, pero solo se da por bueno lo que se ha revisado entero (ver `verdictOf`).
   const verdict = (detail: string) => {
     const kind = verdictOf(r);
-    if (kind === 'meets') return `<div class="ok meets">${MASCOT.meets}<b>${tx({ es: 'Cumple la Definición de hecho', en: 'Meets the Definition of Done' })}</b>${detail}${skipped}.</div>`;
+    if (kind === 'meets') return `<div class="ok meets">${MASCOT.meets}<h2>${tx({ es: 'Cumple la Definición de hecho', en: 'Meets the Definition of Done' })}</h2>${detail}${skipped}.</div>`;
     if (kind === 'nothing') {
-      return `<div class="ok"><b>${tx({ es: 'No hay nada que auditar', en: 'Nothing to audit' })}</b>${tx({
+      return `<div class="ok"><h2>${tx({ es: 'No hay nada que auditar', en: 'Nothing to audit' })}</h2>${tx({
         es: 'No hay capas, o están ocultas o empiezan por un prefijo que se ignora. Puedes cambiarlo en ajustes.',
         en: 'There are no layers, or they’re hidden or start with an ignored prefix. You can change this in settings.',
       })}</div>`;
@@ -1241,7 +1380,7 @@ function renderResults(): string {
       truncated: tx({ es: 'Quedan capas por revisar', en: 'Some layers are still unchecked' }),
     }[kind];
     const cut = kind === 'truncated' ? tx({ es: '. Alguna regla se cortó a 1.000 hallazgos: vuelve a auditar', en: '. Some checks were cut off at 1,000 findings: audit again' }) : '';
-    return `<div class="ok"><b>${title}</b>${detail}${cut}${skipped}.</div>`;
+    return `<div class="ok"><h2>${title}</h2>${detail}${cut}${skipped}.</div>`;
   };
   if (!state.findings.length) {
     // Todo corregido, pero algo ha cambiado después: la franja deja comprobar que sigue corregido.
@@ -1252,7 +1391,7 @@ function renderResults(): string {
   const fixableTotal = pool.filter((f) => f.fix && state.severities.has(f.severity)).length;
   // Cada severidad se enciende y se apaga sola: errores y avisos empiezan a la vista, y la información, no.
   const chip = (sev: Severity, label: string) =>
-    `<button class="chip" data-action="sev" data-sev="${sev}" aria-pressed="${state.severities.has(sev)}"><span class="dot ${sev}"></span>${label} <b>${num(count(sev))}</b></button>`;
+    `<button class="chip" data-action="sev" data-sev="${sev}" aria-pressed="${state.severities.has(sev)}">${mark(sev)}${label} <b>${num(count(sev))}</b></button>`;
   const ignoredTitle = tx({ es: 'Ver los hallazgos ignorados en este archivo', en: 'Show the findings ignored in this file' });
   // Solo si hay componentes auditados; lo ignorado se ve siempre por regla.
   const by = (value: State['groupBy'], label: string) => `<button data-action="group-by" data-view="${value}" aria-pressed="${state.groupBy === value}">${label}</button>`;
@@ -1309,26 +1448,23 @@ function renderResults(): string {
       const shown = state.shown.get(c.id) ?? PAGE_SIZE;
       const truncated = r.truncated.includes(c.id);
       const cat = tx(CATEGORIES[c.category]);
-      const catHead = cat !== lastCat ? `<div class="cat">${cat}</div>` : '';
+      const catHead = cat !== lastCat ? `<h2 class="cat">${cat}</h2>` : '';
       lastCat = cat;
       const fixBtn =
         c.fixable && fixable && !state.showIgnored
-          ? renderFixAll(c.id, fixable)
+          ? renderFixAll(c, fixable)
           : '';
       // Si alguna fila de la regla se puede corregir, todas guardan el hueco del botón: así los ojos quedan en columna.
       const withFixes = !state.showIgnored && group.hasFixes;
       const items = open
-        ? rows
-            .slice(0, shown)
-            .map((row) => renderRow(row))
-            .join('') +
+        ? rowList(rows.slice(0, shown).map((row) => renderRow(row))) +
           (rows.length > shown
             ? `<button class="more" data-action="more" data-id="${c.id}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, rows.length - shown)} más de ${rows.length - shown}`, en: `Show ${Math.min(PAGE_SIZE, rows.length - shown)} more of ${rows.length - shown}` })}</button>`
             : '')
         : '';
       return `${catHead}<div class="group${withFixes ? ' with-fixes' : ''}" data-open="${open}">
-          <div class="group-head"><button class="group-toggle" data-action="toggle-group" data-id="${c.id}" aria-expanded="${open}">
-            ${ICON.chevron}<span class="dot ${worst}"></span><span class="title">${esc(tx(c.title))}</span><span class="n"${truncated ? ` title="${tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' })}"` : ''}>${num(fs.length)}${truncated ? '+' : ''}</span></button>${fixBtn}</div>
+          <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${c.id}" aria-expanded="${open}">
+            ${ICON.chevron}${mark(worst, tx(WORST_LABEL[worst]))}<span class="title">${esc(tx(c.title))}</span><span class="n"${truncated ? ` title="${tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' })}"` : ''}>${num(fs.length)}${truncated ? '+' : ''}</span></button></h3>${fixBtn}</div>
           ${items}</div>`;
     })
     .join('');
@@ -1346,8 +1482,8 @@ function renderSettings(): string {
   const collections = state.collections.length
     ? state.collections
         .map(
-          (c) => `<label class="coll"><input type="checkbox" data-field="primitive" data-id="${c.id}" ${marked(c.id) ? 'checked' : ''} ${auto ? 'disabled' : ''}/>
-            <span><b>${esc(c.name)}</b><br/><span class="meta">${tx({
+          (c, i) => `<label class="coll"><input type="checkbox" data-field="primitive" data-id="${c.id}" aria-labelledby="n-coll-${i}" aria-describedby="h-coll-${i}" ${marked(c.id) ? 'checked' : ''} ${auto ? 'disabled' : ''}/>
+            <span><b id="n-coll-${i}">${esc(c.name)}</b><br/><span class="meta" id="h-coll-${i}">${tx({
               es: `${c.colorCount} colores · ${c.floatCount} números · modos: ${esc(c.modeNames.join(', '))}${c.hidden ? ' · oculta' : ''}${c.library ? ` · de la biblioteca ${esc(c.library)}` : c.library === '' ? ' · de fuera del archivo' : ''}`,
               en: `${c.colorCount} colors · ${c.floatCount} numbers · modes: ${esc(c.modeNames.join(', '))}${c.hidden ? ' · hidden' : ''}${c.library ? ` · from the ${esc(c.library)} library` : c.library === '' ? ' · from outside the file' : ''}`,
             })}</span></span>
@@ -1356,7 +1492,7 @@ function renderSettings(): string {
         .join('')
     : `<div class="muted">${tx({ es: 'Este archivo no tiene colecciones de variables locales.', en: 'This file has no local variable collections.' })}</div>`;
   const toggle = (field: keyof Settings, label: Text, help: Text) =>
-    `<label class="toggle"><input type="checkbox" data-field="${field}" ${d[field] ? 'checked' : ''}/><span><b>${tx(label)}</b><br/><span class="help">${tx(help)}</span></span></label>`;
+    `<label class="toggle"><input type="checkbox" data-field="${field}" aria-labelledby="n-${field}" aria-describedby="h-${field}" ${d[field] ? 'checked' : ''}/><span><b id="n-${field}">${tx(label)}</b><br/><span class="help" id="h-${field}">${tx(help)}</span></span></label>`;
   const option = (value: LanguageSetting, label: string) => `<option value="${value}" ${d.language === value ? 'selected' : ''}>${label}</option>`;
   const on = state.checks.filter((c) => d.enabled[c.id]).length;
   return `${renderSubheader(tx({ es: 'Ajustes', en: 'Settings' }))}
@@ -1367,17 +1503,17 @@ function renderSettings(): string {
       en: 'These settings are saved in the file and apply to everyone who opens it with DoD Lint. The language is just for you.',
     })}</p>
     <div class="section rules-section">
-      <div class="section-title">${tx({ es: 'Reglas', en: 'Rules' })} <span class="muted">${tx({ es: `${on} de ${state.checks.length} activas`, en: `${on} of ${state.checks.length} on` })}</span></div>
+      <h2 class="section-title">${tx({ es: 'Reglas', en: 'Rules' })} <span class="muted">${tx({ es: `${on} de ${state.checks.length} activas`, en: `${on} of ${state.checks.length} on` })}</span></h2>
       ${renderRules(d)}
     </div>
     <div class="section">
-      <div class="section-title">${tx({ es: 'Idioma · Language', en: 'Language · Idioma' })}</div>
-      <div class="field"><select id="f-lang" data-field="language" aria-label="${tx({ es: 'Idioma', en: 'Language' })}">
+      <h2 class="section-title">${tx({ es: 'Idioma · Language', en: 'Language · Idioma' })}</h2>
+      <div class="field"><select id="f-lang" data-field="language" aria-label="${tx({ es: 'Idioma', en: 'Language' })}" aria-describedby="f-lang-help">
         ${option('auto', tx({ es: 'Automático (idioma del sistema)', en: 'Automatic (system language)' }))}${option('en', 'English')}${option('es', 'Español')}
-      </select><span class="help">${tx({ es: 'Los hallazgos de una auditoría ya hecha siguen en su idioma hasta que vuelvas a auditar.', en: 'Findings from an audit you already ran stay in their language until you audit again.' })}</span></div>
+      </select><span class="help" id="f-lang-help">${tx({ es: 'Los hallazgos de una auditoría ya hecha siguen en su idioma hasta que vuelvas a auditar.', en: 'Findings from an audit you already ran stay in their language until you audit again.' })}</span></div>
     </div>
     <div class="section">
-      <div class="section-title">${tx({ es: 'Colecciones primitivas', en: 'Primitive collections' })}</div>
+      <h2 class="section-title">${tx({ es: 'Colecciones primitivas', en: 'Primitive collections' })}</h2>
       ${toggle('primitiveAuto', { es: 'Detectar automáticamente', en: 'Detect automatically' }, {
         es: 'Se consideran primitivas las colecciones ocultas de publicación o con nombre de primitiva que no contienen alias. Desactívalo para elegirlas a mano; sin ninguna marcada, no se comprueba el uso de primitivas.',
         en: 'Collections hidden from publishing, or named like primitives, that contain no aliases count as primitive. Turn this off to pick them yourself; with none selected, primitive usage isn’t checked.',
@@ -1386,17 +1522,17 @@ function renderSettings(): string {
       ${collections}
     </div>
     <div class="section">
-      <div class="section-title">${tx({ es: 'Umbrales', en: 'Thresholds' })}</div>
-      <div class="field"><label for="f-touch">${tx({ es: 'Tamaño mínimo de un control (px)', en: 'Minimum control size (px)' })}</label><input id="f-touch" type="number" min="24" max="96" data-field="touchMin" value="${d.touchMin}"/><span class="help">${tx({ es: 'El lado más corto. 24 es el mínimo de WCAG 2.2 AA; 44, el de Apple y el de WCAG AAA.', en: 'The shorter side. 24 is the WCAG 2.2 AA minimum; 44 is Apple’s and WCAG AAA’s.' })}</span></div>
-      <div class="field"><label for="f-states">${tx({ es: 'Estados de botones y demás controles', en: 'States for buttons and other controls' })}</label><input id="f-states" type="text" data-field="requiredStates" value="${esc(d.requiredStates.join(', '))}"/><span class="help">${tx({ es: 'Separados por comas. Valen los sinónimos, también en otros idiomas (Active o Pulsado = Pressed; Enabled o Défaut = Default).', en: 'Comma-separated. Synonyms count, in other languages too (Active or Gedrückt = Pressed; Enabled or Défaut = Default).' })}</span></div>
-      <div class="field"><label for="f-field-states">${tx({ es: 'Estados de campos y controles de selección', en: 'States for fields and selection controls' })}</label><input id="f-field-states" type="text" data-field="fieldStates" value="${esc(d.fieldStates.join(', '))}"/><span class="help">${tx({ es: 'Campos de texto, selectores, casillas, radios e interruptores. No se pulsan como un botón, así que por defecto no piden Pressed.', en: 'Text fields, selects, checkboxes, radios and switches. They aren’t pressed like a button, so by default they don’t need Pressed.' })}</span></div>
-      <div class="field"><label for="f-pattern">${tx({ es: 'Nombres que identifican un control interactivo', en: 'Names that identify an interactive control' })}</label><input id="f-pattern" type="text" data-field="interactivePattern" value="${esc(state.badPattern ?? d.interactivePattern)}" aria-invalid="${state.badPattern !== null}" aria-describedby="f-pattern-error"/><span class="field-error" id="f-pattern-error" role="alert" ${state.badPattern === null ? 'hidden' : ''}>${tx({ es: 'Esta expresión regular no es válida: revisa los paréntesis y los corchetes. No se puede guardar así.', en: 'This regular expression isn’t valid: check its parentheses and brackets. It can’t be saved like this.' })}</span><span class="help">${tx({ es: 'Expresión regular, sin distinguir mayúsculas ni acentos. Trae palabras en seis idiomas; añade las de otro, en cualquier alfabeto. Vacío = valor por defecto.', en: 'Regular expression, ignoring case and accents. It comes with words in six languages; add your own, in any script. Empty = default.' })}</span></div>
+      <h2 class="section-title">${tx({ es: 'Umbrales', en: 'Thresholds' })}</h2>
+      <div class="field"><label for="f-touch">${tx({ es: 'Tamaño mínimo de un control (px)', en: 'Minimum control size (px)' })}</label><input id="f-touch" aria-describedby="f-touch-help" type="number" min="24" max="96" data-field="touchMin" value="${d.touchMin}"/><span class="help" id="f-touch-help">${tx({ es: 'El lado más corto. 24 es el mínimo de WCAG 2.2 AA; 44, el de Apple y el de WCAG AAA.', en: 'The shorter side. 24 is the WCAG 2.2 AA minimum; 44 is Apple’s and WCAG AAA’s.' })}</span></div>
+      <div class="field"><label for="f-states">${tx({ es: 'Estados de botones y demás controles', en: 'States for buttons and other controls' })}</label><input id="f-states" aria-describedby="f-states-help" type="text" data-field="requiredStates" value="${esc(d.requiredStates.join(', '))}"/><span class="help" id="f-states-help">${tx({ es: 'Separados por comas. Valen los sinónimos, también en otros idiomas (Active o Pulsado = Pressed; Enabled o Défaut = Default).', en: 'Comma-separated. Synonyms count, in other languages too (Active or Gedrückt = Pressed; Enabled or Défaut = Default).' })}</span></div>
+      <div class="field"><label for="f-field-states">${tx({ es: 'Estados de campos y controles de selección', en: 'States for fields and selection controls' })}</label><input id="f-field-states" aria-describedby="f-field-states-help" type="text" data-field="fieldStates" value="${esc(d.fieldStates.join(', '))}"/><span class="help" id="f-field-states-help">${tx({ es: 'Campos de texto, selectores, casillas, radios e interruptores. No se pulsan como un botón, así que por defecto no piden Pressed.', en: 'Text fields, selects, checkboxes, radios and switches. They aren’t pressed like a button, so by default they don’t need Pressed.' })}</span></div>
+      <div class="field"><label for="f-pattern">${tx({ es: 'Nombres que identifican un control interactivo', en: 'Names that identify an interactive control' })}</label><input id="f-pattern" type="text" data-field="interactivePattern" value="${esc(state.badPattern ?? d.interactivePattern)}" aria-invalid="${state.badPattern !== null}" aria-describedby="f-pattern-error f-pattern-help"/><span class="field-error" id="f-pattern-error" role="alert" ${state.badPattern === null ? 'hidden' : ''}>${tx({ es: 'Esta expresión regular no es válida: revisa los paréntesis y los corchetes. No se puede guardar así.', en: 'This regular expression isn’t valid: check its parentheses and brackets. It can’t be saved like this.' })}</span><span class="help" id="f-pattern-help">${tx({ es: 'Expresión regular, sin distinguir mayúsculas ni acentos. Trae palabras en seis idiomas; añade las de otro, en cualquier alfabeto. Vacío = valor por defecto.', en: 'Regular expression, ignoring case and accents. It comes with words in six languages; add your own, in any script. Empty = default.' })}</span></div>
       <div class="field"><label for="f-desc">${tx({ es: 'Longitud mínima de la descripción', en: 'Minimum description length' })}</label><input id="f-desc" type="number" min="0" max="500" data-field="minDescriptionLength" value="${d.minDescriptionLength}"/></div>
       ${toggle('requireDocLinks', { es: 'Pedir enlace de documentación', en: 'Require a documentation link' }, { es: 'Cada componente con su enlace en el campo de documentación de Figma. Muchos equipos no lo usan, así que viene desactivado.', en: 'Every component with a link in Figma’s documentation field. Many teams don’t use it, so it’s off by default.' })}
-      <div class="field"><label for="f-ignore">${tx({ es: 'Prefijos de capa que se ignoran', en: 'Ignored layer prefixes' })}</label><input id="f-ignore" type="text" data-field="ignorePrefixes" value="${esc(d.ignorePrefixes.join(' '))}"/><span class="help">${tx({ es: 'Separados por espacios. Por defecto "_" y ".".', en: 'Space-separated. Defaults: "_" and ".".' })}</span></div>
+      <div class="field"><label for="f-ignore">${tx({ es: 'Prefijos de capa que se ignoran', en: 'Ignored layer prefixes' })}</label><input id="f-ignore" aria-describedby="f-ignore-help" type="text" data-field="ignorePrefixes" value="${esc(d.ignorePrefixes.join(' '))}"/><span class="help" id="f-ignore-help">${tx({ es: 'Separados por espacios. Por defecto "_" y ".".', en: 'Space-separated. Defaults: "_" and ".".' })}</span></div>
     </div>
     <div class="section">
-      <div class="section-title">${tx({ es: 'Alcance del recorrido', en: 'Traversal' })}</div>
+      <h2 class="section-title">${tx({ es: 'Alcance del recorrido', en: 'Traversal' })}</h2>
       ${toggle('includeHidden', { es: 'Incluir capas ocultas', en: 'Include hidden layers' }, {
         es: 'Por defecto se saltan las capas invisibles y todo lo que contienen, salvo las que puede mostrar una propiedad booleana o una variable.',
         en: 'By default, invisible layers and everything inside them are skipped, except those a boolean property or a variable can show.',
@@ -1420,7 +1556,7 @@ function renderSettings(): string {
       <button class="secondary" data-action="cancel-settings">${tx({ es: 'Cancelar', en: 'Cancel' })}</button>
       <span class="spacer"></span>
       <button class="primary" data-action="save-settings">${tx({ es: 'Guardar', en: 'Save' })}</button>
-      <span class="grip" data-action="grip">${ICON.grip}</span>
+      ${renderGrip()}
     </div>`;
 }
 
@@ -1436,19 +1572,48 @@ function renderReport(): string {
       <span class="spacer"></span>
       <button class="secondary" data-action="copy-report">${tx({ es: 'Copiar', en: 'Copy' })}</button>
       <button class="primary" data-action="download-report">${tx({ es: 'Descargar .md', en: 'Download .md' })}</button>
-      <span class="grip" data-action="grip">${ICON.grip}</span>
+      ${renderGrip()}
     </div>`;
 }
 
 // ---------- Eventos (delegados) ----------
 
+/** Al abrir una vista, el foco va a su título; al volver, al botón que la abrió. */
+const viewFocus = (from: State['view'], to: State['view']): string[] => (to === 'main' ? [`[data-action="view"][data-view="${from}"]`] : ['h1']);
+
+let sizeTimer = 0;
+
 function bindGrip(grip: HTMLElement) {
+  const size = () => ({ width: window.innerWidth, height: window.innerHeight });
+  const resize = (to: { width: number; height: number }) => {
+    post({ type: 'resize', ...fitPanel(to) });
+    // Figma recorta la ventana a lo que cabe en la suya (pedida de 860 de alto, quedó en 689): se dice lo que mide.
+    clearTimeout(sizeTimer);
+    sizeTimer = window.setTimeout(() => {
+      const { width, height } = size();
+      announce(tx({ es: `Ventana de ${width} por ${height}`, en: `Window ${width} by ${height}` }));
+    }, 300);
+  };
+  let dragged = false;
+  grip.addEventListener('keydown', (ev) => {
+    const next = resizeByKey(size(), ev.key, ev.shiftKey);
+    if (!next) return;
+    ev.preventDefault();
+    resize(next);
+  });
+  grip.addEventListener('click', () => {
+    // Soltar después de arrastrar también llega como clic.
+    if (!dragged) resize(toggledPanel(size()));
+    dragged = false;
+  });
   grip.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
+    dragged = false;
     const start = { x: ev.clientX, y: ev.clientY, w: window.innerWidth, h: window.innerHeight };
     grip.setPointerCapture(ev.pointerId);
     let frame = 0;
     const move = (e: PointerEvent) => {
+      if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 3) dragged = true;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -1536,7 +1701,10 @@ function bindAction(el: HTMLElement) {
         startAudit();
         break;
       case 'cancel':
+        // Sin `disabled`, que soltaría el foco: el segundo clic no hace nada.
+        if (state.cancelling) break;
         state.cancelling = true;
+        announce(tx({ es: 'Cancelando…', en: 'Cancelling…' }));
         post({ type: 'cancel' });
         render();
         break;
@@ -1607,8 +1775,11 @@ function bindAction(el: HTMLElement) {
       }
       case 'more': {
         const id = el.dataset.id!;
+        // Lo nuevo sale donde estaba este botón, y ahí sigue el foco: en la primera fila que no se había visto.
+        const at = Array.from(app.querySelectorAll('.body button')).indexOf(el);
         state.shown.set(id, (state.shown.get(id) ?? PAGE_SIZE) + PAGE_SIZE);
         render();
+        app.querySelectorAll<HTMLElement>('.body button')[at]?.focus({ preventScroll: true });
         break;
       }
       case 'select': {
@@ -1617,8 +1788,12 @@ function bindAction(el: HTMLElement) {
         state.active = row.key;
         post({ type: 'select', nodeIds: row.nodeIds });
         // Solo cambia la fila marcada: con miles de hallazgos, redibujar la lista en cada clic se notaba.
-        app.querySelectorAll('.finding-row[aria-current="true"]').forEach((r) => r.setAttribute('aria-current', 'false'));
-        el.closest('.finding-row')?.setAttribute('aria-current', 'true');
+        app.querySelectorAll('.finding-row.current').forEach((r) => {
+          r.classList.remove('current');
+          r.querySelector('.finding')?.setAttribute('aria-current', 'false');
+        });
+        el.closest('.finding-row')?.classList.add('current');
+        el.setAttribute('aria-current', 'true');
         break;
       }
       case 'fix':
@@ -1639,6 +1814,7 @@ function bindAction(el: HTMLElement) {
         undoFromToast();
         break;
       case 'view':
+        focusNext = viewFocus(state.view, el.dataset.view as State['view']);
         state.view = el.dataset.view as State['view'];
         state.error = null;
         if (state.view !== 'settings') {
@@ -1663,13 +1839,16 @@ function bindAction(el: HTMLElement) {
           // Los mensajes de los hallazgos los escribe el sandbox al auditar.
           if (state.results && lang() !== before) {
             state.notice = tx({ es: 'Vuelve a auditar para ver los hallazgos en español.', en: 'Audit again to see the findings in English.' });
+            announce(state.notice);
           }
         }
         state.draft = null;
+        focusNext = viewFocus('settings', 'main');
         state.view = 'main';
         render();
         break;
       case 'cancel-settings':
+        focusNext = viewFocus('settings', 'main');
         state.draft = null;
         state.badPattern = null;
         state.view = 'main';

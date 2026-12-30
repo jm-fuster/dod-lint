@@ -14,6 +14,7 @@ En el panel, cada regla tiene una descripción corta. Lo que no cabe en ella, y 
 - **Nombres.** Controles, estados, deshabilitado, tamaños pequeños, iconos, textos de relleno y variables de espaciado y de radio se reconocen en inglés, español, francés, alemán, portugués e italiano, sin distinguir mayúsculas ni acentos. El texto de una variante deshabilitada, en cualquier eje (Type=Disabled, Zustand=Deaktiviert), solo informa del contraste. En otro idioma, el eje de estado se reconoce por sus valores si tiene dos estados de interacción conocidos, y los nombres de control se añaden al patrón de ajustes, en cualquier alfabeto (ボタン, кнопка). «TODO» es relleno solo en mayúsculas: «Todo» es contenido en español. Las palabras pegadas se separan (IconButton, TextField, CTAButton) y manda la última: ButtonIcon es un icono. Los nombres de control valen también en plural (Tabs, Botones).
 - **Nombres genéricos.** Son el tipo y un número: «Frame 12», «Component 4», «Property 1», «Variant2», y sus traducciones: Figma en español pone «Propiedad 1=Predeterminada» (visto el 30-12-2026). «Option 1» o «Step 2» dicen algo y no se avisan, y tampoco un eje «Variant» sin número, que es de los más usados. Del nombre de un componente cuenta lo que va después de la última barra. Las capas se miran solo dentro de los componentes, solo frames y grupos, y solo si tienen dentro algún texto, instancia o slot: los grupos de un dibujo no hay que encontrarlos. La misma capa en todas las variantes es una sola fila, aunque su número cambie. En un archivo que ya usaba DoD Lint, la regla sale activada.
 - **Auto layout.** Los slots tienen su propia regla, tengan los hijos que tengan.
+- **Referencias rotas.** Al borrar una variable del archivo, Figma la sigue devolviendo por id, con `remote` a false, pero ya no está entre las locales ni en su colección (medido el 30-12-2026, recién borrada y también en un archivo reabierto mucho después). Se avisa solo si se cumplen las tres cosas, con el nombre que tenía, y se puede desenlazar. En FlySplit salen 34 capas con una variable de una colección borrada, y ningún otro hallazgo cambia.
 - **Bibliotecas.** Las variables de color y numéricas de las bibliotecas activadas en el archivo cuentan como las propias: con ellas se proponen correcciones, se saca la escala y se reconocen las primitivas que una biblioteca publica. Un archivo de producto casi no tiene variables propias, y sin ellas el plugin no proponía nada. Hay que importarlas: se importan al abrir el plugin, en segundo plano, y se guardan para la sesión; si se audita antes de que acabe, la auditoría la espera. Con FlySplit publicada como biblioteca (122 variables), la primera auditoría sin nada importado tardó 4,5 s la primera vez en el archivo y 1,6 s la siguiente, y con lo importado, 0,24 s. Importar no cambia el archivo. Si Figma le devolviera al archivo que publica una biblioteca sus propias colecciones (no está documentado ni medido), no se importan: una variable repetida empataría consigo misma y no se propondría. Una colección de biblioteca nunca cuenta como oculta: en el archivo que la usa Figma la da por oculta (visto el 02-10-2026 con FlySplit), pero está publicada, y si no, una biblioteca de colores sin alias, como Material 3, pasaría por primitiva. Para las primitivas de una biblioteca cuentan su nombre y que no tengan alias. Con Figma tapado, la importación espera a que vuelva, como los `setTimeout` (ver [Limitaciones conocidas](#limitaciones-conocidas)). Necesita el permiso `teamlibrary`.
 - **Kits de Figma.** Los kits que Figma da a todo el mundo (Material 3, Simple Design System…) no salen entre las bibliotecas activadas, pero sus colecciones se listan e importan igual por su clave. Se descubren por las colecciones que dicen usar las capas de primer nivel (`resolvedVariableModes`): en las 30 páginas de FlySplit, 126 capas en 0,4 s. Sus variables quedan de reserva, por tipo: colores, espaciado y radio solo cuentan si el archivo y sus bibliotecas no tienen ninguna de ese tipo, y si no hacen falta no se importan. Así, un componente suelto de Material 3 en un boceto de FlySplit no cambia nada; antes de esta regla, sus blancos empataban con los de FlySplit y se proponían colores de Material 3 en sus pantallas. La primera vez en un archivo, las 196 de «M3» tardan 9,9 s (1,9 s otro día), y mientras tanto el panel dice cuántas lleva. Figma solo atiende las llamadas a bibliotecas en la pestaña que está delante: en una de fondo, la importación espera.
 
@@ -61,6 +62,7 @@ flowchart LR
 | `src/ignore.ts` | Hallazgos ignorados, guardados en el archivo |
 | `src/pelusa.ts` | El dibujo de la marca, para el panel, las imágenes y la página de soporte |
 | `src/ui/` | Interfaz (HTML + CSS + TS, sin framework) |
+| `src/panel.ts` | El tamaño de la ventana y cómo cambia con el teclado |
 | `src/standalone.ts` | Bundle sin UI para probar las reglas desde una consola |
 | `scripts/build.mjs` | Build con esbuild |
 | `scripts/support-page.mjs` | La página de soporte con la marca (`docs/site/index.html`), a partir de `docs/support.md` |
@@ -108,6 +110,17 @@ La Definición de hecho es de cada componente, así que la lista también se pue
 - «Actualizar la lista» quita los componentes que ya no existen y pone el nombre de ahora.
 - En FlySplit cumplen 35 de 47, y la auditoría da los mismos 3.303 hallazgos que antes y tarda lo mismo (30-12-2026).
 
+### Accesibilidad
+
+El panel tiene que pasar lo que el plugin pide: 4,5:1 en texto, 3:1 en marcas y bordes, y 24 px en lo que se pulsa. Revisado el 30-12-2026 en Chrome, con los colores del tema de Figma, en seis vistas y en claro y oscuro: axe-core (WCAG 2.2 A y AA, y buenas prácticas) no encuentra nada. Dentro de Figma, en oscuro, tampoco. Falta probarlo con un lector de pantalla.
+
+- **Colores.** Los fondos y el texto principal son los de Figma. Los demás se definen en `ui.css`, porque los suyos no llegan: el botón «Auditar» se quedaba en 3:1, el texto secundario en 4:1 y el punto de aviso en 1,5:1.
+- **Gravedad.** Cada una tiene su forma además de su color: disco, triángulo, aro y, si cumple, una marca. El lector dice «Error», «Aviso» o «Info».
+- **Foco al redibujar.** El DOM se rehace entero en cada cambio. El elemento con el foco se busca otra vez por todos sus `data-*` (`src/ui/focus.ts`), así que lo que se repite en cada fila tiene que llevar su `data-key`: sin ella, corregir una fila mandaba el foco y la lista a la primera. Si la fila ya no está, el foco va a la siguiente, a su botón principal y no a «Corregir», para que otro Intro no cambie nada. Al abrir una vista va a su título, y al volver, al botón que la abrió. Al auditar, va a «Cancelar» y después a «Auditar», pero solo con el teclado: con el ratón, la barra espaciadora, que en Figma mueve el lienzo, cancelaría la auditoría. Cada vista guarda su scroll.
+- **Anuncios.** El progreso cambia unas diez veces por segundo en pantalla, y el lector lo dice cada 10 s.
+- **Tamaño de la ventana.** La esquina se arrastra, responde a las flechas (con Mayús, de 80 en 80 px) y, al pulsarla, cambia entre 440 × 700 y 640 × 860. Figma la recorta si no cabe en la suya, así que el lector dice lo que mide y no lo que se ha pedido.
+- **Alto contraste de Windows.** Los iconos se pintan con el fondo, que ese modo quita, así que se vuelven a pintar con los colores del sistema. Probado en Chrome; que Figma lo aplique no está comprobado.
+
 ### Ignorar un hallazgo
 
 El ojo tachado de cada fila, a la izquierda de su botón de corregir, ignora esa regla en esa capa. El hallazgo deja de contar, no se corrige y sale aparte en el informe. En un texto de instancia, que se lista una vez aunque se repita, ignora ese texto del componente en todas sus instancias. El filtro "Ignorados" los enseña, y el ojo los recupera. Justo después, el aviso de abajo también lo deshace.
@@ -151,7 +164,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `fixes` | Cada corrección, y que se omita si la capa o la variable cambiaron desde la auditoría |
 | `undo` | «Deshacer» solo llama al deshacer de Figma si la tanda sigue puesta, y avisa si Figma ha deshecho otra cosa |
 | `nodes` | Buscar muchas capas de dentro de una instancia con un solo recorrido de esa instancia |
-| `refs` | Referencias rotas en instancias, según de dónde venga su componente, y las lecturas que se ahorra |
+| `refs` | Referencias rotas en instancias, según de dónde venga su componente, las variables borradas del archivo y las lecturas que se ahorra |
 | `traversal` | Instancias y slots (contenido propio y heredado, capas sueltas tras deshacer) y capas ocultas |
 | `overrides` | Lo que una instancia sobrescribe en sus capas, también dentro de las anidadas, junto al contraste, los slots, las capas ignoradas y «Actualizar la lista» |
 | `components` | Objetivo táctil, variantes apiladas o solapadas, instancias desvinculadas, iconos, enlace de documentación y contenido de relleno en propiedades |
@@ -159,6 +172,8 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `settings` | La Definición de hecho guardada en el archivo y el idioma por usuario, guardar sin pisar lo que otra persona cambió, y ajustes de otras versiones |
 | `contrast` | El contraste en todos los modos, con dos ejes encadenados, los modos fijados y las variables que no se saben resolver a mano |
 | `componentview` | Qué le falta a cada componente: sets, textos repetidos en varios, reglas que fallan o se cortan, auditoría cancelada y «Actualizar la lista» |
+| `focus` | A qué elemento vuelve el foco al redibujar, y por dónde sigue si ya no está |
+| `panel` | Cambiar el tamaño de la ventana con las flechas o al pulsar la esquina |
 | `verdict` | Cuándo se puede decir que se cumple: fallos contados, cancelada, sin capas o cortada, y si los ajustes han cambiado desde la auditoría |
 | `ignore`, `modes`, `recheck`, `rows` | Ignorar hallazgos, modos huérfanos, «Actualizar la lista» y la agrupación por variantes de la lista |
 | `pause` | Ceder el hilo por tiempo, con la ida y vuelta a la UI, y Cancelar al volver |

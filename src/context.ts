@@ -252,6 +252,9 @@ export class AuditContext {
   readonly unscaled = new Map<Finding, FloatKind>();
 
   private varCache = new Map<string, Variable | null>();
+  private localIds = new Set<string>();
+  /** Qué variables enlazadas ya no valen (ver `brokenVariable`): cada una se mira una vez. */
+  private brokenVars = new Map<string, Promise<{ name?: string } | null>>();
   private styleCache = new Map<string, BaseStyle | null>();
   private collCache = new Map<string, VariableCollection | null>();
   private colorMemo = new Map<string, RGBA | null>();
@@ -371,6 +374,8 @@ export class AuditContext {
       };
       library = await libraryVariables(new Set(this.collections.map((c) => c.key)), used, missing);
     }
+    this.localIds = new Set(this.localVars.map((v) => v.id));
+    this.brokenVars.clear();
     for (const v of this.localVars) this.varCache.set(v.id, v);
     for (const c of this.collections) this.collCache.set(c.id, c);
     // Lo que ya es del archivo no cuenta dos veces: repetida, una variable empataría consigo misma y no se propondría.
@@ -550,6 +555,30 @@ export class AuditContext {
     }
     this.varCache.set(id, v);
     return v;
+  }
+
+  /**
+   * Una variable a la que se enlaza algo y que ya no vale: null si vale, y si no, su nombre, si aún se sabe. Al borrar una
+   * variable del archivo, Figma la sigue devolviendo por id, con `remote` a false, pero ya no está entre las locales ni
+   * en su colección (medido el 30-12-2026). Se piden las tres cosas para no dar por borrada una que solo se lista de otra
+   * manera, como las de una colección extendida.
+   */
+  brokenVariable(id: string): Promise<{ name?: string } | null> {
+    let broken = this.brokenVars.get(id);
+    if (!broken) {
+      broken = this.findBroken(id);
+      this.brokenVars.set(id, broken);
+    }
+    return broken;
+  }
+
+  private async findBroken(id: string): Promise<{ name?: string } | null> {
+    if (this.localIds.has(id)) return null;
+    const v = await this.getVariable(id);
+    if (!v) return {};
+    if (v.remote !== false) return null;
+    const collection = await this.getCollection(v.variableCollectionId);
+    return collection?.variableIds?.includes(id) ? null : { name: v.name };
   }
 
   async getStyle(id: string): Promise<BaseStyle | null> {

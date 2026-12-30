@@ -1,4 +1,4 @@
-// Sandbox del plugin: recibe órdenes de la UI, audita, corrige y gestiona el muro de pago.
+// Sandbox del plugin: recibe órdenes de la UI, audita y corrige.
 import type { CodeToUI, FixItem, Settings, UIToCode } from './types';
 import { CHECK_METAS } from './checks';
 import { AuditContext } from './context';
@@ -11,13 +11,14 @@ import type { FixedLayer, UndoResult } from './undo';
 import { findNodes } from './nodes';
 import { writeIgnored } from './ignore';
 import { uiPause } from './pause';
+import { PANEL_SIZE, fitPanel } from './panel';
 import { DEFAULT_SETTINGS, loadSettings, mergeSettings, saveSettings } from './settings';
 import { resolveLang } from './i18n';
 import type { Lang, Text } from './i18n';
 
 const post = (msg: CodeToUI) => figma.ui.postMessage(msg);
 
-figma.showUI(__html__, { width: 440, height: 700, themeColors: true });
+figma.showUI(__html__, { ...PANEL_SIZE, themeColors: true });
 
 /** La auditoría cede el hilo esperando a la UI: así sigue también con Figma tapado. */
 const pauser = uiPause((id) => post({ type: 'pause', id }));
@@ -351,9 +352,11 @@ figma.ui.onmessage = async (msg: UIToCode) => {
       case 'notify':
         figma.notify(msg.message);
         break;
-      case 'resize':
-        figma.ui.resize(Math.max(360, Math.round(msg.width)), Math.max(400, Math.round(msg.height)));
+      case 'resize': {
+        const { width, height } = fitPanel(msg);
+        figma.ui.resize(width, height);
         break;
+      }
     }
   } catch (e) {
     // busy lo sueltan audit y recheck en su finally: aquí lo soltaría el fallo de cualquier otra petición.
