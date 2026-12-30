@@ -188,7 +188,7 @@ function pageOf(node: BaseNode): PageNode | null {
 /** La última selección pedida: con las flechas llegan varias seguidas, y una anterior más lenta no debe quedar encima. */
 let selecting = 0;
 
-/** Selecciona las capas de una fila: una, o la misma capa en varias variantes de un set. */
+/** Selecciona las capas de una fila: una, la misma en varias variantes de un set o todas las que repiten un valor. */
 async function select(nodeIds: string[]): Promise<void> {
   const turn = ++selecting;
   const found: BaseNode[] = [];
@@ -198,7 +198,9 @@ async function select(nodeIds: string[]): Promise<void> {
     const node = nodes.get(id);
     if (node && node.type !== 'DOCUMENT') found.push(node);
   }
-  const first = found[0];
+  // Un valor puede estar en varias páginas y solo se puede seleccionar en una: la que se ve, si tiene alguna.
+  const layers = found.filter((n): n is SceneNode => n.type !== 'PAGE');
+  const first = layers.find((n) => pageOf(n) === figma.currentPage) ?? [...layers, ...found][0];
   if (!first) {
     figma.notify(say({ es: 'Esa capa ya no existe', en: 'That layer no longer exists' }));
     return;
@@ -214,10 +216,12 @@ async function select(nodeIds: string[]): Promise<void> {
   const page = pageOf(first);
   if (page && page !== figma.currentPage) await figma.setCurrentPageAsync(page);
   if (turn !== selecting) return;
-  const scene = found.filter((n): n is SceneNode => n.type !== 'PAGE' && pageOf(n) === figma.currentPage);
+  const scene = layers.filter((n) => pageOf(n) === figma.currentPage);
   figma.currentPage.selection = scene;
   figma.viewport.scrollAndZoomIntoView(scene);
-  if (scene.length > 1) figma.notify(say({ es: `${scene.length} capas seleccionadas`, en: `${scene.length} layers selected` }));
+  const rest = layers.length - scene.length;
+  if (rest) figma.notify(say({ es: `Seleccionadas ${scene.length} en esta página; hay ${rest} en otras`, en: `${scene.length} selected on this page; ${rest} on other pages` }));
+  else if (scene.length > 1) figma.notify(say({ es: `${scene.length} capas seleccionadas`, en: `${scene.length} layers selected` }));
 }
 
 async function fix(msg: Extract<UIToCode, { type: 'fix' }>): Promise<void> {

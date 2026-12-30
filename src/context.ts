@@ -264,6 +264,7 @@ export class AuditContext {
   /** Qué variables enlazadas ya no valen (ver `brokenVariable`): cada una se mira una vez. */
   private brokenVars = new Map<string, Promise<{ name?: string } | null>>();
   private styleCache = new Map<string, BaseStyle | null>();
+  private effectStylesMemo?: ReturnType<AuditContext['effectStyles']>;
   private collCache = new Map<string, VariableCollection | null>();
   private colorMemo = new Map<string, RGBA | null>();
   private floatMemo = new Map<string, number | null>();
@@ -590,6 +591,18 @@ export class AuditContext {
     if (v.remote !== false) return null;
     const collection = await this.getCollection(v.variableCollectionId);
     return collection?.variableIds?.includes(id) ? null : { name: v.name };
+  }
+
+  /** Los estilos de efecto del archivo, con sus efectos, leídos una vez por auditoría. Los de una biblioteca no se pueden listar. */
+  effectStyles(): Promise<Array<{ style: EffectStyle; effects: readonly Effect[] }>> {
+    return (this.effectStylesMemo ??= figma.getLocalEffectStylesAsync().then(
+      (styles) =>
+        styles.map((style) => {
+          this.styleCache.set(style.id, style);
+          return { style, effects: style.effects };
+        }),
+      () => [], // sin ellos no se propone ninguno; el aviso sale igual
+    ));
   }
 
   async getStyle(id: string): Promise<BaseStyle | null> {
@@ -1573,8 +1586,14 @@ export class AuditContext {
     return this.collections.some((c) => c.id === id);
   }
 
+  /** El nombre de lo que enlaza o aplica una corrección. */
+  private fixTarget(fix?: FixHint): Pick<Finding, 'fixTo'> {
+    if (fix?.kind === 'apply-style') return { fixTo: this.styleCache.get(fix.styleId)?.name };
+    const v = fix?.kind === 'bind-float' || fix?.kind === 'bind-color' ? this.varCache.get(fix.variableId) : undefined;
+    return v ? { fixTo: this.varName(v) } : {};
+  }
+
   finding(node: SceneNode | PageNode, page: PageNode, meta: CheckMeta, message: string, opts: { severity?: Severity; fix?: FixHint } = {}): Finding {
-    const target = opts.fix && (opts.fix.kind === 'bind-float' || opts.fix.kind === 'bind-color') ? this.varCache.get(opts.fix.variableId) : undefined;
     return {
       checkId: meta.id,
       nodeId: node.id,
@@ -1589,7 +1608,7 @@ export class AuditContext {
       ignoreKey: ignoreKeyOf(meta.id, node.id),
       variantOf: this.variantOf(node),
       componentId: this.componentOf(node)?.id,
-      ...(target ? { fixTo: this.varName(target) } : {}),
+      ...this.fixTarget(opts.fix),
     };
   }
 

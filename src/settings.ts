@@ -9,6 +9,7 @@ export const ALL_CHECKS: CheckId[] = [
   'text',
   'color',
   'primitive',
+  'effects',
   'states',
   'stacked',
   'touch',

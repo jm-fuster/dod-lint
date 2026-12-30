@@ -1,6 +1,6 @@
 # DoD Lint · Help and support
 
-DoD Lint is a Figma plugin that checks a design system against a Definition of Done: auto layout, tokens, states, overlapping variants, touch targets, real content, component properties, slots, documentation, detached instances, broken references, and the contrast of text, icons and borders. It lists each problem on the layer that has it and fixes the ones with a single right answer.
+DoD Lint is a Figma plugin that checks a design system against a Definition of Done: auto layout, tokens, shadows and blurs, states, overlapping variants, touch targets, real content, component properties, slots, documentation, detached instances, broken references, and the contrast of text, icons and borders. It lists each problem on the layer that has it and fixes the ones with a single right answer.
 
 ## Getting started
 
@@ -8,7 +8,7 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 2. Choose what to audit: **Selection**, **Page** or **File** (every page).
 3. Click **Audit**. To choose which checks run, open **Settings** (the sliders icon): the rules are at the top. Settings are saved in the file, so everyone who opens it with DoD Lint audits with them; only the language is yours alone.
 4. Click a finding to select that layer on the canvas.
-5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable it binds, fixes just that row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
+5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable or style it uses, fixes just that row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
 6. To see what each component is missing, switch the list from **Rules** to **Components**. See [Component by component](#component-by-component).
 7. **Report** gives you the audit in Markdown, to copy or download.
 
@@ -21,6 +21,7 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Text styles and resizing | Text without a text style or typography variables; fixed-size text boxes without truncation. |
 | Colors use tokens | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn’t checked, and neither are masks or the shapes inside a boolean operation, which aren’t visible. |
 | Semantic tokens, not primitives | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped. |
+| Shadows and blurs use styles | Shadows and blurs typed by hand, with no effect style and no variable in any of their fields. If exactly one effect style in the file has the same values, in the same order, the fix applies it. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Noise, texture and glass effects, and effects you can’t see, aren’t checked. |
 | Complete states | Sets whose State axis is missing states, combinations that lack a state the rest of the set has (Size=sm with only Default), and interactive components without a State axis. A Disabled=True/False axis counts as having that state. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. States are recognized in English, Spanish, French, German, Portuguese and Italian, with their synonyms (Enabled = Default, Active = Pressed). |
 | Variants don’t overlap | Variants in a set that overlap on the canvas. If one covers half or more of another, they’re stacked and the one below goes unnoticed. |
 | Minimum touch target | Interactive components whose shorter side is below the minimum: 24 px by default, the WCAG 2.2 AA one. With a higher minimum, small sizes (Size=sm, xs, compact…) only need 24 px. |
@@ -103,6 +104,9 @@ Because something wasn't checked: the audit was cancelled, there were no layers 
 **Why does a row say "18 of 36 variants"?**
 The same finding on the same layer in several variants of a set is listed once. Clicking the row selects all those layers, so you can fix them together in Figma; its fix button fixes them all and the eye ignores them all.
 
+**Why does one line say "137 layers"?**
+When three or more rows of a rule have the same value, like "Gap 8 is hard-coded", the list shows them as one line, with the most repeated ones first. Open it to see each layer. The buttons on the line act on all of them: the target icon selects them on the canvas (only the ones on one page, because Figma can't select across pages), **Fix all** fixes them and the crossed-out eye ignores them. Ignoring works by rule and layer, so if those layers have other findings of the same rule, they're ignored too. Hold the pointer over the eye to see how many.
+
 **I fixed something by hand. Do I have to audit again?**
 No. When the page or a style changes after an audit, also by someone else, a bar above the results offers **Update the list**: it runs the checks again only on the layers that have findings, and on the ones fixed since the audit in case a fix was undone, and updates their rows in place. Changes made by DoD Lint itself (fixing, ignoring, saving settings) don't count. New problems on layers that had no findings only show up with a new audit. If the settings changed, the bar offers **Audit again** instead, because a different Definition of Done can apply to any layer.
 
@@ -121,10 +125,10 @@ Text placed straight on the page or in a section, outside any frame, titles or a
 Hidden layers are skipped, except those a boolean component property or a variable can show: they appear as soon as someone turns them on, so they're checked anyway. Turn on "Include hidden layers" to check everything.
 
 **Why can't this finding be fixed automatically?**
-A fix is offered only when there's a single right answer. That means exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, or a broken reference to remove.
+A fix is offered only when there's a single right answer. That means exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, exactly one effect style with the same shadows and blurs, or a broken reference to remove.
 
 **Some fixes were skipped.**
-Before applying a fix, DoD Lint checks that the layer and the variable are still as they were during the audit. If you edited the layer, applied a style or changed the variable since then, that fix is skipped. Click **Update the list**, in the bar above the results, to see where those layers stand now.
+Before applying a fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If you edited the layer, applied a style or changed the variable or style since then, that fix is skipped. Click **Update the list**, in the bar above the results, to see where those layers stand now.
 
 **Some text or icons couldn't be evaluated for contrast.**
 Anything over an image, a gradient or a mixed color, or with no solid background under it, can't be measured reliably, so it's counted apart. Inside a component, the background has to be the component's own: text and icons in a transparent component are measured where its instances are placed, not against the canvas around it.

@@ -12,6 +12,8 @@ import { rowsOf } from '../rows';
 import type { Row } from '../rows';
 import { neighbours, selectorOf } from './focus';
 import { ANCHORED, splitMessage } from './messages';
+import { isValue, linesOf, valuesOf } from './values';
+import type { Value } from './values';
 import { mergeFailed, verdictOf } from './verdict';
 import { fitPanel, resizeByKey, toggledPanel } from '../panel';
 import { pelusa, type Mood } from '../pelusa';
@@ -42,7 +44,7 @@ interface State {
   findings: Finding[];
   /** Cómo se agrupa la lista. Se queda como esté de una auditoría a otra. */
   groupBy: 'rule' | 'component';
-  /** Grupos abiertos: reglas, componentes por su id, `OUTSIDE` y `MEETING`. */
+  /** Grupos abiertos: reglas, valores que se repiten, componentes por su id, `OUTSIDE` y `MEETING`. */
   open: Set<string>;
   shown: Map<string, number>;
   view: 'main' | 'settings' | 'report';
@@ -314,6 +316,7 @@ window.onmessage = (event: MessageEvent) => {
       state.findings = msg.findings;
       state.open = new Set();
       state.shown = new Map();
+      valueSizes.clear();
       state.active = null;
       state.showIgnored = false;
       state.stale = false;
@@ -353,8 +356,8 @@ window.onmessage = (event: MessageEvent) => {
         // Esas capas ya no están como en la auditoría: la franja de «Actualizar la lista» las revisa de nuevo.
         state.stale = true;
         state.notice = tx({
-          es: `${num(s)} sin corregir: la capa o la variable cambiaron desde la auditoría. Actualiza la lista para ver cómo están ahora.`,
-          en: `${num(s)} not fixed: the layer or the variable changed after the audit. Update the list to see where they stand now.`,
+          es: `${num(s)} sin corregir: la capa, la variable o el estilo cambiaron desde la auditoría. Actualiza la lista para ver cómo están ahora.`,
+          en: `${num(s)} not fixed: the layer, the variable or the style changed after the audit. Update the list to see where they stand now.`,
         });
       }
       // La tanda anterior ya no se puede deshacer desde aquí: el sandbox solo guarda la última.
@@ -438,11 +441,21 @@ window.onmessage = (event: MessageEvent) => {
       break;
     case 'ignored': {
       const keys = new Set(msg.keys);
-      for (const f of state.findings) if (keys.has(f.ignoreKey)) f.ignored = msg.ignore;
+      let n = 0;
+      for (const f of state.findings) {
+        if (!keys.has(f.ignoreKey) || !!f.ignored === msg.ignore) continue;
+        f.ignored = msg.ignore;
+        n++;
+      }
       ignoredVersion++;
+      // Cuántos: se ignora la regla en la capa, y con un valor pueden ir también otros de sus capas.
       const text = msg.ignore
-        ? tx({ es: 'Ignorado en este archivo, también para quien lo abra con DoD Lint. Lo tienes en «Ignorados».', en: 'Ignored in this file, also for anyone who opens it with DoD Lint. It’s under “Ignored”.' })
-        : tx({ es: 'Ya no se ignora.', en: 'No longer ignored.' });
+        ? n > 1
+          ? tx({ es: `${num(n)} hallazgos ignorados en este archivo, también para quien lo abra con DoD Lint. Los tienes en «Ignorados».`, en: `${num(n)} findings ignored in this file, also for anyone who opens it with DoD Lint. They’re under “Ignored”.` })
+          : tx({ es: 'Ignorado en este archivo, también para quien lo abra con DoD Lint. Lo tienes en «Ignorados».', en: 'Ignored in this file, also for anyone who opens it with DoD Lint. It’s under “Ignored”.' })
+        : n > 1
+          ? tx({ es: `${num(n)} hallazgos ya no se ignoran.`, en: `${num(n)} findings no longer ignored.` })
+          : tx({ es: 'Ya no se ignora.', en: 'No longer ignored.' });
       // Lo que viene de «Deshacer» no se ofrece deshacerlo otra vez.
       flash(text, state.undoingIgnore ? undefined : { kind: 'ignore', keys: msg.keys, ignore: msg.ignore });
       state.undoingIgnore = false;
@@ -508,12 +521,16 @@ let ignoredVersion = 0;
 interface Group {
   findings: Finding[];
   rows: Row[];
+  /** Las mismas filas, juntas las que dan el mismo valor. */
+  values: Value[];
   fixable: number;
   worst: Severity;
   /** Alguna fila se puede corregir: todas guardan el hueco del botón. */
   hasFixes: boolean;
 }
 let groupsMemo: { key: unknown[]; groups: Map<CheckId, Group> } | null = null;
+/** Lo más que ha llegado a tener cada valor desde la auditoría, que da su sitio en la lista (ver `linesOf`). */
+const valueSizes = new Map<string, number>();
 
 /**
  * Los hallazgos visibles, por regla y en filas. Con miles, agruparlos costaba más que pintar la lista, así que solo
@@ -535,6 +552,7 @@ function visibleGroups(): Map<CheckId, Group> {
     groups.set(id, {
       findings,
       rows,
+      values: valuesOf(rows),
       fixable: findings.filter((f) => f.fix).length,
       worst: findings.some((f) => f.severity === 'error') ? 'error' : findings.some((f) => f.severity === 'warning') ? 'warning' : 'info',
       hasFixes: rows.some((row) => row.fixes.length > 0),
@@ -550,7 +568,7 @@ interface ComponentGroup {
   status: ComponentStatus;
   worst: Severity;
   /** Sus hallazgos visibles, por regla y en filas. */
-  rules: Array<{ check: CheckMeta; rows: Row[]; findings: Finding[] }>;
+  rules: Array<{ check: CheckMeta; rows: Row[]; findings: Finding[]; values: Value[] }>;
 }
 interface ComponentView {
   /** Los que tienen algo que ver con estos filtros: primero lo que falta, y lo más grave arriba. */
@@ -574,16 +592,19 @@ function componentView(): ComponentView {
   const checks = orderedChecks();
   const rules = checks.filter((c) => r.settings.enabled[c.id]).map((c) => c.id);
   const byComponent = findingsByComponent(state.findings, components);
-  const visibleRules = (findings: Finding[]) => {
+  // Los valores que se repiten solo se juntan fuera de los componentes: dentro de uno interesa qué capas son.
+  const visibleRules = (findings: Finding[], byValue = false) => {
     const visible = findings.filter(matches);
     if (!visible.length) return [];
     return checks.flatMap((check) => {
       const own = visible.filter((f) => f.checkId === check.id);
-      return own.length ? [{ check, findings: own, rows: rowsOf(own) }] : [];
+      if (!own.length) return [];
+      const rows = rowsOf(own);
+      return [{ check, findings: own, rows, values: byValue ? valuesOf(rows, `${OUTSIDE}|`) : [] }];
     });
   };
   const q = state.query.trim().toLowerCase();
-  const view: ComponentView = { listed: [], meeting: [], outside: visibleRules(byComponent.get('') ?? []), met: 0, total: components.length };
+  const view: ComponentView = { listed: [], meeting: [], outside: visibleRules(byComponent.get('') ?? [], true), met: 0, total: components.length };
   for (const component of components) {
     const all = byComponent.get(component.id) ?? [];
     const status = statusOf(component, all, rules);
@@ -631,6 +652,8 @@ function fixLabel(fix: FixItem['fix'], target?: string): { label: string; title:
     }
     case 'bind-color':
       return target ? { label: short, title: tx({ es: `Enlazar ${target}`, en: `Bind ${target}` }) } : { label: tx({ es: 'Corregir', en: 'Fix' }), title: tx({ es: 'Enlazar la variable', en: 'Bind the variable' }) };
+    case 'apply-style':
+      return target ? { label: short, title: tx({ es: `Aplicar el estilo ${target}`, en: `Apply the ${target} style` }) } : { label: tx({ es: 'Corregir', en: 'Fix' }), title: tx({ es: 'Aplicar el estilo', en: 'Apply the style' }) };
     case 'unbind':
     case 'unbind-paint':
       return { label: tx({ es: 'Desenlazar', en: 'Unbind' }), title: tx({ es: 'Quitar el enlace a la variable que ya no existe', en: 'Remove the link to the variable that no longer exists' }) };
@@ -989,13 +1012,13 @@ const selectorFor = (el: Element | null | undefined): string[] => {
 /** El sitio del foco y, por si desaparece, a los que puede ir: la fila de al lado, su grupo, los demás grupos. */
 function placesFor(active: HTMLElement): string[] {
   const places = selectorFor(active);
-  const row = active.closest('.finding-row');
+  const row = active.closest('.finding-row, .value-head');
   if (row) {
     // Al botón principal de la fila, no a su «Corregir» ni a su «Ignorar»: el lector dice qué hallazgo es, y otro
     // Intro solo lo selecciona.
-    const rows = Array.from(app.querySelectorAll('.finding-row'));
+    const rows = Array.from(app.querySelectorAll('.finding-row, .value-head'));
     const group = row.closest('.group');
-    for (const next of neighbours(rows, rows.indexOf(row))) if (next.closest('.group') === group) places.push(...selectorFor(next.querySelector('.finding')));
+    for (const next of neighbours(rows, rows.indexOf(row))) if (next.closest('.group') === group) places.push(...selectorFor(next.querySelector('.finding, .value-toggle')));
   }
   const group = active.closest('.group');
   if (group) {
@@ -1310,8 +1333,70 @@ function pathInside(f: Finding, component: ComponentInfo): string {
 /** Las filas de un grupo, como lista: el lector dice cuántas son. */
 const rowList = (rows: string[]) => `<div role="list">${rows.join('')}</div>`;
 
-/** Una fila de la lista. `within`: el componente bajo el que sale, que no se repite en su sitio. */
-function renderRow(row: Row, within?: ComponentInfo): string {
+let keysMemo: { key: unknown[]; counts: Map<string, number> } | null = null;
+/** Cuántos hallazgos más irían al ignorar una fila, o al recuperarla: se ignora la regla en la capa, no solo lo que dice. */
+function alsoIgnored(row: Row): number {
+  const key = [state.findings, state.showIgnored, ignoredVersion];
+  if (!keysMemo || !key.every((k, i) => k === keysMemo!.key[i])) {
+    const counts = new Map<string, number>();
+    for (const f of state.findings) if (!!f.ignored === state.showIgnored) counts.set(f.ignoreKey, (counts.get(f.ignoreKey) ?? 0) + 1);
+    keysMemo = { key, counts };
+  }
+  let total = 0;
+  for (const k of new Set(row.findings.map((f) => f.ignoreKey))) total += keysMemo.counts.get(k) ?? 0;
+  return total - row.findings.length;
+}
+
+/** Un valor que se repite en varias capas: cuántas son y, si se abre, cuáles. */
+function renderValue(value: Value): string {
+  rowIndex.set(value.key, value);
+  const f = value.finding;
+  const parts = splitMessage(f.message);
+  const notes = [...(parts.arrow ? [`→ ${parts.arrow}`] : []), ...parts.notes];
+  const open = state.open.has(value.key);
+  const shown = state.shown.get(value.key) ?? PAGE_SIZE;
+  const n = value.nodeIds.length;
+  const layers = n === 1 ? tx({ es: '1 capa', en: '1 layer' }) : tx({ es: `${num(n)} capas`, en: `${num(n)} layers` });
+  const pages = new Set(value.findings.map((x) => x.pageId)).size;
+  const detail = [pages > 1 ? tx({ es: ` en ${pages} páginas`, en: ` on ${pages} pages` }) : '', ...notes.map((note) => ` · ${note}`)].join('');
+  const theseLayers = n === 1 ? tx({ es: 'esta capa', en: 'this layer' }) : tx({ es: `estas ${num(n)} capas`, en: `these ${num(n)} layers` });
+  const more = alsoIgnored(value);
+  const ignoreLabel = state.showIgnored
+    ? tx({ es: `Dejar de ignorar ${theseLayers}`, en: `Stop ignoring ${theseLayers}` })
+    : tx({ es: `Ignorar esta regla en ${theseLayers}`, en: `Ignore this rule on ${theseLayers}` });
+  // Una capa puede tener otros valores de la misma regla: se avisa antes de pulsar.
+  const others = !more
+    ? ''
+    : more === 1
+      ? tx({ es: ' (con otro hallazgo suyo)', en: ' (with 1 other finding on them)' })
+      : tx({ es: ` (con otros ${num(more)} hallazgos suyos)`, en: ` (with ${num(more)} other findings on them)` });
+  const selectLabel = n === 1 ? tx({ es: 'Seleccionar la capa en el lienzo', en: 'Select the layer on canvas' }) : tx({ es: `Seleccionar las ${num(n)} capas en el lienzo`, en: `Select the ${num(n)} layers on canvas` });
+  const fixes = state.showIgnored ? 0 : value.fixes.length;
+  const fixText = fixes > 1 ? tx({ es: `Corregir las ${num(fixes)}`, en: `Fix all ${num(fixes)}` }) : tx({ es: 'Corregir 1', en: 'Fix 1' });
+  // Los lados de un padding cambian de una capa a otra: aquí no se dice cuántos.
+  const first = value.fixes[0]?.fix;
+  const fixTitle = fixes ? `${fixText}: ${fixLabel(first.kind === 'bind-float' ? { ...first, fields: undefined } : first, f.fixTo).title}` : '';
+  const about = esc(parts.title);
+  const key = esc(value.key);
+  const left = value.rows.length - shown;
+  return `<div class="value" role="listitem" data-open="${open}"><div class="value-head"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
+      ${ICON.chevron}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
+      <span><span class="msg">${about}</span><span class="note" title="${esc(layers + detail)}"><b>${layers}</b>${esc(detail)}</span></span></button>
+      <span class="row-actions"><button class="icon-btn" data-action="select-value" data-key="${key}" title="${selectLabel}" aria-label="${selectLabel}: ${about}">${ICON.locate}</button>
+      <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}${others}" aria-label="${ignoreLabel}${others}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
+      <span class="fix-slot">${fixes ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixTitle)}: ${about}">${ICON.fix}<span>${fixText}</span></button>` : ''}</span></span></div>
+      ${open ? rowList(value.rows.slice(0, shown).map((row) => renderRow(row, undefined, true))) + (left > 0 ? renderMore(value.key, left) : '') : ''}</div>`;
+}
+
+const renderLine = (line: Value | Row, within?: ComponentInfo) => (isValue(line) ? renderValue(line) : renderRow(line, within));
+const renderMore = (id: string, left: number) =>
+  `<button class="more" data-action="more" data-id="${esc(id)}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, left)} más de ${num(left)}`, en: `Show ${Math.min(PAGE_SIZE, left)} more of ${num(left)}` })}</button>`;
+
+/**
+ * Una fila de la lista. `within`: el componente bajo el que sale, que no se repite en su sitio. `brief`: bajo su
+ * valor, que ya dice lo que pasa: solo la capa y dónde está.
+ */
+function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
   rowIndex.set(row.key, row);
   const f = row.finding;
   const canFix = row.fixes.length > 0 && !state.showIgnored;
@@ -1359,6 +1444,12 @@ function renderRow(row: Row, within?: ComponentInfo): string {
   const about = `${v ? placeText : f.nodeName}, ${parts.title}`;
   // El nombre lleva lo que se lee en el botón, para quien lo pulsa con la voz.
   const fixName = fixer ? `${fixTitle.includes(fixer.label) ? '' : `${fixer.label}. `}${fixTitle}: ${about}` : '';
+  if (brief) {
+    return `<div class="finding-row brief${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
+      <span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span><span class="side">${times}</span></button>
+      <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
+      ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName)}">${ICON.fix}</button>` : ''}</span></div>`;
+  }
   return `<div class="finding-row${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
       ${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
       <span><span class="msg">${esc(parts.title)}${flags}</span><span class="where" title="${esc(placeText)}">${ICON.target}<span class="place">${place}</span></span>${notes.length ? `<span class="note">${esc(notes.join(' · '))}</span>` : ''}</span>
@@ -1391,19 +1482,19 @@ function pendingTexts(component: ComponentInfo, status: ComponentStatus): string
 /** Los hallazgos de un componente, o los de fuera de ellos, por regla. */
 function renderComponentRules(rules: ComponentGroup['rules'], group: string, within?: ComponentInfo): string {
   let left = state.shown.get(group) ?? PAGE_SIZE;
-  const total = rules.reduce((n, r) => n + r.rows.length, 0);
-  const more = total - left;
-  const html = rules
-    .map(({ check, rows, findings }) => {
+  const listed = rules.map((r) => ({ ...r, lines: linesOf(r.rows, r.values, (key) => state.open.has(key), valueSizes) }));
+  const more = listed.reduce((n, r) => n + r.lines.length, 0) - left;
+  const html = listed
+    .map(({ check, rows, findings, lines }) => {
       if (left <= 0) return '';
-      const visible = rows.slice(0, left);
+      const visible = lines.slice(0, left);
       left -= visible.length;
       const fixable = check.fixable ? findings.filter((f) => f.fix).length : 0;
       return `<div class="${rows.some((row) => row.fixes.length) ? 'with-fixes' : ''}"><div class="rule-head"><h4>${esc(tx(check.title))}</h4><span class="n">${num(findings.length)}</span><span class="spacer"></span>${fixable ? renderFixAll(check, fixable, group) : ''}</div>
-          ${rowList(visible.map((row) => renderRow(row, within)))}</div>`;
+          ${rowList(visible.map((line) => renderLine(line, within)))}</div>`;
     })
     .join('');
-  return html + (more > 0 ? `<button class="more" data-action="more" data-id="${esc(group)}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, more)} más de ${more}`, en: `Show ${Math.min(PAGE_SIZE, more)} more of ${more}` })}</button>` : '');
+  return html + (more > 0 ? renderMore(group, more) : '');
 }
 
 /** El nombre de un componente: si no cabe, se recorta antes la carpeta que lo agrupa. */
@@ -1422,7 +1513,7 @@ function renderComponents(): string {
   const shown = (key: string) => state.shown.get(key) ?? PAGE_SIZE;
   const more = (key: string, total: number) => {
     const n = total - shown(key);
-    return n > 0 ? `<button class="more" data-action="more" data-id="${key}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, n)} más de ${n}`, en: `Show ${Math.min(PAGE_SIZE, n)} more of ${n}` })}</button>` : '';
+    return n > 0 ? renderMore(key, n) : '';
   };
   const listed = view.listed
     .slice(0, shown('components'))
@@ -1546,7 +1637,7 @@ function renderResults(): string {
     .map((c) => {
       const group = visible.get(c.id);
       if (!group) return '';
-      const { findings: fs, rows, fixable, worst } = group;
+      const { findings: fs, rows, values, fixable, worst } = group;
       const open = state.open.has(c.id);
       const shown = state.shown.get(c.id) ?? PAGE_SIZE;
       const truncated = r.truncated.includes(c.id);
@@ -1559,12 +1650,8 @@ function renderResults(): string {
           : '';
       // Si alguna fila de la regla se puede corregir, todas guardan el hueco del botón: así los ojos quedan en columna.
       const withFixes = !state.showIgnored && group.hasFixes;
-      const items = open
-        ? rowList(rows.slice(0, shown).map((row) => renderRow(row))) +
-          (rows.length > shown
-            ? `<button class="more" data-action="more" data-id="${c.id}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, rows.length - shown)} más de ${rows.length - shown}`, en: `Show ${Math.min(PAGE_SIZE, rows.length - shown)} more of ${rows.length - shown}` })}</button>`
-            : '')
-        : '';
+      const lines = open ? linesOf(rows, values, (key) => state.open.has(key), valueSizes) : [];
+      const items = open ? rowList(lines.slice(0, shown).map((line) => renderLine(line))) + (lines.length > shown ? renderMore(c.id, lines.length - shown) : '') : '';
       return `${catHead}<div class="group${withFixes ? ' with-fixes' : ''}" data-open="${open}">
           <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${c.id}" aria-expanded="${open}">
             ${ICON.chevron}${mark(worst, tx(WORST_LABEL[worst]))}<span class="title">${esc(tx(c.title))}</span><span class="n"${truncated ? ` title="${tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' })}"` : ''}>${num(fs.length)}${truncated ? '+' : ''}</span></button></h3>${fixBtn}</div>
@@ -1793,8 +1880,8 @@ function selectRow(button: HTMLElement, wait = 0) {
   button.setAttribute('aria-current', 'true');
 }
 
-/** Por dónde pasan las flechas: los títulos de los grupos, que se abren con Intro, los hallazgos y «Mostrar más». */
-const STOPS = '.group-toggle:not(:disabled), .finding, .more';
+/** Por dónde pasan las flechas: los títulos de los grupos y los valores, que se abren con Intro, los hallazgos y «Mostrar más». */
+const STOPS = '.group-toggle:not(:disabled), .value-toggle, .finding, .more';
 
 // ↑ y ↓ van de hallazgo en hallazgo y lo seleccionan en el lienzo. Con el tabulador había que pasar por los dos o tres
 // botones de cada fila. También valen desde la búsqueda y los filtros, para bajar a la lista.
@@ -1901,6 +1988,11 @@ function bindAction(el: HTMLElement) {
       case 'select-component':
         post({ type: 'select', nodeIds: [el.dataset.id!] });
         break;
+      case 'select-value': {
+        const value = rowIndex.get(el.dataset.key!);
+        if (value) post({ type: 'select', nodeIds: value.nodeIds });
+        break;
+      }
       case 'fixable':
         state.fixableOnly = !state.fixableOnly;
         render();

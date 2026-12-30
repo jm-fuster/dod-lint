@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/es/banner.png" alt="DoD Lint: tu sistema de diseño tiene pelusas. 17 reglas; variables, modos y slots; correcciones seguras; gratis" width="100%">
+  <img src="docs/readme/es/banner.png" alt="DoD Lint: tu sistema de diseño tiene pelusas. 18 reglas; variables, modos y slots; correcciones seguras; gratis" width="100%">
 </p>
 
 <p align="center">
@@ -11,12 +11,12 @@
   <sub>Gratis · El plugin habla los dos · Sin acceso a la red</sub>
 </p>
 
-Plugin de Figma que comprueba si una página, una selección o un archivo entero cumple una **Definición de hecho** de sistema de diseño: diecisiete comprobaciones que van desde el auto layout y los tokens hasta los estados, el objetivo táctil, los slots, las instancias desvinculadas, la documentación y el contraste. Devuelve una lista navegable de hallazgos, un informe en Markdown y correcciones seguras para los casos en los que ya existe la variable correcta.
+Plugin de Figma que comprueba si una página, una selección o un archivo entero cumple una **Definición de hecho** de sistema de diseño: dieciocho comprobaciones que van desde el auto layout y los tokens hasta los estados, el objetivo táctil, los slots, las instancias desvinculadas, la documentación y el contraste. Devuelve una lista navegable de hallazgos, un informe en Markdown y correcciones seguras para los casos en los que ya existe la variable correcta.
 
 Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar correcciones y exportar el informe. La interfaz y los hallazgos están en inglés y en español. En automático sigue el idioma del sistema, y se puede fijar en los ajustes.
 
 <p align="center">
-  <a href="#las-diecisiete-reglas">Reglas</a> ·
+  <a href="#las-dieciocho-reglas">Reglas</a> ·
   <a href="#correcciones-seguras">Correcciones</a> ·
   <a href="#cómo-se-usa">Cómo se usa</a> ·
   <a href="#privacidad">Privacidad</a> ·
@@ -43,12 +43,12 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 </p>
 
 <p align="center">
-  <img src="docs/readme/es/settings.png" alt="Tu Definición de hecho: los ajustes, con las diecisiete reglas por categoría" width="50%"><img src="docs/readme/es/report.png" alt="Un informe para compartir: la auditoría entera en Markdown" width="50%">
+  <img src="docs/readme/es/settings.png" alt="Tu Definición de hecho: los ajustes, con las dieciocho reglas por categoría" width="50%"><img src="docs/readme/es/report.png" alt="Un informe para compartir: la auditoría entera en Markdown" width="50%">
 </p>
 
 <sub>Capturas del panel con los datos de ejemplo de <code>docs/listing/source/mock.js</code>.</sub>
 
-## Las diecisiete reglas
+## Las dieciocho reglas
 
 | | Regla | Qué marca | Severidad | Corrige |
 |---|---|---|:---:|:---:|
@@ -56,6 +56,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 | | Padding, gap y radio con token<br>`spacing` | Padding, gap y radio sin variable; fuera de escala si el archivo tiene variables de espaciado o de radio. Si no se usa ninguna de un tipo, una nota en vez de un aviso por capa | 🔴 🟠 | ✓ |
 | **Tokens** | Colores con token<br>`color` | Rellenos y trazos con color literal; no el marco de los sets de variantes, que ninguna instancia hereda | 🔴 | ✓ |
 | | Semántica, no primitivas<br>`primitive` | Color enlazado a una primitiva en vez de a la capa semántica; no las muestras de una paleta, que llevan su nombre | 🟠 | ✓ |
+| | Sombras y desenfoques con estilo<br>`effects` | Sombras y desenfoques escritos a mano, sin estilo de efecto ni variables. Si un estilo del archivo tiene justo los mismos valores, el aviso lo nombra | 🟠 | ✓ |
 | **Texto** | Texto con estilo y tamaño correcto<br>`text` | Texto sin estilo ni variables tipográficas; cajas fijas sin truncado | 🟠 ⚪ | |
 | | Contenido real, no de relleno<br>`placeholder` | Texto de relleno dentro de componentes (información si es el valor por defecto de una propiedad de texto); lorem ipsum en cualquier sitio | 🟠 ⚪ | |
 | **Componentes** | Estados completos<br>`states` | Sets con el eje de estado incompleto (a campos y controles de selección no se les pide Pressed); combinaciones a las que les falta un estado que el resto del set tiene; interactivos sin eje de estado | 🟠 ⚪ | |
@@ -78,9 +79,9 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
   <img src="docs/readme/es/fixes.png" alt="El relleno #1A1A1A pasa a text/primary, el padding 16 a space/4 y el radio 8 a radius/md" width="100%">
 </p>
 
-- **Nunca inventan valores.** Solo enlazan una variable que ya existe y vale exactamente lo mismo, ajustan al paso de escala más cercano si se activa en ajustes (viene desactivado, porque cambia la medida), o quitan una referencia que ya no resuelve.
-- **Comprueban antes de tocar.** Antes de aplicar cada una comprueban que la capa y la variable siguen como en la auditoría; si algo ha cambiado, la omiten.
-- **Por regla o por fila.** «Corregir las N», en la cabecera de cada regla, aplica las de esa regla que deja ver el filtro. El botón de cada fila, con la llave inglesa y la variable que enlaza («space/sm», «12 · space/3»), aplica solo las de esa fila.
+- **Nunca inventan valores.** Solo enlazan una variable que ya existe y vale exactamente lo mismo, aplican un estilo de efecto con las mismas sombras, ajustan al paso de escala más cercano si se activa en ajustes (viene desactivado, porque cambia la medida), o quitan una referencia que ya no resuelve.
+- **Comprueban antes de tocar.** Antes de aplicar cada una comprueban que la capa y la variable o el estilo siguen como en la auditoría; si algo ha cambiado, la omiten.
+- **Por regla o por fila.** «Corregir las N», en la cabecera de cada regla, aplica las de esa regla que deja ver el filtro. El botón de cada fila, con la llave inglesa y la variable o el estilo que usa («space/sm», «12 · space/3»), aplica solo las de esa fila. Si un valor se repite en varias capas («Gap 8 sin token», 137 capas), va en una sola línea y se corrige entero.
 - **Un paso de deshacer por tanda.** Cada tanda queda en un único paso de deshacer, y un aviso abajo del panel ofrece «Deshacer» durante unos segundos. Con el foco en el plugin, Ctrl+Z (Cmd+Z en Mac) también la deshace.
 
 ## Cómo se usa
@@ -89,7 +90,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 2. Elige qué auditar: **Selección**, **Página** o **Archivo** (todas las páginas).
 3. Pulsa **Auditar**. Las reglas que se pasan están en **Ajustes** (el icono de los deslizadores) y se guardan en el archivo, así que quien lo abra con DoD Lint audita con la misma Definición de hecho. Al final de los ajustes puedes copiarlos a otro archivo.
 4. Pulsa un hallazgo para seleccionar su capa en el lienzo.
-5. Corrige con «Corregir las N» o con la llave inglesa de una fila, o ignora el hallazgo con el ojo tachado.
+5. Corrige con «Corregir las N» o con la llave inglesa de una fila, o ignora el hallazgo con el ojo tachado. Lo que se repite en tres filas o más va en una línea, que se abre para ver sus capas.
 6. Cambia la lista de **Reglas** a **Componentes** para ver cuántos cumplen la Definición de hecho y qué le falta a cada uno.
 7. **Informe** te da la auditoría en Markdown, para copiarla o descargarla.
 

@@ -82,7 +82,7 @@ const bullets = (parent, items, size, width) => {
 
 const SPECS = {
   1: { title: 'Miniatura', shot: 'results-overview.png', kicker: 'Figma plugin', h1: 'DoD lint', sub: 'Design system linter for variables, modes & slots',
-       items: [[C.lime, '17 checks against your Definition of Done'], [C.lime, 'Variables from the file, its libraries and Figma’s UI kits'], [C.lime, 'Safe fixes that bind the token you already have']], pill: true },
+       items: [[C.lime, '18 checks against your Definition of Done'], [C.lime, 'Variables from the file, its libraries and Figma’s UI kits'], [C.lime, 'Safe fixes that bind the token you already have']], pill: true },
   2: { title: 'Slots', shot: 'results-slots.png', kicker: 'Slots', h2: 'Slots, audited both ways',
        items: [[C.lime, 'In components: slot properties with no layer, slots without auto layout, default content over its limits.'], [C.lime, 'In instances: slots left empty, overfilled or with content outside the preferred instances.'], [C.lime, 'Content placed in a slot is checked like any other layer. Default content is checked once, in its component.']] },
   3: { title: 'Correcciones', shot: 'results-fix.png', kicker: 'Safe fixes', h2: 'Fixes with a single right answer',
@@ -90,7 +90,7 @@ const SPECS = {
   4: { title: 'Modos', shot: 'results-contrast.png', kicker: 'Variables & modes', h2: 'Every mode in one audit',
        lead: 'Inside components, contrast is checked in every mode the colors depend on: light and dark, roles, brands. The finding says which mode fails. Screens are checked in the mode they have.' },
   5: { title: 'Gratis', shot: 'report.png', kicker: 'Free', h2: 'Everything is free',
-       items: [[C.lime, 'Selection, page and whole-file audits'], [C.lime, 'All 17 checks and their fixes'], [C.lime, 'The Markdown report, to copy or download'], [C.slate, 'No network access: nothing leaves Figma']] },
+       items: [[C.lime, 'Selection, page and whole-file audits'], [C.lime, 'All 18 checks and their fixes'], [C.lime, 'The Markdown report, to copy or download'], [C.slate, 'No network access: nothing leaves Figma']] },
 };
 
 if (SLIDE === 0) {

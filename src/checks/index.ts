@@ -3,6 +3,7 @@ import type { AuditContext, PlacedType } from '../context';
 import { autoLayoutCheck, spacingCheck } from './layout';
 import { colorCheck, primitiveCheck } from './color';
 import { contrastCheck } from './contrast';
+import { effectsCheck } from './effects';
 import { graphicsCheck } from './graphics';
 import { textCheck, placeholderCheck } from './text';
 import { statesCheck, stackedCheck, touchCheck, propsCheck, namesCheck, descriptionCheck, detachedCheck } from './components';
@@ -42,6 +43,7 @@ export const CHECKS: Check[] = [
   textCheck,
   colorCheck,
   primitiveCheck,
+  effectsCheck,
   statesCheck,
   stackedCheck,
   touchCheck,

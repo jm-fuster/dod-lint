@@ -9,6 +9,7 @@ En el panel, cada regla tiene una descripción corta. Lo que no cabe en ella, y 
 - **Espaciado y radio.** Los lados de un padding con el mismo valor y sin variable salen en un solo aviso, y su corrección los enlaza todos; si uno ha cambiado desde la auditoría, no se toca ninguno. Un radio que ya hace una píldora (la mitad del lado corto o más) se enlaza al paso mayor de la escala, que la sigue haciendo a cualquier tamaño. Ajustar a la escala nunca propone un paso que cambie la forma: ni que deje de ser una píldora ni que lo convierta en una. Un gap negativo solapa a propósito: solo se avisa si hay una variable con ese valor. El gap de un contenedor con un solo hijo en el flujo (sin contar los ocultos ni los de posición absoluta) no separa nada y no se avisa, salvo en un slot, que lo rellena quien usa el componente.
 - **Color.** Si varias variables semánticas valen lo mismo, gana la que tiene ámbito explícito para ese uso. Una con todos los ámbitos solo gana si ninguna otra coincidencia tiene ámbito propio; sin ningún ámbito no se propone nunca. De una máscara y de las formas de una operación booleana solo se ve la silueta: su color no se mira, y una máscara tampoco hace de fondo de un texto.
 - **Primitivas.** Si la primitiva llega a través de una capa intermedia que la semántica elige según el modo (brand/light y brand/dark), se propone la semántica que la elige. Una muestra de paleta se reconoce porque ella o uno de sus tres ancestros acaba con el nombre de la variable.
+- **Sombras y desenfoques.** Cada capa da un solo aviso con todos sus efectos escritos a mano, porque un estilo los cubre todos. Con una variable en cualquier campo, el efecto ya no se avisa, como un texto con variables tipográficas: los estilos de FlySplit solo enlazan el color. Se propone un estilo si es el único del archivo que deja la capa igual: los mismos efectos, en el mismo orden, también los ocultos, con las variables del estilo resueltas en el modo de la capa. En una capa opaca no cuenta si la sombra se pinta también detrás de ella: Figma no lo hace en las dibujadas a mano y sí en las que crea un plugin, y no se ve. Si hay dos iguales (Light/3 y Dark/3 en Material 3), se dice y no se elige. Los estilos de una biblioteca no se pueden listar desde un plugin, así que no se proponen. No se miran el ruido, la textura ni el cristal, que no admiten variables, ni lo que no se ve: efectos ocultos, sombras transparentes, máscaras. Medido el 30-12-2026: 5 avisos en FlySplit (dispositivos de la portada y dos bocetos), 7 en Material 3 (la barra de Chrome de sus ejemplos) y ninguno en Simple Design System. La corrección está probada en «Try DoD Lint». En los demás, sin escribir, se quitó en memoria el estilo a las 768 capas que lo llevan en los tres archivos: 445 encuentran el suyo y las otras 323 dicen que hay varios iguales.
 - **Estados.** Se reconocen con sus sinónimos (Enabled = Default, Active = Pressed) y en femenino (Inactiva, Pulsada, Deshabilitada). Manda el eje llamado State, Estado, État, Zustand o Stato que tenga algún estado de interacción; si no lo hay, cualquier eje con dos o más (Hover, Pressed, Focus, Disabled), se llame como se llame. Un eje Status sin ningún estado de interacción (Success, Error…) no cuenta como eje de estado, salvo en un componente con nombre de control. Los iconos no cuentan aunque su nombre suene a control. Un eje propio con valor verdadero (Disabled=True/False, Is hovered) también es tener el estado, menos Active, que suele ser la pestaña seleccionada. Además de los estados que le faltan al eje, se miran las combinaciones: si State está completo pero Size=sm solo tiene Default, sale un aviso con cuántas combinaciones están así y un ejemplo. No cuentan las que ya excluyen a los demás estados (deshabilitada, cargando, con error, de solo lectura).
 - **Objetivo táctil.** Los tamaños pequeños son las variantes Size=xs, xxs, sm, s, small, compact, dense, mini o tiny, también en los otros idiomas (Tamaño=Pequeño, Taille=Petit, Größe=Klein). Cada set se avisa una sola vez, y los iconos no cuentan.
 - **Nombres.** Controles, estados, deshabilitado, tamaños pequeños, iconos, textos de relleno y variables de espaciado y de radio se reconocen en inglés, español, francés, alemán, portugués e italiano, sin distinguir mayúsculas ni acentos. El texto de una variante deshabilitada, en cualquier eje (Type=Disabled, Zustand=Deaktiviert), solo informa del contraste, y sus iconos y bordes no se miden. En otro idioma, el eje de estado se reconoce por sus valores si tiene dos estados de interacción conocidos, y los nombres de control se añaden al patrón de ajustes, en cualquier alfabeto (ボタン, кнопка). «TODO» es relleno solo en mayúsculas: «Todo» es contenido en español. Las palabras pegadas se separan (IconButton, TextField, CTAButton) y manda la última: ButtonIcon es un icono. Los nombres de control valen también en plural (Tabs, Botones).
@@ -36,7 +37,7 @@ flowchart LR
   UI["Panel<br/>src/ui"] -- "auditar · corregir · ignorar" --> CODE["Sandbox<br/>src/code.ts"]
   CODE -- "hallazgos · progreso" --> UI
   CODE --> AUD["Recorrido<br/>src/audit.ts"]
-  AUD --> CHK["17 reglas<br/>src/checks"]
+  AUD --> CHK["18 reglas<br/>src/checks"]
   CHK --> CTX["Variables, modos y escala<br/>src/context.ts"]
   LIB["Bibliotecas y kits<br/>src/library.ts"] --> CTX
   CODE --> FIX["Correcciones y deshacer<br/>src/fixes.ts · src/undo.ts"]
@@ -52,7 +53,7 @@ flowchart LR
 | `src/audit.ts` | Recorrido iterativo del alcance (con los slots de las instancias) y ejecución de comprobaciones |
 | `src/context.ts` | Variables, colecciones primitivas, escala, resolución de modos, slots, cachés |
 | `src/library.ts` | Variables de las bibliotecas activadas y de los kits que usa el archivo, importadas una vez por sesión |
-| `src/checks/*.ts` | Las diecisiete comprobaciones (una función por regla). `contrast.ts` lleva la medida del contraste, que usan el texto y los iconos y bordes (`graphics.ts`) |
+| `src/checks/*.ts` | Las dieciocho comprobaciones (una función por regla). `contrast.ts` lleva la medida del contraste, que usan el texto y los iconos y bordes (`graphics.ts`) |
 | `src/fixes.ts` | Correcciones seguras |
 | `src/undo.ts` | Deshacer la última tanda de correcciones desde el plugin |
 | `src/nodes.ts` | Búsqueda de capas por id, también dentro de instancias |
@@ -99,6 +100,15 @@ Si la capa y dónde está no caben, se recortan por partes: primero la carpeta d
 
 Una fila une dos cosas: los iguales de una misma capa (×N) y el mismo hallazgo de la misma capa en varias variantes de un set ("18 de 36 variantes · Button / Label"). Pulsar la fila selecciona todas sus capas en el lienzo, su botón de corregir las corrige todas y el ojo las ignora todas. Por debajo siguen siendo hallazgos sueltos: los recuentos, el informe y «Actualizar la lista» los cuentan uno a uno.
 
+El mismo valor en tres filas o más va en una línea: «Radio 6 fuera de escala · 392 capas en 2 páginas». Se despliega en sus capas, sin repetir el mensaje, y se corrige, se ignora o se selecciona entero (`src/ui/values.ts`). En FlySplit, las 1.776 filas de espaciado quedan en 87 líneas y las 644 de color en 43, y redibujar la lista baja de 58 a 24 ms (30-12-2026).
+
+- Se juntan por lo que dice el mensaje, sin las etiquetas de cada capa. En los hallazgos medidos en FlySplit, las capas de un mismo valor tienen todas la misma gravedad y la misma corrección.
+- Solo en las reglas en las que el mismo mensaje pide el mismo arreglo: colores, primitivas, espaciado, sombras, texto, relleno, contraste, referencias rotas y desvinculadas. «Sin descripción» o «Frame con 2 hijos sin auto layout» se resuelven capa a capa.
+- Primero los que más se repiten, y después las filas sueltas. Un valor conserva su sitio, y si está abierto sigue siendo una línea, aunque se corrijan sus capas de una en una.
+- Ignorar sigue siendo por regla y capa, así que ignorar un valor se lleva los demás hallazgos de esa regla en sus capas: en FlySplit, «Padding 16» son 81 capas y otros 87 hallazgos. El botón dice cuántos, y el aviso de abajo, que se puede deshacer, el total.
+- Figma solo deja seleccionar en una página: la que se ve si tiene alguna de las capas y, si no, la de la primera. El aviso dice cuántas hay en otras.
+- En la vista por componente solo se juntan las capas de fuera de los componentes. Dentro de uno interesa qué capas son.
+
 Las reglas activas se eligen en ajustes, arriba del todo. Antes de la primera auditoría, un enlace en la vista vacía lleva a ellas.
 
 ### Por componente
@@ -119,7 +129,7 @@ El panel tiene que pasar lo que el plugin pide: 4,5:1 en texto, 3:1 en marcas y 
 - **Colores.** Los fondos y el texto principal son los de Figma. Los demás se definen en `ui.css`, porque los suyos no llegan: el botón «Auditar» se quedaba en 3:1, el texto secundario en 4:1 y el punto de aviso en 1,5:1.
 - **Gravedad.** Cada una tiene su forma además de su color: disco, triángulo, aro y, si cumple, una marca. El lector dice «Error», «Aviso» o «Info».
 - **Foco al redibujar.** El DOM se rehace entero en cada cambio. El elemento con el foco se busca otra vez por todos sus `data-*` (`src/ui/focus.ts`), así que lo que se repite en cada fila tiene que llevar su `data-key`: sin ella, corregir una fila mandaba el foco y la lista a la primera. Si la fila ya no está, el foco va a la siguiente, a su botón principal y no a «Corregir», para que otro Intro no cambie nada. Al abrir una vista va a su título, y al volver, al botón que la abrió. Al auditar, va a «Cancelar» y después a «Auditar», pero solo con el teclado: con el ratón, la barra espaciadora, que en Figma mueve el lienzo, cancelaría la auditoría. Cada vista guarda su scroll.
-- **Flechas.** ↑ y ↓ van por los títulos de los grupos, los hallazgos y «Mostrar más», también desde la búsqueda y los filtros, y cada hallazgo se selecciona en el lienzo. Con la tecla pulsada, el lienzo espera 120 ms y solo va al último; si llegan varias selecciones seguidas, el sandbox deja la última (`selecting`, en `src/code.ts`).
+- **Flechas.** ↑ y ↓ van por los títulos de los grupos, los valores que se repiten, los hallazgos y «Mostrar más», también desde la búsqueda y los filtros, y cada hallazgo se selecciona en el lienzo. Con la tecla pulsada, el lienzo espera 120 ms y solo va al último; si llegan varias selecciones seguidas, el sandbox deja la última (`selecting`, en `src/code.ts`).
 - **Anuncios.** El progreso cambia unas diez veces por segundo en pantalla, y el lector lo dice cada 10 s.
 - **Tamaño de la ventana.** La esquina se arrastra, responde a las flechas (con Mayús, de 80 en 80 px) y, al pulsarla, cambia entre 440 × 700 y 640 × 860. Figma la recorta si no cabe en la suya, así que el lector dice lo que mide y no lo que se ha pedido.
 - **Alto contraste de Windows.** Los iconos se pintan con el fondo, que ese modo quita, así que se vuelven a pintar con los colores del sistema. Probado en Chrome; que Figma lo aplique no está comprobado.
@@ -165,6 +175,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `tokens` | Color con ámbitos, primitivas en sistemas encadenados, espaciado y escala con alias, lo escrito a mano cuando no se usan variables de espaciado o de radio, y el espaciado solo dentro de componentes |
 | `library` | Las variables de una biblioteca activada en correcciones, escala y primitivas publicadas, que se importen una vez por sesión, que lo que ya es del archivo no cuente dos veces, que una colección de biblioteca no cuente como oculta, que sin el permiso no cuenten, los kits que usan las capas (de reserva y sin importar lo que no hace falta) y el aviso de cuántas lleva; y, cuando Figma no contesta, que se siga a los 15 s sin avanzar, que se pueda cancelar y que lo que llega tarde sirva después |
 | `fixes` | Cada corrección, y que se omita si la capa o la variable cambiaron desde la auditoría |
+| `effects` | Sombras y desenfoques sin estilo, qué estilo se propone (también con variables y modos), que se omita si la capa o el estilo cambiaron, y lo sobrescrito en instancias |
 | `undo` | «Deshacer» solo llama al deshacer de Figma si la tanda sigue puesta, y avisa si Figma ha deshecho otra cosa |
 | `nodes` | Buscar muchas capas de dentro de una instancia con un solo recorrido de esa instancia |
 | `refs` | Referencias rotas en instancias, según de dónde venga su componente, las variables borradas del archivo y las lecturas que se ahorra |
@@ -179,7 +190,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `focus` | A qué elemento vuelve el foco al redibujar, y por dónde sigue si ya no está |
 | `panel` | Cambiar el tamaño de la ventana con las flechas o al pulsar la esquina |
 | `verdict` | Cuándo se puede decir que se cumple: fallos contados, cancelada, sin capas o cortada, y si los ajustes han cambiado desde la auditoría |
-| `ignore`, `modes`, `recheck`, `rows` | Ignorar hallazgos, modos huérfanos, «Actualizar la lista» y la agrupación por variantes de la lista |
+| `ignore`, `modes`, `recheck`, `rows`, `values` | Ignorar hallazgos, modos huérfanos, «Actualizar la lista» y la agrupación de la lista, por variantes y por valor |
 | `pause` | Ceder el hilo por tiempo, con la ida y vuelta a la UI, y Cancelar al volver |
 
 Lo que depende de cómo responde Figma de verdad (ids de slots, `limitViolations`, la resolución de modos) se mide en Figma y luego se lleva al simulado.
@@ -225,6 +236,8 @@ En el plugin, con Figma delante, Buttons de Material 3 tardaba 39,6 s por la ma�
 
 La regla de iconos y bordes cuesta por icono lo mismo que el contraste por texto, alrededor de 1,4 ms: los rellenos del trazado y los de su instancia son dos de las lecturas más caras. En el prototipo del piloto de FlySplit revisa 700 capas más y la auditoría pasa de 3,7 a 4,8 s, sin cambiar los hallazgos de las demás reglas (30-12-2026). En Simple Design System, la página Sections pasa de 3,0 a 4,0 s y las demás apenas cambian. En Material 3, con 32 modos, Navigation pasa de 7,8 a 9,6 s, y Buttons, la peor, con 5.300 iconos, de 55 a 70 s. Lo exento (deshabilitados, logos) se descarta en cuanto no llega en su propio modo, sin medirlo en los demás. Para no leer de más, un marco se descarta como icono por el tipo de sus hijos, una instancia por su tamaño, y el trazo solo se lee si el relleno no llega a 3:1.
 
+La regla de sombras lee los efectos de cada capa, unos 28 µs, lo mismo que costaba leer su estilo de efecto; referencias rotas ya no lee ese estilo si la capa no tiene efectos, así que se compensa. FlySplit entero pasa de 28,1 a 28,6 s y Simple Design System de 19,7 a 20,8 s, dentro de lo que varía de una vez a otra (30-12-2026).
+
 </details>
 
 ## Limitaciones conocidas
@@ -259,7 +272,7 @@ Publicado en Figma Community el 03-10-2026: https://www.figma.com/community/plug
 3. Probarlo en Figma Desktop: el plugin importado desde `manifest.json` ejecuta lo que hay en `dist/`.
 4. En Figma Desktop: **Plugins → Manage plugins**, «…» junto a DoD Lint y **Publish new version**, con las notas de la versión en inglés. El contacto de soporte tiene que ser un correo: desde diciembre de 2026 el formulario no acepta una URL.
 
-Última versión publicada: la tercera, del 30-12-2026 (`f097b6f`). La segunda salió ese mismo día (`27e140f`).
+Última versión publicada: la cuarta, del 30-12-2026 (`0e4650f`). La segunda (`27e140f`) y la tercera (`f097b6f`) salieron ese mismo día.
 
 Las versiones nuevas no pasan revisión: llegan a todos los usuarios al momento, y nadie puede volver a una anterior por su cuenta. Si una sale mal, se vuelve a publicar la anterior. El `id` del manifiesto (`1687960342520583098`) no se toca nunca: es el que une cada versión con la ficha. Despublicarlo (en la ficha, **Manage resource → Unpublish**) lo quita de Community y deja a sus usuarios sin él, y un plugin publicado desde un perfil personal no se puede transferir a otra cuenta.
 

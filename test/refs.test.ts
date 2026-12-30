@@ -85,7 +85,7 @@ test('de un componente se lee una vez si es de biblioteca y de qué cuelga, aunq
   assert.deepEqual(reads, { remote: 1, parent: 1 });
 });
 
-test('sin trazos no se lee el estilo de trazo, y de la instancia que hereda no se lee lo heredado', async () => {
+test('sin trazos ni efectos no se lee su estilo, y de la instancia que hereda no se lee lo heredado', async () => {
   reset();
   const main = node('COMPONENT', { id: '1:1', name: 'Card' });
   place([main], library);
@@ -93,7 +93,7 @@ test('sin trazos no se lee el estilo de trazo, y de la instancia que hereda no s
   const outlined = node('FRAME', { id: '3:2', name: 'Borde', strokes: [solid(WHITE)], strokeStyleId: 'S:gone' });
   const inst = node('INSTANCE', { id: '2:1', name: 'Card', main, effectStyleId: '', gridStyleId: '' });
   place([frame, outlined, inst]);
-  const frameReads = countReads(frame, ['strokeStyleId']);
+  const frameReads = countReads(frame, ['strokeStyleId', 'effectStyleId']);
   const instReads = countReads(inst, ['boundVariables', 'strokes', 'strokeStyleId', 'effectStyleId', 'gridStyleId']);
   // Solo esta regla: el espaciado también lee las variables de la instancia, para saber si se usan tokens.
   const { findings } = await audit({ enabled: Object.fromEntries(ALL_CHECKS.map((c) => [c, c === 'broken'])) as Settings['enabled'] });

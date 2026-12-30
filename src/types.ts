@@ -10,6 +10,7 @@ export type CheckId =
   | 'text'
   | 'color'
   | 'primitive'
+  | 'effects'
   | 'states'
   | 'stacked'
   | 'touch'
@@ -53,6 +54,8 @@ export type FixHint =
   | { kind: 'unbind'; field: string; variableId: string }
   | { kind: 'unbind-paint'; target: 'fills' | 'strokes'; index: number; variableId: string }
   | { kind: 'clear-style'; field: 'fillStyleId' | 'strokeStyleId' | 'textStyleId' | 'effectStyleId' | 'gridStyleId'; styleId: string }
+  /** Un estilo con los mismos valores que la capa: al aplicarlo se comprueba que siguen siéndolo. */
+  | { kind: 'apply-style'; field: 'effectStyleId'; styleId: string }
   | { kind: 'clear-mode'; collectionId: string; modeId: string };
 
 export interface Finding {
@@ -81,7 +84,7 @@ export interface Finding {
   anchored?: boolean;
   /** Sale de lo que una instancia sobrescribe en esta capa de dentro: al revisarla de nuevo, solo cuenta eso. */
   overridden?: boolean;
-  /** Variable a la que enlaza la corrección, para nombrarla en su botón. */
+  /** Variable a la que enlaza la corrección, o estilo que aplica, para nombrarlo en su botón. */
   fixTo?: string;
   /**
    * Si la capa está dentro de una variante de un set: el set, la variante y la ruta de nombres desde ella.

@@ -23,14 +23,15 @@ Check components and screens against a Definition of Done, and fix what has a si
 ## Descripción
 
 ```
-DoD Lint checks your design system against a Definition of Done: the things every component has to meet before it ships. It reads variables, modes and slots the way Figma resolves them, lists each problem on the layer that has it, and fixes the ones with a single right answer.
+DoD Lint checks your design system against a Definition of Done: the things every component has to meet before it ships. It reads variables, modes and slots the way Figma resolves them, lists each problem on the layer that has it, and fixes the ones with a single right answer. A value that repeats across layers is one line, so you can select, fix or ignore all of them at once.
 
-What it checks (17 rules)
+What it checks (18 rules)
 • Auto layout at every level: frames and groups with several children and no auto layout.
 • Padding, gap and radius use tokens and stay on your scale.
 • Text styles and resizing: text without a style or typography variables, and fixed boxes that overflow.
 • Colors use tokens: literal fills and strokes, with the matching variable when there is one.
 • Semantic tokens, not primitives: layers bound straight to a primitive collection.
+• Shadows and blurs use styles: effects typed by hand, with the matching effect style when there is one.
 • Complete states: buttons missing Hover, Pressed, Focus or Disabled, and fields and selection controls missing Hover, Focus or Disabled.
 • Variants that don’t overlap: variants stacked on top of each other in a set, where the one below goes unnoticed.
 • Minimum touch target: interactive components under 24 px, the WCAG 2.2 AA minimum (configurable).
@@ -48,10 +49,10 @@ Built for slots
 Content placed in an instance's slots is audited like any other layer, and a slot's default content is checked once, in its component. Figma's own slot limits (minimum, maximum, preferred instances) show up as findings on the slot that breaks them.
 
 Safe fixes
-Fixes never invent values. They bind a variable that already has the exact value, from the file or from a library or Figma UI kit it uses, snap to the nearest step of your scale if you allow it, or remove a reference that no longer resolves. Each batch is a single undo step, and you can undo it from the plugin right away. A slot's default content inside an instance is never touched, because editing it would override the whole slot.
+Fixes never invent values. They bind a variable that already has the exact value, from the file or from a library or Figma UI kit it uses, apply an effect style with the same shadows, snap to the nearest step of your scale if you allow it, or remove a reference that no longer resolves. Each batch is a single undo step, and you can undo it from the plugin right away. A slot's default content inside an instance is never touched, because editing it would override the whole slot.
 
 Free
-Everything is free: selection, page and whole-file audits with all 17 checks, fixes and the Markdown report.
+Everything is free: selection, page and whole-file audits with all 18 checks, fixes and the Markdown report.
 
 Private by design
 DoD Lint runs entirely inside Figma and has no network access. Your language stays in Figma's local plugin storage. The settings and the findings you ignore are saved in the file itself, so the whole team audits with the same Definition of Done, and you can copy the settings to other files.
@@ -128,7 +129,7 @@ Dónde están:
 
 El archivo «Try DoD Lint» (30-12-2026), para el campo «Incluir un archivo de área de pruebas» del formulario. Una página con los pasos, los componentes de una tienda de plantas inventada y una pantalla que los usa, con fallos puestos a propósito.
 
-Con los ajustes por defecto y el código de `main` del 30-12-2026, auditar la página da 60 hallazgos de las 17 reglas. 29 se corrigen solos sin que cambie el diseño, y quedan 28. El de iconos y bordes es el de Plant card: el fondo de la planta está escrito a mano y en oscuro el icono pasa a ser de su mismo color. Se va al corregir ese fondo. Plant row no tiene ninguno. Si cambia una regla, conviene volver a auditarlo.
+Con los ajustes por defecto y el código de `main` del 30-12-2026, auditar la página da 61 hallazgos de las 18 reglas. 30 se corrigen solos sin que cambie el diseño, y quedan 28. El de iconos y bordes es el de Plant card: el fondo de la planta está escrito a mano y en oscuro el icono pasa a ser de su mismo color. Se va al corregir ese fondo. La sombra de Plant card está escrita a mano y vale lo mismo que el estilo `shadow/card`. Plant row no tiene ninguno. Si cambia una regla, conviene volver a auditarlo.
 
 ## Antes de enviar
 

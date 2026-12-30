@@ -2,6 +2,7 @@ import type { FixHint } from './types';
 import type { AuditContext } from './context';
 import { colorEq } from './context';
 import { styleIdOf } from './checks/color';
+import { matchesStyle } from './checks/effects';
 
 type PaintTarget = 'fills' | 'strokes';
 
@@ -58,6 +59,8 @@ export function fixApplied(node: SceneNode | PageNode, fix: FixHint): boolean | 
       return paint(fix.target, fix.index) !== fix.variableId;
     case 'clear-style':
       return (node as unknown as Record<string, unknown>)[fix.field] !== fix.styleId;
+    case 'apply-style':
+      return (node as unknown as Record<string, unknown>)[fix.field] === fix.styleId;
   }
 }
 
@@ -90,9 +93,10 @@ async function clearMode(node: SceneNode | PageNode, fix: Extract<FixHint, { kin
 
 /**
  * Aplica una corrección. Devuelve true solo si cambió algo.
- * Nunca inventa valores: enlaza variables existentes, ajusta a un paso de la escala declarado en la pista,
- * o quita referencias que ya no resuelven. Antes comprueba que la capa y la variable siguen como en la
- * auditoría: si algo ha cambiado desde entonces, no toca nada y la corrección cuenta como omitida.
+ * Nunca inventa valores: enlaza variables existentes, aplica un estilo con los mismos valores, ajusta a un paso
+ * de la escala declarado en la pista, o quita referencias que ya no resuelven. Antes comprueba que la capa y la
+ * variable (o el estilo) siguen como en la auditoría: si algo ha cambiado desde entonces, no toca nada y la
+ * corrección cuenta como omitida.
  */
 export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: AuditContext): Promise<boolean> {
   if (fix.kind === 'clear-mode') return clearMode(node, fix, ctx);
@@ -159,6 +163,14 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
       const next = [...paints];
       next[fix.index] = figma.variables.setBoundVariableForPaint(p, 'color', null);
       setPaints(node, fix.target, next);
+      return true;
+    }
+    case 'apply-style': {
+      if (!('effects' in node) || node.effectStyleId) return false;
+      const s = await ctx.getStyle(fix.styleId);
+      // Ni la capa ni el estilo han cambiado, o siguen valiendo lo mismo: aplicarlo no cambia lo que se ve.
+      if (s?.type !== 'EFFECT' || !(await matchesStyle(node.effects, (s as EffectStyle).effects, node, ctx))) return false;
+      await node.setEffectStyleIdAsync(s.id);
       return true;
     }
     case 'clear-style': {

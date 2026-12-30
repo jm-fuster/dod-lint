@@ -41,7 +41,14 @@
         variantOf: { setId: 'set:' + set, setName: set, variantId: 'v:' + set + i, variants: of, layerPath },
       }),
     );
+  /** El mismo valor en capas sueltas, «capa · ruta»: el panel lo junta en una línea que se despliega. */
+  const M = (places, checkId, nodeType, severity, en, es, extra) =>
+    places.map((place) => {
+      const [nodeName, path] = place.split(' · ');
+      return F(checkId, nodeName, nodeType, path, severity, en, es, extra);
+    });
   const bindColor = (target = 'fills') => ({ kind: 'bind-color', target, index: 0, variableId: 'VariableID:1:1' });
+  const applyStyle = { kind: 'apply-style', field: 'effectStyleId', styleId: 'S:1' };
   const bindFloat = (field) => ({ kind: 'bind-float', field, fields: [field], variableId: 'VariableID:1:2' });
 
   const findings = [
@@ -49,6 +56,11 @@
     ...V(18, 36, 'Button', 'Label', 'color', 'Label', 'TEXT', 'error', 'Fill #1A1A1A is hard-coded (matches color/text/primary)', 'Relleno #1A1A1A sin token (coincide con color/text/primary)', { fix: bindColor(), fixTo: 'text/primary' }),
     F('color', 'Container', 'FRAME', 'Card / Variant=Elevated', 'error', 'Stroke #E6E6E6 is hard-coded (matches color/border/default)', 'Trazo #E6E6E6 sin token (coincide con color/border/default)', { fix: bindColor('strokes'), fixTo: 'border/default' }),
     F('color', 'Badge', 'INSTANCE', 'Checkout / Order summary', 'error', 'Fill #FFE8CC is hard-coded (instance override)', 'Relleno #FFE8CC sin token (override en instancia)', { overridden: true }),
+    ...M(
+      ['Subtitle · Checkout / Header', 'Delivery date · Checkout / Order summary', 'Item count · Checkout / Order summary', 'Address · Checkout / Shipping', 'Empty state · Cart / Content', 'Tax note · Cart / Totals', 'Member since · Profile / Header'],
+      'color', 'TEXT', 'error', 'Fill #6B6B6B is hard-coded (matches color/text/secondary)', 'Relleno #6B6B6B sin token (coincide con color/text/secondary)', { fix: bindColor(), fixTo: 'text/secondary' },
+    ),
+    F('effects', 'Variant=Elevated', 'COMPONENT', 'Card', 'warning', 'Shadow 0 4 12 #000000 12% is hard-coded (matches elevation/md)', 'Sombra 0 4 12 #000000 12% sin estilo (coincide con elevation/md)', { fix: applyStyle, fixTo: 'elevation/md' }),
     ...V(12, 24, 'Input', '', 'spacing', 'Input', 'COMPONENT', 'warning', 'Padding 16 is hard-coded (matches space/4)', 'Padding 16 sin token (existe space/4)', { fix: bindFloat('paddingLeft'), fixTo: 'space/4' }),
     F('spacing', 'Actions', 'FRAME', 'Card / Variant=Elevated', 'warning', 'Gap 8 is hard-coded (matches space/2)', 'Gap 8 sin token (existe space/2)', { fix: bindFloat('itemSpacing'), fixTo: 'space/2' }),
     F('spacing', 'Chip', 'COMPONENT', 'Chip / Size=md', 'warning', 'Radius 100 is hard-coded: it’s already a pill (matches radius/full)', 'Radio 100 sin token: ya es una píldora (existe radius/full)', { fix: bindFloat('cornerRadius'), fixTo: '999 · radius/full' }),

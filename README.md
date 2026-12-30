@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/en/banner.png" alt="DoD Lint: your design system has lint. 17 checks; variables, modes and slots; safe fixes; free" width="100%">
+  <img src="docs/readme/en/banner.png" alt="DoD Lint: your design system has lint. 18 checks; variables, modes and slots; safe fixes; free" width="100%">
 </p>
 
 <p align="center">
@@ -11,12 +11,12 @@
   <sub>Free · The plugin speaks both · No network access</sub>
 </p>
 
-DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: seventeen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
+DoD Lint is a Figma plugin that checks a page, a selection or a whole file against a design system **Definition of Done**: eighteen checks, from auto layout and tokens to states, touch targets, slots, detached instances, documentation and contrast. It lists each problem on the layer that has it, writes a Markdown report and fixes the cases where the right variable already exists.
 
 It's free, all of it: selection, page and whole-file audits, fixes and the report. The interface and the findings are in English and Spanish. It follows your system language, and you can set it in the settings.
 
 <p align="center">
-  <a href="#the-17-checks">Checks</a> ·
+  <a href="#the-18-checks">Checks</a> ·
   <a href="#safe-fixes">Fixes</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -43,12 +43,12 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 </p>
 
 <p align="center">
-  <img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the seventeen checks by category" width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="50%">
+  <img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the eighteen checks by category" width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="50%">
 </p>
 
 <sub>Panel screenshots with the sample data in <code>docs/listing/source/mock.js</code>.</sub>
 
-## The 17 checks
+## The 18 checks
 
 | | Check | What it flags | Severity | Fixes |
 |---|---|---|:---:|:---:|
@@ -56,6 +56,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 | | Padding, gap and radius use tokens<br>`spacing` | Values typed by hand, and values off your spacing and radius scale. A radius that already makes a pill is bound to the scale's largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer | 🔴 🟠 | ✓ |
 | **Tokens** | Colors use tokens<br>`color` | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn't checked | 🔴 | ✓ |
 | | Semantic tokens, not primitives<br>`primitive` | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped | 🟠 | ✓ |
+| | Shadows and blurs use styles<br>`effects` | Shadows and blurs typed by hand, with no effect style or variables. If a style in the file has exactly the same values, the finding names it | 🟠 | ✓ |
 | **Text** | Text styles and resizing<br>`text` | Text without a text style or typography variables; fixed-size text boxes without truncation | 🟠 ⚪ | |
 | | Real content, not placeholders<br>`placeholder` | Generic default text in components ("Text", "Label", "Button"…) and lorem ipsum anywhere. If it's the default value of a text property, which each instance changes, it's listed as info | 🟠 ⚪ | |
 | **Components** | Complete states<br>`states` | Sets whose State axis is missing states, combinations that lack one the rest of the set has, and interactive components without a State axis. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed | 🟠 ⚪ | |
@@ -78,9 +79,9 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
   <img src="docs/readme/en/fixes.png" alt="Fill #1A1A1A becomes text/primary, padding 16 becomes space/4 and radius 8 becomes radius/md" width="100%">
 </p>
 
-- **They never invent values.** They bind a variable that already exists and has exactly the same value, snap to the nearest step of your scale if you turn that on in settings (it's off by default, because it changes the measurement), or remove a reference that no longer resolves.
-- **They check before touching anything.** Before each fix, DoD Lint checks that the layer and the variable are still as they were during the audit. If something changed, that fix is skipped.
-- **By check or by row.** **Fix all** on a check applies the fixes the filter shows. The wrench on a row, which names the variable it binds ("space/sm", "12 · space/3"), fixes just that row.
+- **They never invent values.** They bind a variable that already exists and has exactly the same value, apply an effect style with the same shadows, snap to the nearest step of your scale if you turn that on in settings (it's off by default, because it changes the measurement), or remove a reference that no longer resolves.
+- **They check before touching anything.** Before each fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If something changed, that fix is skipped.
+- **By check or by row.** **Fix all** on a check applies the fixes the filter shows. The wrench on a row, which names the variable or style it uses ("space/sm", "12 · space/3"), fixes just that row. A value that repeats across layers ("Gap 8 is hard-coded", 137 layers) is a single line, and you can fix it everywhere at once.
 - **One undo step per batch.** A notice at the bottom offers **Undo** for a few seconds. While DoD Lint has the focus, Ctrl+Z (Cmd+Z on Mac) undoes the batch too.
 
 ## Getting started
@@ -89,7 +90,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 2. Choose what to audit: **Selection**, **Page** or **File** (every page).
 3. Click **Audit**. The checks that run are in **Settings** (the sliders icon), and they're saved in the file, so everyone who opens it with DoD Lint audits against the same Definition of Done. At the end of the settings you can copy them to another file.
 4. Click a finding to select its layer on the canvas.
-5. Fix it with **Fix all** or the wrench on its row, or ignore it with the crossed-out eye.
+5. Fix it with **Fix all** or the wrench on its row, or ignore it with the crossed-out eye. Anything that repeats on three or more rows is one line; open it to see its layers.
 6. Switch the list from **Rules** to **Components** to see how many meet the Definition of Done and what each one is missing.
 7. **Report** gives you the audit in Markdown, to copy or download.
 

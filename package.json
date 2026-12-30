@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "UNLICENSED",
-  "description": "Definición de hecho para sistemas de diseño en Figma: 17 comprobaciones (también de slots y de contraste en todos los modos), informe en Markdown y correcciones seguras.",
+  "description": "Definición de hecho para sistemas de diseño en Figma: 18 comprobaciones (también de slots y de contraste en todos los modos), informe en Markdown y correcciones seguras.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",

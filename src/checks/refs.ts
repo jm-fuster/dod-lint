@@ -6,9 +6,9 @@ import type { Text } from '../i18n';
 import { paintsOf } from './color';
 
 const STYLE_FIELDS = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId', 'gridStyleId'] as const;
-/** Las pinturas de las que es cada estilo de pintura. */
-const PAINTS_OF: Partial<Record<(typeof STYLE_FIELDS)[number], 'fills' | 'strokes'>> = { fillStyleId: 'fills', strokeStyleId: 'strokes' };
-const isEmpty = (paints: unknown) => Array.isArray(paints) && paints.length === 0;
+/** Lo que pone en la capa cada estilo de pintura o de efecto. */
+const VALUES_OF: Partial<Record<(typeof STYLE_FIELDS)[number], 'fills' | 'strokes' | 'effects'>> = { fillStyleId: 'fills', strokeStyleId: 'strokes', effectStyleId: 'effects' };
+const isEmpty = (values: unknown) => Array.isArray(values) && values.length === 0;
 
 /** Campos de boundVariables cuyo desenlace no es seguro de forma genérica. */
 const NO_UNBIND = new Set(['componentProperties', 'textRangeFills', 'effects', 'layoutGrids', 'fills', 'strokes']);
@@ -161,9 +161,9 @@ export const brokenCheck: Check = {
     for (const field of STYLE_FIELDS) {
       if (!(field in node) || !counts(field)) continue;
       // Sin rellenos no hay estilo de relleno que mirar, ni de trazo sin trazos: la mayoría de las capas no tienen
-      // trazos, y era una lectura más por capa. Un estilo de pintura vacío no se aplica en la práctica.
-      const paints = PAINTS_OF[field];
-      if (paints && isEmpty(ctx.prop(node, paints))) continue;
+      // trazos ni efectos, y era una lectura más por capa. Un estilo vacío no se aplica en la práctica.
+      const values = VALUES_OF[field];
+      if (values && isEmpty(ctx.prop(node, values))) continue;
       const id = ctx.prop<string | symbol>(node, field);
       if (typeof id === 'string') {
         if (!id) continue;

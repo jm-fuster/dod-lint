@@ -148,6 +148,12 @@ export const addRemote = (v: any) => state.remote.set(v.id, v);
 /** Una variable borrada del archivo: Figma la sigue devolviendo por id, pero ya no es local (medido el 30-12-2026). */
 export const addDeleted = (v: any) => state.remote.set(v.id, { ...v, remote: false });
 export const addStyle = (id: string) => state.styles.set(id, { id, name: id });
+/** Un estilo de efecto del archivo; con `remote`, uno de una biblioteca, que resuelve por id pero no se lista. */
+export const addEffectStyle = (id: string, name: string, effects: any[], remote = false) => state.styles.set(id, { id, name, type: 'EFFECT', effects, remote });
+/** Una sombra como las devuelve Figma. */
+export const shadow = (x: number, y: number, radius: number, color: Color, extra: Record<string, unknown> = {}) => ({
+  type: 'DROP_SHADOW', visible: true, blendMode: 'NORMAL', offset: { x, y }, radius, spread: 0, color, showShadowBehindNode: false, boundVariables: {}, ...extra,
+});
 
 export const page: any = { type: 'PAGE', id: '0:1', name: 'Pruebas', children: [], selection: [], loadAsync: async () => {} };
 /** Otra página, fuera de la auditoría: aquí viven los componentes principales de las instancias. */
@@ -186,7 +192,7 @@ function descendants(n: any, enter: (n: any) => boolean = () => true): any[] {
 export function node(type: string, props: Record<string, any> = {}, children: any[] = []): any {
   const n: any = {
     type, id: `n:${++counter}`, name: type, visible: true, parent: null, opacity: 1,
-    boundVariables: {}, resolvedVariableModes: {}, fills: [], strokes: [], fillStyleId: '', strokeStyleId: '',
+    boundVariables: {}, resolvedVariableModes: {}, fills: [], strokes: [], fillStyleId: '', strokeStyleId: '', effects: [], effectStyleId: '',
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 48 }, width: 100, height: 48,
   };
   if (FRAMES.has(type)) {
@@ -227,6 +233,11 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   n.getMainComponentAsync = async () => props.main ?? null;
   n.setFillStyleIdAsync = async (id: string) => {
     n.fillStyleId = id;
+  };
+  // Aplicar un estilo de efecto cambia los efectos de la capa por los suyos.
+  n.setEffectStyleIdAsync = async (id: string) => {
+    n.effectStyleId = id;
+    if (id) n.effects = state.styles.get(id).effects;
   };
   state.nodes.set(n.id, n);
   return n;
@@ -287,6 +298,7 @@ export function reset() {
   loadAllPagesAsync: async () => {},
   getNodeByIdAsync: async (id: string) => state.nodes.get(id) ?? null,
   getStyleByIdAsync: async (id: string) => state.styles.get(id) ?? null,
+  getLocalEffectStylesAsync: async () => [...state.styles.values()].filter((s) => s.type === 'EFFECT' && !s.remote),
   variables: {
     getLocalVariableCollectionsAsync: async () => state.collections,
     getLocalVariablesAsync: async () => state.variables,
