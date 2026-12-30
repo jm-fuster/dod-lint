@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PINK, logo, pelusa, pelusaSmall } from '../src/pelusa.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const site = resolve(root, 'docs/site');
@@ -80,17 +81,18 @@ while (i < lines.length) {
   }
 }
 
-// La marca: el mismo dibujo que docs/listing/mark.svg.
+// La marca con las esquinas redondeadas, como docs/listing/mark.svg.
 const mark = (size) =>
-  `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1c1f26"/><g stroke-width="9" stroke-linecap="round"><path d="M15.34 34.14 21 39.8" stroke="#d4ff3f"/><path d="M33 39.8 48.56 24.24" stroke="#eef0f4"/></g></svg>`;
-const favicon = `data:image/svg+xml,${encodeURIComponent(mark(64).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('#1c1f26', '#111318'))}`;
+  `<svg width="${size}" height="${size}" viewBox="32 42 336 336" aria-hidden="true"><rect x="32" y="42" width="336" height="336" rx="72" fill="${PINK}"/>${pelusaSmall()}</svg>`;
+const favicon = `data:image/svg+xml,${encodeURIComponent(mark(64).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '))}`;
 
-// Geist y Geist Mono (OFL) van con la página si están en docs/site/fonts; si no, la página usa las del sistema.
+// Bricolage Grotesque, Geist y Geist Mono (OFL) van con la página si están en docs/site/fonts; si no, la página usa las del sistema.
 const fonts = [
+  ['Bricolage Grotesque', 'fonts/BricolageGrotesque-Variable.woff2', '200 800'],
   ['Geist', 'fonts/Geist-Variable.woff2'],
   ['Geist Mono', 'fonts/GeistMono-Variable.woff2'],
 ].filter(([, file]) => existsSync(resolve(site, file)));
-const fontFaces = fonts.map(([family, file]) => `@font-face { font-family: '${family}'; src: url('${file}') format('woff2'); font-weight: 100 900; font-display: swap; }`).join('\n      ');
+const fontFaces = fonts.map(([family, file, weights = '100 900']) => `@font-face { font-family: '${family}'; src: url('${file}') format('woff2'); font-weight: ${weights}; font-display: swap; }`).join('\n      ');
 
 const [product, page] = title.includes(' · ') ? title.split(' · ') : ['DoD Lint', title];
 const html = `<!doctype html>
@@ -105,44 +107,54 @@ const html = `<!doctype html>
       ${fontFaces}
       /* Generada con scripts/support-page.mjs a partir de docs/support.md: los cambios, allí. */
       :root {
-        --ink: #111318; --tile: #1c1f26; --mist: #eef0f4; --slate: #8a90a2; --lime: #d4ff3f;
-        --bg: #ffffff; --text: var(--ink); --muted: #555b69; --line: #e3e5ea; --surface: #f4f5f7; --link: var(--ink);
+        --pink: #ffa3cf; --wine: #7a0b2e; --plum: #26030e; --milk: #ffe9f3;
+        --bg: #ffffff; --text: var(--plum); --muted: #6f4a57; --line: #f0d9e3; --surface: #fff3f8; --link: #9e1d48; --accent: var(--wine); --on-accent: var(--milk);
+        --display: 'Bricolage Grotesque', Geist, system-ui, sans-serif;
         --sans: Geist, Inter, -apple-system, 'Segoe UI', system-ui, sans-serif;
         --mono: 'Geist Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
       }
       @media (prefers-color-scheme: dark) {
-        :root { --bg: var(--ink); --text: var(--mist); --muted: #a3a9b8; --line: #2a2e37; --surface: var(--tile); --link: var(--lime); }
+        :root { --bg: #1c0a11; --text: var(--milk); --muted: #cda3b3; --line: #45202e; --surface: #2d121c; --link: var(--pink); --accent: var(--pink); --on-accent: var(--plum); }
       }
       * { box-sizing: border-box; }
       html { -webkit-text-size-adjust: 100%; }
       body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
       .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
-      header { background-color: var(--ink); background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px); background-size: 20px 20px; color: var(--mist); border-bottom: 1px solid #2a2e37; }
-      .brand { display: inline-flex; align-items: center; gap: 10px; padding: 20px 0 0; color: var(--mist); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+      /* La cabecera va en rosa también en oscuro: es la marca. */
+      header { background: var(--pink); color: var(--plum); }
+      header .wrap { position: relative; }
+      .brand { display: inline-block; padding: 18px 0 0; }
       .brand svg { display: block; }
-      .mono { font-family: var(--mono); font-weight: 500; color: var(--lime); }
-      .hero { padding: 40px 0 28px; }
-      h1 { font-size: clamp(34px, 7vw, 48px); line-height: 1.05; letter-spacing: -0.035em; margin: 0 0 14px; text-wrap: balance; }
-      .lead { color: #a3a9b8; font-size: 18px; margin: 0; max-width: 640px; text-wrap: pretty; }
-      nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 22px; }
-      nav a { color: var(--mist); text-decoration: none; font-size: 14px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); }
-      nav a:hover, nav a:focus-visible { background: var(--lime); color: var(--ink); }
+      .hero { padding: 36px 0 28px; }
+      .hero > .pelusa { position: absolute; right: 0; top: 84px; width: 230px; height: 230px; }
+      h1, h2 { font-family: var(--display); font-weight: 700; }
+      h1 { font-size: clamp(38px, 8vw, 56px); line-height: 1; letter-spacing: -0.025em; margin: 0 0 16px; text-wrap: balance; }
+      .lead { font-size: 18px; margin: 0; max-width: 490px; text-wrap: pretty; }
+      @media (max-width: 780px) { .hero > .pelusa { position: static; display: block; width: 150px; height: 150px; margin: -8px 0 8px -14px; } .lead { max-width: none; } }
+      @media (prefers-reduced-motion: no-preference) {
+        .hero .ojo { transform-origin: 163px 202px; animation: blink 5s infinite; }
+        .hero .ojo + .ojo { transform-origin: 240px 207px; }
+      }
+      @keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.08); } }
+      nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 24px; }
+      nav a { color: var(--milk); text-decoration: none; font-size: 14px; padding: 4px 12px; border-radius: 999px; background: var(--wine); }
+      nav a:hover, nav a:focus-visible { background: var(--plum); }
+      nav a:focus-visible, .brand:focus-visible { outline: 2px solid var(--plum); outline-offset: 2px; }
       main { padding: 8px 16px 48px; }
-      h2 { font-size: 26px; line-height: 1.2; letter-spacing: -0.02em; margin: 48px 0 12px; display: flex; align-items: center; gap: 10px; }
-      h2::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--lime); box-shadow: 0 0 0 1px rgba(17, 19, 24, 0.12); }
+      h2 { font-size: 30px; line-height: 1.15; letter-spacing: -0.015em; margin: 52px 0 12px; }
       h3 { font-size: 17px; line-height: 1.35; margin: 28px 0 4px; }
       p { margin: 0 0 14px; text-wrap: pretty; }
-      a { color: var(--link); text-decoration-color: var(--slate); text-underline-offset: 3px; }
+      a { color: var(--link); text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
       a:hover { text-decoration-color: currentColor; }
-      main a:focus-visible, .brand:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: 3px; }
+      main a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 3px; }
       code { font-family: var(--mono); font-size: 0.88em; background: var(--surface); border: 1px solid var(--line); padding: 0 5px; border-radius: 5px; }
       ul, ol { margin: 0 0 16px; padding-left: 22px; }
       li { margin: 4px 0; }
       li > ul { margin: 4px 0 0; }
-      ul > li::marker { color: var(--slate); }
+      ul > li::marker { color: var(--link); }
       ol { list-style: none; padding: 0; counter-reset: step; }
       ol > li { counter-increment: step; position: relative; padding-left: 40px; margin: 10px 0; }
-      ol > li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 7px; background: var(--ink); color: var(--lime); font: 500 13px/26px var(--mono); text-align: center; box-shadow: 0 0 0 1px #2a2e37; }
+      ol > li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 14px/26px var(--display); text-align: center; }
       .table { overflow-x: auto; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 10px; }
       table { border-collapse: collapse; width: 100%; font-size: 15px; }
       th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); }
@@ -155,8 +167,9 @@ const html = `<!doctype html>
   <body>
     <header>
       <div class="wrap">
-        <a class="brand" href="#">${mark(32)}<span>DoD <span class="mono">lint</span></span></a>
+        <a class="brand" href="#" aria-label="DoD Lint"><svg width="180" height="40" viewBox="0 0 1182 262" aria-hidden="true">${logo({ detail: 0.45 })}</svg></a>
         <div class="hero">
+          <svg class="pelusa" viewBox="0 0 400 400" aria-hidden="true">${pelusa({ seed: 5, look: [-0.85, 0.35] })}</svg>
           <h1>${inline(page)}</h1>
           ${intro.map((b) => b.replace(/^<p>/, '<p class="lead">')).join('\n          ')}
         </div>
@@ -167,7 +180,7 @@ const html = `<!doctype html>
       ${body.join('\n      ')}
     </main>
     <footer>
-      <div class="wrap">${mark(20)}<span>${esc(product)} · Free · Nothing leaves Figma</span></div>
+      <div class="wrap">${mark(24)}<span>${esc(product)} · Free · Nothing leaves Figma</span></div>
     </footer>
   </body>
 </html>
@@ -175,5 +188,5 @@ const html = `<!doctype html>
 
 mkdirSync(site, { recursive: true });
 writeFileSync(resolve(site, 'index.html'), html, 'utf8');
-console.log(`Listo: docs/site/index.html (${toc.length} secciones${fonts.length ? `, con ${fonts.map(([f]) => f).join(' y ')}` : ', con las fuentes del sistema'})`);
+console.log(`Listo: docs/site/index.html (${toc.length} secciones${fonts.length ? `, con ${fonts.map(([f]) => f).join(', ')}` : ', con las fuentes del sistema'})`);
 if (md.includes('ISSUES_URL')) console.warn('Aviso: docs/support.md aún tiene ISSUES_URL sin rellenar (el enlace de Contacto).');

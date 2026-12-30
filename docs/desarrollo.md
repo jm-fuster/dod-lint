@@ -41,7 +41,7 @@ flowchart LR
   CODE --> FIX["Correcciones y deshacer<br/>src/fixes.ts · src/undo.ts"]
   FIX --> FILE[("Archivo de Figma")]
   CODE -- "ajustes e ignorados" --> FILE
-  style CHK fill:#d4ff3f,stroke:#111318,color:#111318
+  style CHK fill:#ffa3cf,stroke:#7a0b2e,color:#26030e
 ```
 
 | Archivo | Qué hace |
@@ -59,10 +59,12 @@ flowchart LR
 | `src/settings.ts` | Ajustes por defecto, fusión, y dónde se guarda cada uno (archivo o usuario) |
 | `src/components.ts` | Los hallazgos de cada componente y qué reglas le faltan |
 | `src/ignore.ts` | Hallazgos ignorados, guardados en el archivo |
+| `src/pelusa.ts` | El dibujo de la marca, para el panel, las imágenes y la página de soporte |
 | `src/ui/` | Interfaz (HTML + CSS + TS, sin framework) |
 | `src/standalone.ts` | Bundle sin UI para probar las reglas desde una consola |
 | `scripts/build.mjs` | Build con esbuild |
 | `scripts/support-page.mjs` | La página de soporte con la marca (`docs/site/index.html`), a partir de `docs/support.md` |
+| `scripts/images.mjs` | El icono, las imágenes de la ficha y las de los README (`npm run images`), con el panel actual |
 | `.github/workflows/pages.yml` | Publica la página de soporte en GitHub Pages, solo con el repositorio público |
 | `scripts/test.mjs` | Empaqueta las pruebas y las pasa por el runner de Node |
 | `test/` | Pruebas con un Figma simulado (`test/figma.ts`) |
@@ -248,7 +250,7 @@ Se abrió el 02-10-2026, con estos pasos, que sirven también para otro reposito
 
 1. Pasarlo a público: `gh repo edit jm-fuster/dod-lint --visibility public --accept-visibility-change-consequences`.
 2. Activar Pages con GitHub Actions como origen: `gh api -X POST repos/jm-fuster/dod-lint/pages -f build_type=workflow`. En el plan gratuito no se puede antes, con el repositorio privado.
-3. Publicar la página de soporte: `gh workflow run pages.yml`. Queda en https://jm-fuster.github.io/dod-lint/, y desde entonces se vuelve a publicar sola con cada cambio de `docs/support.md`, `docs/site/` o `scripts/support-page.mjs` en `main`. Mientras el repositorio era privado, el flujo se saltaba sin hacer nada.
+3. Publicar la página de soporte: `gh workflow run pages.yml`. Queda en https://jm-fuster.github.io/dod-lint/, y desde entonces se vuelve a publicar sola con cada cambio de `docs/support.md`, `docs/site/`, `src/pelusa.ts` o `scripts/support-page.mjs` en `main`. Mientras el repositorio era privado, el flujo se saltaba sin hacer nada.
 4. Ponerla como web del repositorio: `gh repo edit jm-fuster/dod-lint --homepage https://jm-fuster.github.io/dod-lint/`. Desde el 03-10-2026, con el plugin publicado, la web del repositorio es su ficha de Community, y la página de soporte se enlaza desde los README.
 5. A mano, en GitHub: el banner (`docs/readme/en/banner.png`) como vista previa social, en Settings del repositorio, y «Keep my email addresses private» en la cuenta.
 
@@ -276,5 +278,5 @@ Se abrió el 02-10-2026, con estos pasos, que sirven también para otro reposito
 | [`docs/support.md`](support.md) | Ayuda y política de privacidad, en inglés: la fuente de la página de soporte |
 | [`docs/site/index.html`](site/index.html) | La página de soporte con la marca, generada con `npm run support-page` |
 | [`docs/community-listing.md`](community-listing.md) | Textos, etiquetas, imágenes y lista de comprobación de la ficha de Community |
-| [`docs/brand.md`](brand.md) | La marca: colores con su contraste, tipografía y la palomita |
+| [`docs/brand.md`](brand.md) | La marca: la pelusa, sus expresiones, colores con su contraste y tipografía |
 | [`docs/listing/source/`](listing/source/) | Cómo se rehacen las imágenes de la ficha y las de los README |

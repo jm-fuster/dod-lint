@@ -15,7 +15,7 @@ const server = createServer(async (req, res) => {
   }
   try {
     const body = await readFile(join(dir, name));
-    const types = { json: 'application/json', html: 'text/html; charset=utf-8', png: 'image/png', svg: 'image/svg+xml', css: 'text/css; charset=utf-8' };
+    const types = { json: 'application/json', html: 'text/html; charset=utf-8', png: 'image/png', svg: 'image/svg+xml', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };
     const ext = name.split('.').pop();
     res.writeHead(200, { ...headers, 'Content-Type': types[ext] ?? 'text/javascript; charset=utf-8' }).end(body);
   } catch {

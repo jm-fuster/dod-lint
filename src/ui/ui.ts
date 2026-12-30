@@ -12,6 +12,7 @@ import { rowsOf } from '../rows';
 import type { Row } from '../rows';
 import { ANCHORED, splitMessage } from './messages';
 import { mergeFailed, verdictOf } from './verdict';
+import { pelusa, type Mood } from '../pelusa';
 
 /** Lo último que se puede deshacer desde el aviso de abajo: una tanda de correcciones o lo último ignorado. */
 type Undo =
@@ -162,9 +163,11 @@ const svg = (body: string, cls = 'ico') => {
   iconRules.push(`.${name}{-webkit-mask-image:${url};mask-image:${url}}`);
   return `<span class="${cls} mask ${name}" aria-hidden="true"></span>`;
 };
+/** La marca (docs/brand.md), solo donde no hay lista. Los tonos son variables: cambian con el tema claro y oscuro de Figma. */
+const mascot = (mood: Mood) =>
+  `<svg class="pelusa ${mood}" viewBox="0 0 400 400" aria-hidden="true">${pelusa({ mood, detail: 0.45, tones: ['var(--pelusa-0)', 'var(--pelusa-1)', 'var(--pelusa-2)', 'var(--pelusa-3)'] })}</svg>`;
+const MASCOT = { empty: mascot('curious'), running: mascot('searching'), meets: mascot('happy') };
 const ICON = {
-  // La marca (docs/brand.md) con sus colores, los mismos con el tema claro y con el oscuro de Figma.
-  logo: `<svg class="ico logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#111318"/><g stroke-width="9" stroke-linecap="round"><path d="M15.34 34.14 21 39.8" stroke="#d4ff3f"/><path d="M33 39.8 48.56 24.24" stroke="#eef0f4"/></g></svg>`,
   settings: svg('<path d="M3 5h4M11 5h2M3 11h2M9 11h4"/><circle cx="9" cy="5" r="1.75"/><circle cx="7" cy="11" r="1.75"/>'),
   search: svg('<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13 13"/>', 'ico sm'),
   close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 'ico sm'),
@@ -984,7 +987,7 @@ function renderRules(s: Settings): string {
 
 function renderEmpty(enabledCount: number): string {
   const rules = tx({ es: `${enabledCount} de ${state.checks.length} reglas activas`, en: `${enabledCount} of ${state.checks.length} rules on` });
-  return `<div class="empty">${ICON.logo}
+  return `<div class="empty">${MASCOT.empty}
       <b>${tx({ es: 'Revisa componentes y pantallas contra tu Definición de hecho', en: 'Check components and screens against your Definition of Done' })}</b>
       <p>${tx({
         es: 'Elige qué auditar y pulsa Auditar. Cada hallazgo te lleva a su capa y, si tiene una única solución correcta, se corrige solo.',
@@ -999,7 +1002,7 @@ function renderRunning(): string {
   const scope = { selection: tx({ es: 'la selección', en: 'the selection' }), page: tx({ es: 'la página', en: 'the page' }), file: tx({ es: 'el archivo', en: 'the file' }) }[state.scope];
   const counts = runningText();
   return `<div class="running">
-      <div class="spinner" aria-hidden="true"></div>
+      ${MASCOT.running}
       <b>${tx({ es: `Auditando ${scope}`, en: `Auditing ${scope}` })}</b>
       <span id="progress-text">${counts}</span>
       <p>${tx({ es: 'Si cancelas, verás lo encontrado hasta ese momento.', en: 'If you cancel, you’ll see what was found up to that point.' })}</p>
@@ -1225,7 +1228,7 @@ function renderResults(): string {
   // Sin nada por corregir, pero solo se da por bueno lo que se ha revisado entero (ver `verdictOf`).
   const verdict = (detail: string) => {
     const kind = verdictOf(r);
-    if (kind === 'meets') return `<div class="ok meets">${ICON.logo}<b>${tx({ es: 'Cumple la Definición de hecho', en: 'Meets the Definition of Done' })}</b>${detail}${skipped}.</div>`;
+    if (kind === 'meets') return `<div class="ok meets">${MASCOT.meets}<b>${tx({ es: 'Cumple la Definición de hecho', en: 'Meets the Definition of Done' })}</b>${detail}${skipped}.</div>`;
     if (kind === 'nothing') {
       return `<div class="ok"><b>${tx({ es: 'No hay nada que auditar', en: 'Nothing to audit' })}</b>${tx({
         es: 'No hay capas, o están ocultas o empiezan por un prefijo que se ignora. Puedes cambiarlo en ajustes.',

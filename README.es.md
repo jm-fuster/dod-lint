@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="docs/readme/es/banner.png" alt="DoD Lint: Definición de hecho para sistemas de diseño en Figma" width="100%">
+  <img src="docs/readme/es/banner.png" alt="DoD Lint: tu sistema de diseño tiene pelusas. 16 reglas; variables, modos y slots; correcciones seguras; gratis" width="100%">
 </p>
 
 <p align="center">
-  <img alt="Plugin de Figma" src="https://img.shields.io/badge/Figma-plugin-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="Precio: gratis" src="https://img.shields.io/badge/precio-gratis-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="Acceso a la red: ninguno" src="https://img.shields.io/badge/red-ninguna-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="16 reglas" src="https://img.shields.io/badge/reglas-16-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="Idiomas: inglés y español" src="https://img.shields.io/badge/idiomas-EN%20%C2%B7%20ES-D4FF3F?style=flat-square&labelColor=111318">
+  <img alt="Plugin de Figma" src="https://img.shields.io/badge/Figma-plugin-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="Precio: gratis" src="https://img.shields.io/badge/precio-gratis-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="Acceso a la red: ninguno" src="https://img.shields.io/badge/red-ninguna-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="16 reglas" src="https://img.shields.io/badge/reglas-16-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="Idiomas: inglés y español" src="https://img.shields.io/badge/idiomas-EN%20%C2%B7%20ES-FFA3CF?style=flat-square&labelColor=7A0B2E">
 </p>
 
 <p align="center">
-  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img alt="Consíguelo en Figma Community" src="https://img.shields.io/badge/Cons%C3%ADguelo_en-Figma_Community-D4FF3F?style=for-the-badge&labelColor=111318&logo=figma&logoColor=white"></a>
+  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img alt="Consíguelo en Figma Community" src="https://img.shields.io/badge/Cons%C3%ADguelo_en-Figma_Community-FFA3CF?style=for-the-badge&labelColor=7A0B2E&logo=figma&logoColor=white"></a>
 </p>
 
 <p align="center">

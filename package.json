@@ -9,7 +9,8 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "test": "node scripts/test.mjs",
-    "support-page": "node scripts/support-page.mjs"
+    "support-page": "node scripts/support-page.mjs",
+    "images": "node scripts/images.mjs"
   },
   "devDependencies": {
     "@figma/plugin-typings": "^1.138.0",

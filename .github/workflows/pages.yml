@@ -10,6 +10,7 @@ on:
       - docs/support.md
       - docs/site/**
       - scripts/support-page.mjs
+      - src/pelusa.ts
       - .github/workflows/pages.yml
   workflow_dispatch:
 

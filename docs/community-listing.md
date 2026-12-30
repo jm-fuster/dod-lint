@@ -108,20 +108,20 @@ Gratis. Decisión del 02-10-2026: todo gratis desde el primer día, sin acceso a
 
 Medidas: icono 128 × 128 px; miniatura 1920 × 1080 px. El carrusel admite hasta 9, y bastan 5:
 
-1. **Miniatura:** nombre, promesa ("Design system linter for variables, modes & slots"), las 16 reglas, variables del archivo, sus bibliotecas y los kits de Figma, y "Free", con los resultados y la regla de espaciado abierta.
+1. **Miniatura:** el logotipo, el lema ("Your design system has lint.") y los resultados, con la regla de espaciado abierta y tres pelusas alrededor del panel.
 2. **Slots:** el grupo "Slots defined and respected" abierto, con límites incumplidos y contenido no preferido.
 3. **Correcciones:** espaciado y color abiertos, con la llave inglesa y la variable que enlaza, "Fix all" y filas que unen "18 of 36 variants".
 4. **Modos:** el contraste en todos los modos de un componente ("in Dark", "also in Brand B · Dark").
 5. **Gratis:** todo es gratis, y todo se queda en Figma, con el informe en Markdown.
 
-Rehechas el 30-12-2026 con el panel actual, y con la marca (`docs/brand.md`) desde el 02-10-2026.
+Rehechas el 30-12-2026 con el panel actual y la marca de la pelusa (`docs/brand.md`).
 
 Las capturas de la UI salen del banco de pruebas (la UI compilada con datos simulados de un "Acme Design System" ficticio), en inglés.
 
 Dónde están:
-- **En Figma, editables:** un archivo de borradores, sección "DoD Lint · ficha". Contiene el icono en vectores y las cinco imágenes con texto nativo. Las capturas de la UI van como relleno de imagen, con radio de 24 y sombra. Siguen siendo las del 28-09, con el icono anterior: se rehacen con `build-slide.js` cuando el puente esté abierto en ese archivo, ya con la marca y en Geist (o Inter, si ese Figma no la tiene).
-- **En PNG:** `docs/listing/` (`icon.svg`, `icon-128.png` para el formulario, `icon-1024.png` y `slide-1.png` a `slide-5.png`), renderizados desde HTML con la marca (las imágenes, el 30-12-2026). `mark.svg` es la marca con las esquinas redondeadas, para todo lo que no es el icono de Community.
-- **Para rehacerlos:** `docs/listing/source/`.
+- **En Figma, editables:** un archivo de borradores, sección "DoD Lint · ficha". Contiene el icono en vectores y las cinco imágenes con texto nativo. Las capturas de la UI van como relleno de imagen, con radio de 24 y sombra. Siguen siendo las del 28-09, con el icono y la marca de entonces: valen de archivo, no para publicar.
+- **En PNG:** `docs/listing/` (`icon.svg`, `icon-128.png` para el formulario, `icon-1024.png` y `slide-1.png` a `slide-5.png`). `mark.svg` es la marca con las esquinas redondeadas, para todo lo que no es el icono de Community.
+- **Para rehacerlos:** `npm run images`. Las fuentes están en `docs/listing/source/`.
 
 ## Playground (opcional)
 
@@ -135,5 +135,5 @@ Un archivo de Community con componentes y pantallas preparados para que se prueb
 - [x] Compilar con `node scripts/build.mjs --prod`. Comprobado el 02-10-2026 (`code.js` 98 KB, `ui.html` 79 KB, sin avisos de depuración); repetirlo justo antes de enviar, ya con el `id` real.
 - [ ] Cuenta: doble factor activado.
 - [x] Página de soporte publicada en https://jm-fuster.github.io/dod-lint/. La publica `.github/workflows/pages.yml`, que la regenera desde `docs/support.md`, en cuanto el repositorio sea público y Pages esté activado: ver «Abrir el repositorio» en `docs/desarrollo.md`. El contacto son los issues del repositorio.
-- [x] Miniatura e imágenes del carrusel, rehechas con la UI nueva y la marca (02-10-2026). Icono nuevo: `docs/listing/icon-128.png`.
+- [ ] Icono, miniatura e imágenes del carrusel con la pelusa (30-12-2026): subirlos con la próxima versión. El icono, `docs/listing/icon-128.png`.
 - [x] Formulario de seguridad de datos, con las respuestas de [su sección](#formulario-de-seguridad-de-datos), rellenado al publicar.

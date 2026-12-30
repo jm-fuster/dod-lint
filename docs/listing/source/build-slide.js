@@ -1,3 +1,4 @@
+// OJO: sigue con la marca anterior (tinta y lima). Hay que rehacerlo con docs/brand.md antes de volver a usarlo.
 // Monta en Figma un borrador editable de la ficha de DoD Lint. Se ejecuta con new Function('figma', 'SLIDE', …).
 // SLIDE = 0 monta el icono; 1-5, cada imagen. Idempotente: rehace la pieza si ya existe.
 // La clave del archivo de destino, para no escribir en otro por error: ponla antes de usarlo.

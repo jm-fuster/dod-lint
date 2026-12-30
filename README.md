@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="docs/readme/en/banner.png" alt="DoD Lint: Definition of Done for design systems in Figma" width="100%">
+  <img src="docs/readme/en/banner.png" alt="DoD Lint: your design system has lint. 16 checks; variables, modes and slots; safe fixes; free" width="100%">
 </p>
 
 <p align="center">
-  <img alt="Figma plugin" src="https://img.shields.io/badge/Figma-plugin-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="Price: free" src="https://img.shields.io/badge/price-free-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="Network access: none" src="https://img.shields.io/badge/network-none-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="16 checks" src="https://img.shields.io/badge/checks-16-D4FF3F?style=flat-square&labelColor=111318">
-  <img alt="Languages: English and Spanish" src="https://img.shields.io/badge/languages-EN%20%C2%B7%20ES-D4FF3F?style=flat-square&labelColor=111318">
+  <img alt="Figma plugin" src="https://img.shields.io/badge/Figma-plugin-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="Price: free" src="https://img.shields.io/badge/price-free-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="Network access: none" src="https://img.shields.io/badge/network-none-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="16 checks" src="https://img.shields.io/badge/checks-16-FFA3CF?style=flat-square&labelColor=7A0B2E">
+  <img alt="Languages: English and Spanish" src="https://img.shields.io/badge/languages-EN%20%C2%B7%20ES-FFA3CF?style=flat-square&labelColor=7A0B2E">
 </p>
 
 <p align="center">
-  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img alt="Get it on Figma Community" src="https://img.shields.io/badge/Get_it_on-Figma_Community-D4FF3F?style=for-the-badge&labelColor=111318&logo=figma&logoColor=white"></a>
+  <a href="https://www.figma.com/community/plugin/1687960342520583098"><img alt="Get it on Figma Community" src="https://img.shields.io/badge/Get_it_on-Figma_Community-FFA3CF?style=for-the-badge&labelColor=7A0B2E&logo=figma&logoColor=white"></a>
 </p>
 
 <p align="center">
