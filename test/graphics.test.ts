@@ -96,6 +96,16 @@ test('no son iconos: un trazado sin nombre de icono, una línea, un punto, un lo
   assert.deepEqual(await found([screen(text, vector(FAINT, { name: 'chevron' }))]), [['chevron', 'Contraste del icono 1.42:1, mínimo 3:1 sobre Pantalla (#FFFFFF)']]);
 });
 
+test('un icono o un texto con opacidad 0 no se ve, y no se mide; con poca, sí', async () => {
+  reset();
+  // Material 3: dos iconos superpuestos, y el que no toca, con opacidad 0.
+  const button = (opacity: number) => node('COMPONENT', { name: 'Icon button', ...box(48), fills: [solid(WHITE)] }, [icon(INK), icon(INK, { opacity }), node('FRAME', { name: 'Fuera', ...box(24), opacity }, [icon(INK)])]);
+  assert.deepEqual(await found([button(0)]), []);
+  assert.equal((await found([button(0.3)])).length, 2);
+  place([node('FRAME', { name: 'Pantalla', ...box(400, 800), fills: [solid(WHITE)] }, [node('FRAME', { name: 'Aviso', opacity: 0 }, [node('TEXT', { fills: [solid(INK)] })])])]);
+  assert.deepEqual((await audit({ enabled: Object.fromEntries(ALL_CHECKS.map((id) => [id, id === 'contrast'])) as any })).findings, []);
+});
+
 test('lo que hay dentro de una operación booleana no se mide: el color que se ve es el de la operación', async () => {
   reset();
   const union = node('BOOLEAN_OPERATION', { name: 'Union', ...box(16), fills: [solid(INK)] });
@@ -165,7 +175,7 @@ test('a un botón, una tarjeta o un campo deshabilitado no se les pide borde', a
   reset();
   const boxed = (name: string) => node('FRAME', { name: 'Pantalla', ...box(400, 800), fills: [solid(WHITE)] }, [node('INSTANCE', { name, ...box(200, 40), fills: [solid(WHITE)], strokes: [solid(FAINT)], strokeWeight: 1 }, [node('TEXT', { fills: [solid(INK)] })])]);
   for (const name of ['Button', 'Card', 'Input/Stepper', 'Select menu', 'Radio group']) assert.deepEqual(await found([boxed(name)]), [], name);
-  for (const name of ['Input', 'Radio button', 'Campo de texto', 'Selection/Checkbox', 'TextField', 'Eingabefeld']) assert.equal((await found([boxed(name)])).length, 1, name);
+  for (const name of ['Input', 'Campo de texto', 'TextField', 'Eingabefeld']) assert.equal((await found([boxed(name)])).length, 1, name);
   const set = node('COMPONENT_SET', { name: 'Input' }, [
     node('COMPONENT', { name: 'State=Default', ...box(320, 50) }, [field(FAINT)]),
     node('COMPONENT', { name: 'State=Disabled', ...box(320, 50) }, [field(FAINT)]),
@@ -173,10 +183,32 @@ test('a un botón, una tarjeta o un campo deshabilitado no se les pide borde', a
   assert.deepEqual((await run([set])).findings.map((f) => f.path), ['Input / State=Default']);
 });
 
+test('una etiqueta que se pulsa se reconoce por su texto; en la fila de una casilla se mide la casilla', async () => {
+  reset();
+  const text = () => node('TEXT', { name: 'Title', fills: [solid(INK)] });
+  const screen = (kid: any) => node('FRAME', { name: 'Pantalla', ...box(400, 800), fills: [solid(WHITE)] }, [kid]);
+  const PALE = [solid(hex('#F5F5F5'))];
+  // Simple Design System: «Tag Toggle», un relleno gris claro con texto.
+  assert.deepEqual(await found([screen(node('INSTANCE', { name: 'Tag Toggle', ...box(58, 32), fills: PALE }, [text()]))]), []);
+  const row = (stroke: Color) => node('INSTANCE', { name: 'Radio button', ...box(320, 48), fills: PALE }, [node('ELLIPSE', { name: 'circle', ...box(20), strokes: [solid(stroke)], strokeWeight: 2 }), text()]);
+  assert.deepEqual(await found([screen(row(INK))]), []);
+  assert.deepEqual(await found([screen(row(FAINT))]), [['circle', 'Contraste del borde 1.31:1, mínimo 3:1 sobre Radio button (#F5F5F5)']]);
+});
+
+test('un componente no se mide contra la página de documentación, y una capa sin nombre no deja el mensaje a medias', async () => {
+  reset();
+  const docs = (kid: any, fill = DARK) => node('FRAME', { name: ' ', ...box(800, 800), fills: [solid(fill)] }, [kid]);
+  // Sobre el marco oscuro se vería; donde se coloque, no se sabe.
+  const pale = await run([docs(node('COMPONENT', { name: 'Input', ...box(320, 50), fills: [solid(hex('#F2F2F2'))] }))]);
+  assert.deepEqual([pale.findings.length, pale.skippedGraphics], [0, 1]);
+  assert.deepEqual(await found([docs(node('COMPONENT', { name: 'Input', ...box(320, 50), fills: [solid(WHITE)], strokes: [solid(FAINT)], strokeWeight: 1 }))]), [['Input', 'Contraste del borde 1.42:1, mínimo 3:1 sobre Input (#FFFFFF)']]);
+  assert.deepEqual(await found([docs(icon(AMBER), WHITE)]), [['icon', 'Contraste del icono 2.24:1, mínimo 3:1 sobre la capa de detrás (#FFFFFF)']]);
+});
+
 test('los nombres de control valen en seis idiomas, y sus partes no cuentan', () => {
   for (const name of ['Input', 'Text Field', 'Search field', 'Select', 'Dropdown', 'Combobox', 'Checkbox', 'Switch', 'Campo', 'Desplegable', 'Interruptor', 'Champ de saisie', 'Case à cocher', 'Kontrollkästchen', 'Kippschalter', 'Caixa de texto', 'Casella', 'Form field'])
     assert.equal(isBoxedControl(name), true, name);
-  for (const name of ['Button', 'Toggle button', 'Input/Label', 'Input helper', 'Dropdown menu', 'Select option', 'Checkbox list', 'Switch/Thumb', 'Selected card', 'Slider', 'Stepper', 'Form field group', 'Grupo de casillas'])
+  for (const name of ['Button', 'Toggle button', 'Input/Label', 'Input helper', 'Dropdown menu', 'Select option', 'Checkbox list', 'Switch/Thumb', 'Selected card', 'Slider', 'Slider Field', 'Stepper', 'Form field group', 'Grupo de casillas'])
     assert.equal(isBoxedControl(name), false, name);
 });
 

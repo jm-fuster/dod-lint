@@ -43,7 +43,7 @@ WCAG asks for 3:1 on what you need to see to recognize a control or understand a
 
 A component with a transparent background doesn't say what will be behind it. There, a field's border is measured against its own fill, and its icons where its instances are placed.
 
-Disabled states, logos, avatars and illustrations don't count. Buttons and cards aren't asked for a border, because their text already identifies them. The check can't tell whether an icon carries meaning or only decorates the text next to it: if it's decorative, WCAG exempts it and you can ignore the finding.
+Disabled states, logos, avatars, illustrations and layers at 0% opacity don't count. Buttons, cards and toggles with text inside aren't asked for a border, because their text already identifies them. Sliders aren't checked. The check can't tell whether an icon carries meaning or only decorates the text next to it: if it's decorative, WCAG exempts it and you can ignore the finding.
 
 ## Component by component
 

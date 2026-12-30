@@ -7,7 +7,7 @@ import type { Text } from '../i18n';
 import { ARTWORK, ART_NAME, NOT_AN_ICON, SELECTION_NAME, STRUCTURAL_GLYPH, isBoxedControl, named } from '../names';
 import { hasFills, hasStrokes, paintsOf } from './color';
 import type { PaintTarget } from './color';
-import { findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, worstOf } from './contrast';
+import { findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, sourceName, worstOf } from './contrast';
 import type { Background, Measure, ModeOverride } from './contrast';
 import { VECTORISH } from './layout';
 
@@ -31,12 +31,14 @@ interface Memo {
   shapes: Map<string, readonly SceneNode[] | null>;
   /** Las capas que delimitan cada control. */
   edges: Map<string, readonly SceneNode[]>;
+  /** Si es de un control cada nombre: se pregunta por cada capa, y en Buttons de Material 3 eran 16.000 veces. */
+  names: Map<string, boolean>;
 }
 const memos = new WeakMap<AuditContext, Memo>();
 
 function memoOf(ctx: AuditContext): Memo {
   let memo = memos.get(ctx);
-  if (!memo) memos.set(ctx, (memo = { shapes: new Map(), edges: new Map() }));
+  if (!memo) memos.set(ctx, (memo = { shapes: new Map(), edges: new Map(), names: new Map() }));
   return memo;
 }
 
@@ -161,11 +163,24 @@ function controlName(node: Control, ctx: AuditContext): string {
   const parent = node.type === 'COMPONENT' ? ctx.parentOf(node) : null;
   return ctx.prop<string>(parent?.type === 'COMPONENT_SET' ? parent : node, 'name');
 }
-const isControl = (node: BaseNode, ctx: AuditContext): node is Control => (node.type === 'INSTANCE' || node.type === 'COMPONENT') && isBoxedControl(controlName(node, ctx));
+function isControl(node: BaseNode, ctx: AuditContext): node is Control {
+  if (node.type !== 'INSTANCE' && node.type !== 'COMPONENT') return false;
+  const name = controlName(node, ctx);
+  const memo = memoOf(ctx).names;
+  let out = memo.get(name);
+  if (out === undefined) memo.set(name, (out = isBoxedControl(name)));
+  return out;
+}
+
+/** ¿Hay algo que leer dentro? */
+function hasText(node: SceneNode, ctx: AuditContext): boolean {
+  return isBox(node) && shownKids(node, ctx).some((k) => k.type === 'TEXT' || hasText(k, ctx));
+}
 
 /**
  * Las capas que dibujan un control: las primeras con relleno o trazo, bajando desde él. Un campo con la etiqueta encima
- * no tiene recuadro propio; lo tiene la capa de dentro. Ninguna si dentro hay otro control, que se revisa por su
+ * no tiene recuadro propio; lo tiene la capa de dentro. En una casilla o un interruptor no cuenta lo que lleva texto: es
+ * la fila de una lista, o una etiqueta que se pulsa y a la que ya identifica el texto, como a un botón. Ninguna si dentro hay otro control, que se revisa por su
  * cuenta, o si solo tiene un icono, que se mide como icono.
  */
 function edgesOf(control: Control, ctx: AuditContext): readonly SceneNode[] {
@@ -173,9 +188,10 @@ function edgesOf(control: Control, ctx: AuditContext): readonly SceneNode[] {
   let out = memo.get(control.id);
   if (out) return out;
   out = [];
+  const selection = named(SELECTION_NAME, controlName(control, ctx));
   for (let level: SceneNode[] = [control]; level.length; ) {
     if (level.some((n) => n !== control && isControl(n, ctx))) break;
-    out = level.filter((n) => isPainted(n, ctx));
+    out = level.filter((n) => isPainted(n, ctx) && !(selection && hasText(n, ctx)));
     if (out.length) break;
     level = level.flatMap((n) => (isBox(n) ? shownKids(n, ctx) : [])).filter((n) => SHOWN.has(n.type) && !DRAWN.has(n.type) && !iconShapes(n, ctx));
   }
@@ -239,7 +255,7 @@ async function measureEdge(edges: readonly SceneNode[], inside: () => readonly S
     if (fill) inner = outside ? flatten(fill, edge, outside, ctx) : fill.a >= 0.99 ? fill : null;
     if (!outside && !(stroke && inner)) return null;
     if (stroke && outside) take(flatten(stroke, edge, outside, ctx), outside, 'border');
-    if (stroke && inner) take(composite(stroke, inner), { color: inner, source: ctx.prop<string>(edge, 'name'), opacity: 1 }, 'border');
+    if (stroke && inner) take(composite(stroke, inner), { color: inner, source: sourceName(edge, ctx), opacity: 1 }, 'border');
     if (inner && outside) take(inner, outside, 'fill');
   }
   if (best!.ratio < MIN) {
@@ -290,25 +306,31 @@ export const graphicsCheck: Check = {
     if (!SHOWN.has(node.type)) return null;
     const control = controlOf(node, ctx);
     const shapes = control ? null : iconShapes(node, ctx);
+    if (!control && !shapes) return null;
+    // Lo primero, que se vea: las opacidades hacen falta igual para medirlo, y en Buttons de Material 3 uno de cada tres
+    // iconos es el que no toca.
+    if ((shapes ?? [node]).every((n) => ctx.faded(n))) return null;
+    const exempt = () => ctx.inDisabledState(node) || (!!shapes && isArtwork(node, ctx)) || ctx.unpainted(node);
     let results: Array<EdgeMeasure & { label: string }> | null;
     if (control) {
       const edges = edgesOf(control, ctx);
       let found: readonly SceneNode[] | undefined;
       const inside = () => (found ??= insideOf(control, edges, ctx));
-      results = await measureModes(node, ctx, MIN, situationOf(() => [...edges, ...inside()], ctx), (modes, met) => measureEdge(edges, inside, ctx, modes, met));
-    } else if (shapes) {
-      results = await measureModes(node, ctx, MIN, situationOf(() => shapes, ctx), async (modes, met) => {
-        const m = await measureShapes(shapes, ctx, modes, met);
+      results = await measureModes(node, ctx, MIN, situationOf(() => [...edges, ...inside()], ctx), (modes, met) => measureEdge(edges, inside, ctx, modes, met), exempt);
+    } else {
+      const inMode = async (modes: ModeOverride, met?: Variable[]) => {
+        const m = await measureShapes(shapes!, ctx, modes, met);
         return m && { ...m, part: 'icon' as const };
-      });
-    } else return null;
+      };
+      results = await measureModes(node, ctx, MIN, situationOf(() => shapes!, ctx), inMode, exempt);
+    }
     if (!results) {
       // Un componente que es solo un icono no tiene fondo: se mide donde se usa.
       if (control || node.type !== 'COMPONENT') ctx.skippedGraphics++;
       return null;
     }
     const failing = results.filter((r) => r.ratio < MIN);
-    if (!failing.length || ctx.inDisabledState(node) || (shapes && isArtwork(node, ctx)) || ctx.unpainted(node)) return null;
+    if (!failing.length || exempt()) return null;
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { fg, bg, part } = worst;
     // Un icono que no se ve no es un matiz: suele ser un color escrito a mano que no cambia con el modo.

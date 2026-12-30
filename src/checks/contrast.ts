@@ -92,6 +92,11 @@ type BackgroundLayer =
  * se piden: `findBackground` para en la primera opaca y `situationKey` las quiere todas.
  */
 function* backgroundLayers(node: SceneNode, ctx: AuditContext): Generator<BackgroundLayer> {
+  // Lo que rodea a un componente principal ya no es suyo, por la misma razón que `limit`, más abajo.
+  if (node.type === 'COMPONENT') {
+    yield { kind: 'limit' };
+    return;
+  }
   let child: SceneNode = node;
   let cur: BaseNode | null = ctx.parentOf(node);
   // Dentro de un componente principal, el fondo tiene que ser suyo. Lo que hay detrás (el marco del set, la
@@ -140,6 +145,11 @@ function* backgroundLayers(node: SceneNode, ctx: AuditContext): Generator<Backgr
   }
 }
 
+/** Cómo se llama en un aviso la capa que hace de fondo. En Simple Design System, varias se llaman « ». */
+export function sourceName(node: SceneNode, ctx: AuditContext): string {
+  return ctx.prop<string>(node, 'name').trim() || ctx.tx({ es: 'la capa de detrás', en: 'the layer behind it' });
+}
+
 /**
  * Busca el fondo efectivo de una capa entre las capas de `backgroundLayers`. Las translúcidas se acumulan y se
  * componen sobre la primera opaca. Devuelve null si hay una imagen o degradado por el camino. `modes` y `met`,
@@ -168,7 +178,7 @@ export async function findBackground(node: SceneNode, ctx: AuditContext, modes: 
     if (r === 'non-solid') return null;
     if (!r) continue;
     const c = { ...r, a: r.a * ('opacity' in layer.node ? ctx.prop<number>(layer.node, 'opacity') : 1) };
-    if (c.a >= 0.99) return finalize(c, ctx.prop<string>(layer.node, 'name'));
+    if (c.a >= 0.99) return finalize(c, sourceName(layer.node, ctx));
     pending.push(c);
   }
   return null;
@@ -323,7 +333,8 @@ function listOf(items: string[], and: string, more: (n: number) => string): stri
  * Mide una capa en los modos en los que se puede ver: el suyo y, dentro de un componente, los demás de las
  * colecciones de las que dependen sus colores, salvo las que fija un ancestro. Un componente tiene que verse bien en
  * todos; una pantalla o una página de documentación, en el suyo (en FlySplit, las insignias PASS/FAIL de Foundations ·
- * Color daban 18 errores en un oscuro que no se usa). Null si no se puede medir en el suyo.
+ * Color daban 18 errores en un oscuro que no se usa). Null si no se puede medir en el suyo, y vacío si no llega pero no
+ * cuenta (`exempt`): así no se mide en los 32 modos de Material 3 lo que se va a descartar.
  */
 export async function measureModes<T extends { ratio: number }>(
   node: SceneNode,
@@ -332,10 +343,12 @@ export async function measureModes<T extends { ratio: number }>(
   enough: number,
   situation: () => string,
   measureIn: (modes: ModeOverride, met?: Variable[]) => Promise<T | null>,
+  exempt: () => boolean,
 ): Promise<InMode<T>[] | null> {
   const met: Variable[] = [];
   const current = await measureIn(null, met);
   if (!current) return null;
+  if (current.ratio < enough && exempt()) return [];
   const results: InMode<T>[] = [{ ...current, label: '' }];
   const axes = ctx.insideComponent(node) ? await ctx.modeAxes(node, met) : [];
   if (!axes.length) return results;
@@ -399,7 +412,8 @@ export const contrastCheck: Check = {
       if (!empty()) ctx.skippedContrast++;
       return null;
     }
-    const results = await measureModes(node, ctx, 4.5, () => situationKey(node, fills, [], ctx), (modes, met) => measure(node, fills, 'fills', ctx, modes, met));
+    const exempt = () => ctx.unpainted(node) || ctx.faded(node);
+    const results = await measureModes(node, ctx, 4.5, () => situationKey(node, fills, [], ctx), (modes, met) => measure(node, fills, 'fills', ctx, modes, met), exempt);
     if (!results) {
       if (!empty()) ctx.skippedContrast++;
       return null;
@@ -423,7 +437,7 @@ export const contrastCheck: Check = {
     const large = px >= 24 || (px >= 18.66 && weight() >= 700);
     const min = large ? 3 : 4.5;
     const failing = results.filter((r) => r.ratio < min);
-    if (!failing.length || ctx.unpainted(node)) return null;
+    if (!failing.length || exempt()) return null;
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { bg, ratio } = worst;
     if (colorEq(worst.fg, bg.color)) {
@@ -438,9 +452,9 @@ export const contrastCheck: Check = {
       es: `Contraste ${r}:1${inMode}, mínimo ${min}:1 para ${px} px${bold ? ' negrita' : ''} sobre ${bg.source} (${hex})`,
       en: `Contrast ${r}:1${inMode}, minimum ${min}:1 for ${px} px${bold ? ' bold' : ''} text on ${bg.source} (${hex})`,
     });
-    const exempt = ctx.tx({ es: '. Estado deshabilitado: WCAG lo exime', en: '. Disabled state: exempt under WCAG' });
+    const waived = ctx.tx({ es: '. Estado deshabilitado: WCAG lo exime', en: '. Disabled state: exempt under WCAG' });
     return [
-      ctx.finding(node, page, this.meta, (disabled ? detail + exempt : detail) + also, {
+      ctx.finding(node, page, this.meta, (disabled ? detail + waived : detail) + also, {
         severity: disabled ? 'info' : ratio < min * 0.75 ? 'error' : 'warning',
       }),
     ];

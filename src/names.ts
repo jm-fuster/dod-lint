@@ -260,12 +260,15 @@ const BOXED_NAME = wordsRe(
 );
 /** Lo que, al final de un nombre, dice que es una parte del control, un grupo de ellos u otra cosa. */
 const NOT_BOXED = wordsRe(
-  'stepper|slider|button|btn|chip|tab|segment(?:ed)?|menu|list|item|option|opcion|group|gruppe|row|form|label|helper|hint|message|text|header|title|icon|glyph|' +
+  'stepper|button|btn|chip|tab|segment(?:ed)?|menu|list|item|option|opcion|group|gruppe|row|form|label|helper|hint|message|text|header|title|icon|glyph|' +
     'knob|thumb|handle|track|dot|check|mark|card|boton|bouton|schaltflache|botao|pulsante|bottone',
   true,
 );
 /** Lo mismo al principio, donde lo ponen las lenguas romances: «Grupo de casillas». */
 const PART_FIRST = wordsRe('grupo|groupe|gruppo|etiqueta|etiquette|etichetta|icono|icone|icona|mensaje|message|messaggio');
+
+/** A un deslizador se le reconoce por el tirador, no por un recuadro, aunque se llame «Slider Field». */
+const SLIDER = wordsRe('slider|deslizador|curseur|\\w*regler|controle deslizante|cursore', true);
 
 /** «Radio button» es el nombre de un radio, no el de un botón. */
 const RADIO_BUTTON = wordsRe('radio\\s?(?:button|btn)', true);
@@ -273,7 +276,7 @@ const RADIO_BUTTON = wordsRe('radio\\s?(?:button|btn)', true);
 /** ¿Se reconoce por su recuadro lo que tiene este nombre? «Input/Label» e «Input/Stepper» no. */
 export function isBoxedControl(name: string): boolean {
   if (named(RADIO_BUTTON, name)) return true;
-  if (!named(SELECTION_NAME, name) && !named(BOXED_NAME, name)) return false;
+  if (named(SLIDER, name) || (!named(SELECTION_NAME, name) && !named(BOXED_NAME, name))) return false;
   const last = name.split('/').pop()!.trim();
   const words = fold(splitWords(last)).split(/[^\p{L}\d]+/u).filter(Boolean);
   return !NOT_BOXED.test(words[words.length - 1] ?? '') && !PART_FIRST.test(words[0] ?? '');

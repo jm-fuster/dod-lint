@@ -289,6 +289,7 @@ export class AuditContext {
   private hostMemo = new Map<string, InstanceNode | ComponentNode | null>();
   private kidsMemo = new Map<string, readonly SceneNode[]>();
   private unpaintedMemo = new Map<string, boolean>();
+  private fadedMemo = new Map<string, boolean>();
   /** Capas de las que no se pudo leer lo de dentro: la auditoría no lo ha visto todo. */
   unread = 0;
   private variantsMemo = new Map<string, number>();
@@ -1485,6 +1486,21 @@ export class AuditContext {
       const parent = this.parentOf(node);
       out = ('isMask' in node && node.isMask) || (!!parent && (parent.type === 'BOOLEAN_OPERATION' || this.unpainted(parent)));
       this.unpaintedMemo.set(node.id, out);
+    }
+    return out;
+  }
+
+  /**
+   * ¿Tiene opacidad 0, ella o algún ancestro? Así deja Material 3 el icono que no toca de un botón que cambia al
+   * pulsarlo: no se ve, y no hay contraste que medir. Sus colores sí cuentan para lo demás, porque se verá.
+   */
+  faded(node: BaseNode): boolean {
+    if (node.type === 'PAGE' || node.type === 'DOCUMENT') return false;
+    let out = this.fadedMemo.get(node.id);
+    if (out === undefined) {
+      const parent = this.parentOf(node);
+      out = ('opacity' in node && this.prop<number>(node, 'opacity') <= 0.01) || (!!parent && this.faded(parent));
+      this.fadedMemo.set(node.id, out);
     }
     return out;
   }
