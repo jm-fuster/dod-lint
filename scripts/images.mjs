@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PINK, pelusa, pelusaSmall } from '../src/pelusa.ts';
+import { PINK, TONES, TONES_DARK, WINE, pelusa, pelusaSmall } from '../src/pelusa.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const at = (...p) => resolve(root, ...p);
@@ -23,6 +23,22 @@ const svg = (box, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="128" 
 writeFileSync(at('docs/listing/icon.svg'), svg('22 14 360 360', `<rect x="22" y="14" width="360" height="360" fill="${PINK}"/>${pelusa()}`));
 writeFileSync(at('docs/listing/mark.svg'), svg('32 42 336 336', `<rect x="32" y="42" width="336" height="336" rx="72" fill="${PINK}"/>${pelusaSmall()}`));
 
+// Los tres pasos de los README: SVG animados, que GitHub mueve también dentro de una imagen. Llevan su propio fondo, para
+// que se vean con el tema claro y con el oscuro.
+const MOVES = {
+  searching: '.pupila{animation:m 3.2s infinite ease-in-out}@keyframes m{0%,20%,to{transform:none}35%,55%{transform:translateX(-13px)}75%{transform:translate(-4px,5px)}}',
+  caught: '.bola{animation:m 2.4s infinite linear}@keyframes m{0%,70%,to{transform:none}74%,82%,90%{transform:translateX(-5px)}78%,86%,94%{transform:translateX(5px)}}',
+  happy: '.bola{transform-origin:200px 330px;animation:m 2.4s infinite ease-in-out}@keyframes m{0%,50%,to{transform:none}60%{transform:scale(1.05,.94)}75%{transform:translateY(-22px) scale(.98,1.03)}90%{transform:scale(1.03,.97)}}',
+};
+for (const [mood, css] of Object.entries(MOVES)) {
+  const dark = mood === 'caught';
+  const drawing = pelusa({ mood, detail: 0.7, tones: dark ? TONES_DARK : TONES, seed: dark ? 8 : 11 });
+  writeFileSync(
+    at(`docs/readme/pelusa-${mood}.svg`),
+    `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="-80 0 560 420"><style>@media (prefers-reduced-motion:no-preference){${css}}</style><rect x="-80" width="560" height="420" rx="34" fill="${dark ? WINE : PINK}"/><g class="bola">${drawing}</g></svg>\n`,
+  );
+}
+
 // Carpeta de trabajo: el panel con datos simulados, las fuentes y la marca como script.
 const run = (cmd, args) => new Promise((done, fail) => spawn(cmd, args, { stdio: 'ignore' }).on('error', fail).on('exit', done));
 await run(process.execPath, [at('scripts/build.mjs'), '--prod']);
@@ -31,16 +47,18 @@ const ui = readFileSync(at('dist/ui.html'), 'utf8');
 const end = ui.lastIndexOf('</body>');
 writeFileSync(resolve(work, 'harness.html'), `${ui.slice(0, end)}<script src="standalone.js"></script><script src="mock.js"></script>${ui.slice(end)}`);
 await build({ entryPoints: [at('src/pelusa.ts')], bundle: true, format: 'iife', globalName: 'Brand', outfile: resolve(work, 'brand.js'), logLevel: 'warning' });
-for (const f of ['dist/standalone.js', 'docs/listing/icon.svg', ...['mock.js', 'frame.html', 'shot.html', 'icon.html', 'listing.html', 'banner.html'].map((f) => `docs/listing/source/${f}`), ...['BricolageGrotesque-Variable.woff2', 'Geist-Variable.woff2'].map((f) => `docs/site/fonts/${f}`)]) {
+for (const f of ['dist/standalone.js', 'docs/listing/icon.svg', ...['mock.js', 'frame.html', 'readme.html', 'icon.html', 'listing.html', 'banner.html'].map((f) => `docs/listing/source/${f}`), ...['BricolageGrotesque-Variable.woff2', 'Geist-Variable.woff2'].map((f) => `docs/site/fonts/${f}`)]) {
   copyFileSync(at(f), resolve(work, f.split('/').at(-1)));
 }
 
 const PANEL = [880, 1400]; // El doble de 440 × 700, con el zoom de frame.html.
 const README = {
   findings: 'view=results',
+  components: 'view=results&by=component',
   contrast: 'view=results&open=contrast&focus=contrast',
   slots: 'view=results&open=slots&focus=slots',
   settings: 'view=settings',
+  report: 'view=report',
 };
 const LISTING = {
   'results-overview': 'view=results',
@@ -55,7 +73,8 @@ const panels = [
 ];
 const images = [
   ...['en', 'es'].flatMap((lang) => [
-    ...Object.keys(README).map((name) => ({ name: `${lang}-${name}`, size: [976, 1496], url: `shot.html?img=raw-${lang}-${name}.png`, to: `docs/readme/${lang}/${name}.png` })),
+    ...Object.keys(README).map((name) => ({ name: `${lang}-${name}`, size: [600, 720], scale: 1.5, url: `readme.html?piece=${name}&lang=${lang}`, to: `docs/readme/${lang}/${name}.png` })),
+    { name: `${lang}-fixes`, size: [1280, 400], scale: 2, url: `readme.html?piece=fixes&lang=${lang}`, to: `docs/readme/${lang}/fixes.png` },
     { name: `${lang}-banner`, size: [1280, 640], scale: 2, url: `banner.html?lang=${lang}`, to: `docs/readme/${lang}/banner.png` },
   ]),
   ...[1, 2, 3, 4, 5].map((n) => ({ name: `slide-${n}`, size: [1920, 1080], url: `listing.html?slide=${n}`, to: `docs/listing/slide-${n}.png` })),

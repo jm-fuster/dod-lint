@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>DoD Lint · imágenes del README</title>
+    <style>
+      /* Tarjetas de los README (?piece=findings|components|contrast|slots|settings|report, 600 × 720) y el antes y después de las
+         correcciones (?piece=fixes, 1280 × 400), con ?lang=en|es. Se renderizan con `npm run images`. Marca en docs/brand.md. */
+      @font-face { font-family: 'Bricolage Grotesque'; src: url('BricolageGrotesque-Variable.woff2') format('woff2'); font-weight: 200 800; }
+      @font-face { font-family: 'Geist'; src: url('Geist-Variable.woff2') format('woff2'); font-weight: 100 900; }
+      html, body { margin: 0; background: transparent; overflow: hidden; }
+      body { font-family: Geist, sans-serif; -webkit-font-smoothing: antialiased; }
+      .card, .fixes { position: relative; box-sizing: border-box; overflow: hidden; border-radius: 28px; background: #ffa3cf; color: #26030e; --edge: #7a0b2e; }
+      .card { width: 600px; height: 720px; padding: 38px 40px 0; }
+      .card.wine { background: #7a0b2e; color: #ffe9f3; --edge: #ffa3cf; }
+      h2 { margin: 0; font: 700 44px/1.02 'Bricolage Grotesque', sans-serif; letter-spacing: -0.02em; text-wrap: balance; }
+      p { margin: 12px 0 0; font-size: 21px; line-height: 1.35; text-wrap: pretty; }
+      .shot { position: absolute; left: 40px; top: 226px; width: 520px; border-radius: 18px; box-shadow: 0 0 0 5px var(--edge); display: block; }
+      .pelusa { position: absolute; }
+      .fixes { width: 1280px; height: 400px; }
+      .rows { position: absolute; left: 70px; top: 50px; display: grid; grid-template-columns: auto auto auto; gap: 24px 26px; align-items: center; justify-items: start; }
+      .value, .token { display: inline-flex; align-items: center; gap: 14px; height: 84px; box-sizing: border-box; padding: 0 26px; font-size: 32px; font-weight: 500; white-space: nowrap; }
+      .value { border-radius: 16px; border: 3px dashed #7a0b2e; }
+      .value small { font-size: 22px; font-weight: 400; }
+      .token { border-radius: 16px; background: #7a0b2e; color: #ffe9f3; }
+      .swatch { width: 32px; height: 32px; border-radius: 8px; background: #1a1a1a; box-shadow: 0 0 0 2px #ffe9f3; }
+      .arrow { width: 66px; height: 30px; }
+    </style>
+  </head>
+  <body>
+    <script src="brand.js"></script>
+    <script>
+      const CARDS = {
+        findings: { es: ['Cada hallazgo, en su capa', 'Pulsa uno y Figma te lleva a ella. La llave inglesa dice qué token enlaza.'], en: ['Every finding, on its layer', 'Click one and Figma takes you there. The wrench says which token it binds.'] },
+        components: { wine: true, es: ['Qué le falta a cada componente', 'Cuántos cumplen, y las reglas que les quedan a los demás.'], en: ['What each component is missing', 'How many are done, and the checks the others have left.'] },
+        contrast: { wine: true, es: ['El contraste, en cada modo', 'Claro, oscuro, roles y marcas. El aviso dice cuál falla.'], en: ['Contrast in every mode', 'Light, dark, roles and brands. The finding says which one fails.'] },
+        slots: { es: ['Slots, por los dos lados', 'En el componente que los define y en las instancias que los llenan.'], en: ['Slots, audited both ways', 'In the component that defines them and the instances that fill them.'] },
+        settings: { es: ['Tu Definición de hecho', 'Tú eliges las reglas y los umbrales, y se guardan en el archivo.'], en: ['Your Definition of Done', 'You choose the checks and thresholds, and they’re saved in the file.'] },
+        report: { wine: true, es: ['Un informe para compartir', 'La auditoría entera en Markdown, para copiar o descargar.'], en: ['A report to share', 'The whole audit in Markdown, to copy or download.'] },
+      };
+      const q = new URLSearchParams(location.search);
+      const lang = q.get('lang') === 'en' ? 'en' : 'es';
+      const piece = q.get('piece');
+      document.documentElement.lang = lang;
+      if (piece === 'fixes') {
+        const names = { es: ['Relleno', 'Padding', 'Radio'], en: ['Fill', 'Padding', 'Radius'] }[lang];
+        const arrow = '<svg class="arrow" viewBox="0 0 66 30" fill="none" stroke="#7a0b2e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15H60M48 4 60 15 48 26"/></svg>';
+        const row = (name, value, token, swatch = '') => `<span class="value"><small>${name}</small>${swatch}${value}</span>${arrow}<span class="token">${swatch}${token}</span>`;
+        const swatch = '<i class="swatch"></i>';
+        document.body.innerHTML = `<div class="fixes"><div class="rows">${row(names[0], '#1A1A1A', 'text/primary', swatch)}${row(names[1], '16', 'space/4')}${row(names[2], '8', 'radius/md')}</div>
+          <svg class="pelusa" style="left: 890px; top: 14px" width="350" viewBox="0 0 400 400">${Brand.pelusa({ mood: 'happy' })}</svg></div>`;
+      } else {
+        const card = CARDS[piece];
+        const [title, text] = card[lang];
+        document.body.innerHTML = `<div class="card${card.wine ? ' wine' : ''}"><h2>${title}</h2><p>${text}</p><img class="shot" src="raw-${lang}-${piece}.png" alt="" /></div>`;
+      }
+    </script>
+  </body>
+</html>

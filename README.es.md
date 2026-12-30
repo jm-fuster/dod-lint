@@ -31,28 +31,28 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
   <a href="#desarrollo">Desarrollo</a>
 </p>
 
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-searching.svg" alt="La pelusa busca, con un ojo entornado" width="100%"><br><b>Audita</b><br>La selección, la página o el archivo entero.</td>
+    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-caught.svg" alt="La pelusa, pillada, se eriza" width="100%"><br><b>Revisa</b><br>Cada hallazgo te lleva a su capa.</td>
+    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-happy.svg" alt="La pelusa, feliz" width="100%"><br><b>Corrige</b><br>Enlaza el token que ya tienes.</td>
+  </tr>
+</table>
+
 ## Así se ve
 
 <table>
   <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/readme/es/findings.png" alt="Lista de hallazgos con la regla de espaciado abierta y sus correcciones" width="320"><br>
-      <sub><b>Hallazgos y correcciones.</b> Cada hallazgo, en su capa. La llave inglesa dice qué variable enlaza.</sub>
-    </td>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/readme/es/contrast.png" alt="Hallazgos de contraste que dicen en qué modo fallan" width="320"><br>
-      <sub><b>Contraste en cada modo.</b> Dentro de un componente, en todos los modos de los que dependen sus colores.</sub>
-    </td>
+    <td width="50%"><img src="docs/readme/es/findings.png" alt="Cada hallazgo, en su capa: la lista con la regla de espaciado abierta y el token que enlaza cada corrección" width="100%"></td>
+    <td width="50%"><img src="docs/readme/es/components.png" alt="Qué le falta a cada componente: cuántos cumplen y las reglas pendientes de los demás" width="100%"></td>
   </tr>
   <tr>
-    <td align="center" valign="top">
-      <img src="docs/readme/es/slots.png" alt="Hallazgos de slots: límites, contenido no preferido y slots vacíos" width="320"><br>
-      <sub><b>Slots.</b> Límites, contenido fuera de las instancias preferidas y slots vacíos.</sub>
-    </td>
-    <td align="center" valign="top">
-      <img src="docs/readme/es/settings.png" alt="Ajustes con las dieciséis reglas por categoría" width="320"><br>
-      <sub><b>La Definición de hecho.</b> Las reglas y sus umbrales se guardan en el archivo.</sub>
-    </td>
+    <td width="50%"><img src="docs/readme/es/contrast.png" alt="El contraste, en cada modo: los avisos dicen en qué modo falla cada texto" width="100%"></td>
+    <td width="50%"><img src="docs/readme/es/slots.png" alt="Slots, por los dos lados: límites, contenido no preferido y slots vacíos" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/es/settings.png" alt="Tu Definición de hecho: los ajustes, con las dieciséis reglas por categoría" width="100%"></td>
+    <td width="50%"><img src="docs/readme/es/report.png" alt="Un informe para compartir: la auditoría entera en Markdown" width="100%"></td>
   </tr>
 </table>
 
@@ -82,6 +82,10 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 <sub>🔴 error · 🟠 aviso · ⚪ información · ✓ con corrección segura. Los detalles de cada regla están en <a href="docs/desarrollo.md#las-reglas-en-detalle">las notas de desarrollo</a>.</sub>
 
 ## Correcciones seguras
+
+<p align="center">
+  <img src="docs/readme/es/fixes.png" alt="El relleno #1A1A1A pasa a text/primary, el padding 16 a space/4 y el radio 8 a radius/md" width="100%">
+</p>
 
 - **Nunca inventan valores.** Solo enlazan una variable que ya existe y vale exactamente lo mismo, ajustan al paso de escala más cercano si se activa en ajustes (viene desactivado, porque cambia la medida), o quitan una referencia que ya no resuelve.
 - **Comprueban antes de tocar.** Antes de aplicar cada una comprueban que la capa y la variable siguen como en la auditoría; si algo ha cambiado, la omiten.
@@ -124,4 +128,4 @@ Cómo está hecho, las decisiones, las pruebas y las medidas de rendimiento est�
 
 DoD Lint no tiene licencia de código abierto: todos los derechos reservados. El código es público para que puedas leerlo, aprender de él y abrir issues, pero no para reutilizarlo en otros proyectos ni publicarlo como tu propio plugin.
 
-<p align="center"><br><img src="docs/listing/mark.svg" alt="" width="32"></p>
+<p align="center"><br><img src="docs/readme/pelusa-happy.svg" alt="" width="180"></p>

@@ -27,11 +27,14 @@ test('la pausa espera a que la UI conteste con su id, y lo demás no la suelta',
   assert.equal(await settled(first), true);
 });
 
-test('si la UI no contesta, la pausa sigue sola pasado un rato', async () => {
-  const pauser = uiPause(() => {}, 5);
+test('si la UI no contesta, la pausa sigue sola pasado un rato', async (t) => {
+  // Con reloj simulado: con uno de verdad, el equipo ocupado hacía vencer el plazo antes de mirar.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pauser = uiPause(() => {}, 500);
   const p = pauser.pause();
+  t.mock.timers.tick(499);
   assert.equal(await settled(p), false);
-  await new Promise((r) => setTimeout(r, 20));
+  t.mock.timers.tick(1);
   assert.equal(await settled(p), true);
 });
 

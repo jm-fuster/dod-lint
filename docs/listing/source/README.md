@@ -8,7 +8,7 @@
 | `frame.html` | Mete la UI en un iframe de 440 × 700 con `zoom: 2`. Chrome sin interfaz no admite ventanas tan estrechas y, sin él, la captura sale cortada |
 | `listing.html` | Las cinco imágenes de 1920 × 1080 (`?slide=1…5`) |
 | `banner.html` | El banner de los README, 1280 × 640 al doble (`?lang=en\|es`) |
-| `shot.html` | Enmarca una captura del panel para el README (`?img=<captura>`): esquinas redondeadas, borde fino y sombra, sobre fondo transparente |
+| `readme.html` | Las tarjetas de los README y el antes y después de las correcciones (`?piece=…&lang=en\|es`). Los pasos animados (`docs/readme/pelusa-*.svg`) los escribe `scripts/images.mjs` |
 | `icon.html` | El icono, a 1024 px o al tamaño de `?size=` (128 para el formulario) |
 | `serve.mjs` | Servidor local para todo lo anterior |
 | `build-slide.js`, `bg.html` | Montaban en Figma un borrador editable de la ficha. Siguen con la marca anterior: hay que rehacerlos antes de volver a usarlos |

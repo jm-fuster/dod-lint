@@ -31,28 +31,28 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
   <a href="#development">Development</a>
 </p>
 
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-searching.svg" alt="The lint ball searching, one eye half closed" width="100%"><br><b>Audit</b><br>The selection, the page or the whole file.</td>
+    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-caught.svg" alt="The lint ball, caught, with its hair on end" width="100%"><br><b>Review</b><br>Each finding takes you to its layer.</td>
+    <td align="center" valign="top" width="33%"><img src="docs/readme/pelusa-happy.svg" alt="The lint ball, happy" width="100%"><br><b>Fix</b><br>Bind the token you already have.</td>
+  </tr>
+</table>
+
 ## What it looks like
 
 <table>
   <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/readme/en/findings.png" alt="Findings with the spacing check open and its fixes" width="320"><br>
-      <sub><b>Findings and fixes.</b> Each finding on its layer. The wrench says which variable it binds.</sub>
-    </td>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/readme/en/contrast.png" alt="Contrast findings that say which mode fails" width="320"><br>
-      <sub><b>Contrast in every mode.</b> Inside a component, in every mode its colors depend on.</sub>
-    </td>
+    <td width="50%"><img src="docs/readme/en/findings.png" alt="Every finding, on its layer: the list with the spacing check open and the token each fix binds" width="100%"></td>
+    <td width="50%"><img src="docs/readme/en/components.png" alt="What each component is missing: how many are done and the checks the others have left" width="100%"></td>
   </tr>
   <tr>
-    <td align="center" valign="top">
-      <img src="docs/readme/en/slots.png" alt="Slot findings: limits, content that isn't preferred and empty slots" width="320"><br>
-      <sub><b>Slots.</b> Limits, content outside the preferred instances and empty slots.</sub>
-    </td>
-    <td align="center" valign="top">
-      <img src="docs/readme/en/settings.png" alt="Settings with the sixteen checks by category" width="320"><br>
-      <sub><b>Your Definition of Done.</b> The checks and their thresholds are saved in the file.</sub>
-    </td>
+    <td width="50%"><img src="docs/readme/en/contrast.png" alt="Contrast in every mode: each finding says which mode fails" width="100%"></td>
+    <td width="50%"><img src="docs/readme/en/slots.png" alt="Slots, audited both ways: limits, content that isn’t preferred and empty slots" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/en/settings.png" alt="Your Definition of Done: the settings, with the sixteen checks by category" width="100%"></td>
+    <td width="50%"><img src="docs/readme/en/report.png" alt="A report to share: the whole audit in Markdown" width="100%"></td>
   </tr>
 </table>
 
@@ -82,6 +82,10 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 <sub>🔴 error · 🟠 warning · ⚪ info · ✓ has a safe fix. Names and states are recognized in English, Spanish, French, German, Portuguese and Italian. The <a href="docs/support.md">help page</a> explains each check in full.</sub>
 
 ## Safe fixes
+
+<p align="center">
+  <img src="docs/readme/en/fixes.png" alt="Fill #1A1A1A becomes text/primary, padding 16 becomes space/4 and radius 8 becomes radius/md" width="100%">
+</p>
 
 - **They never invent values.** They bind a variable that already exists and has exactly the same value, snap to the nearest step of your scale if you turn that on in settings (it's off by default, because it changes the measurement), or remove a reference that no longer resolves.
 - **They check before touching anything.** Before each fix, DoD Lint checks that the layer and the variable are still as they were during the audit. If something changed, that fix is skipped.
@@ -124,4 +128,4 @@ How it's built, the decisions behind each check, the tests and the performance m
 
 DoD Lint has no open-source license: all rights are reserved. The code is public so you can read it, learn from it and report issues, but you may not reuse it in other projects or publish it as your own plugin.
 
-<p align="center"><br><img src="docs/listing/mark.svg" alt="" width="32"></p>
+<p align="center"><br><img src="docs/readme/pelusa-happy.svg" alt="" width="180"></p>
