@@ -137,5 +137,5 @@ Con los ajustes por defecto y el código de `main` del 30-12-2026, auditar la p�
 - [x] Compilar con `node scripts/build.mjs --prod`. Comprobado el 02-10-2026 (`code.js` 98 KB, `ui.html` 79 KB, sin avisos de depuración); repetirlo justo antes de enviar, ya con el `id` real.
 - [ ] Cuenta: doble factor activado.
 - [x] Página de soporte publicada en https://jm-fuster.github.io/dod-lint/. La publica `.github/workflows/pages.yml`, que la regenera desde `docs/support.md`, en cuanto el repositorio sea público y Pages esté activado: ver «Abrir el repositorio» en `docs/desarrollo.md`. El contacto son los issues del repositorio.
-- [ ] Icono, miniatura e imágenes del carrusel con la pelusa (30-12-2026): subirlos con la próxima versión. El icono, `docs/listing/icon-128.png`.
+- [x] Icono, miniatura e imágenes del carrusel con la pelusa: subidos el 30-12-2026 con la tercera versión. El icono, `docs/listing/icon-128.png`.
 - [x] Formulario de seguridad de datos, con las respuestas de [su sección](#formulario-de-seguridad-de-datos), rellenado al publicar.
