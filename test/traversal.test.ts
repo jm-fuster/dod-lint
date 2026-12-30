@@ -129,7 +129,7 @@ test('el texto de una instancia se resuelve en el modo de donde está colocada',
     node('FRAME', { id: '7:0', name: 'Claro', fills: [solid(WHITE)], explicitVariableModes: { C3: 'light' } }, [instanceOf(main, '7:1', label('light'))]),
     node('FRAME', { id: '8:0', name: 'Oscuro', fills: [solid(WHITE)], explicitVariableModes: { C3: 'dark' } }, [instanceOf(main, '8:1', label('dark'))]),
   ]);
-  assert.deepEqual(contrast((await audit()).findings), [['I8:1;6:2', 'Oscuro / Button', 'Texto del mismo color que el fondo (Oscuro)']]);
+  assert.deepEqual(contrast((await audit()).findings), [['I8:1;6:2', 'Oscuro / Button', 'Texto del mismo color que el fondo (sobre Oscuro)']]);
 });
 
 test('el mismo texto de un componente con el mismo resultado en varias instancias sale una vez', async () => {

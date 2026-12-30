@@ -63,7 +63,7 @@
     F('effects', 'Variant=Elevated', 'COMPONENT', 'Card', 'warning', 'Shadow 0 4 12 #000000 12% is hard-coded (matches elevation/md)', 'Sombra 0 4 12 #000000 12% sin estilo (coincide con elevation/md)', { fix: applyStyle, fixTo: 'elevation/md' }),
     ...V(12, 24, 'Input', '', 'spacing', 'Input', 'COMPONENT', 'warning', 'Padding 16 is hard-coded (matches space/4)', 'Padding 16 sin token (existe space/4)', { fix: bindFloat('paddingLeft'), fixTo: 'space/4' }),
     F('spacing', 'Actions', 'FRAME', 'Card / Variant=Elevated', 'warning', 'Gap 8 is hard-coded (matches space/2)', 'Gap 8 sin token (existe space/2)', { fix: bindFloat('itemSpacing'), fixTo: 'space/2' }),
-    F('spacing', 'Chip', 'COMPONENT', 'Chip / Size=md', 'warning', 'Radius 100 is hard-coded: it’s already a pill (matches radius/full)', 'Radio 100 sin token: ya es una píldora (existe radius/full)', { fix: bindFloat('cornerRadius'), fixTo: '999 · radius/full' }),
+    F('spacing', 'Chip', 'COMPONENT', 'Chip / Size=md', 'warning', 'Radius 100 is hard-coded: it’s already a pill (matches radius/full)', 'Radio 100 sin token: ya es una píldora (existe radius/full)', { fix: { ...bindFloat('cornerRadius'), snapTo: 999 }, fixTo: 'radius/full' }),
     F('spacing', 'Variant=Elevated', 'COMPONENT', 'Card', 'error', 'Padding 10 is off the scale (nearest step: 12, space/3)', 'Padding 10 fuera de escala (paso más cercano: 12, space/3)'),
     F('text', 'Price', 'TEXT', 'Checkout / Order summary / Card / Content', 'warning', 'Text without a text style or typography variables (Inter Semi Bold 16)', 'Texto sin estilo de texto ni variables tipográficas (Inter Semi Bold 16)'),
     // Contraste: dentro de un componente, en cada modo del que dependen sus colores.
@@ -122,18 +122,15 @@
     }
     if (view === 'settings') document.querySelector('[data-action="view"][data-view="settings"]')?.click();
     if (view === 'report') document.querySelector('[data-action="view"][data-view="report"]')?.click();
-    // `focus` sube el grupo, con su categoría si la abre, hasta debajo de la cabecera fija. El hueco del final deja
-    // subir también el último grupo, que si no se quedaba a medias con una fila cortada arriba.
+    // `focus` sube el grupo hasta debajo de la cabecera fija. El hueco del final deja subir también el último, que si no se
+    // quedaba a medias con una fila cortada arriba.
     const focus = q.get('focus');
-    const head = focus && document.querySelector(`[data-action="toggle-group"][data-id="${focus}"]`);
-    if (head) {
-      const group = head.closest('.group');
-      const prev = group.previousElementSibling;
-      const target = prev && prev.classList.contains('cat') ? prev : group;
+    const group = focus && document.querySelector(`[data-action="toggle-group"][data-id="${focus}"]`)?.closest('.group');
+    if (group) {
       const body = document.querySelector('.body');
       body.insertAdjacentHTML('beforeend', `<div style="height:${body.clientHeight}px"></div>`);
       // La cabecera ya la descuenta el panel con su `scroll-padding-top`.
-      target.scrollIntoView({ block: 'start' });
+      group.scrollIntoView({ block: 'start' });
     }
     document.body.dataset.ready = '1';
   }, 50);

@@ -92,7 +92,15 @@ Para llevarlos a otro archivo, «Copiar ajustes» deja en el portapapeles un JSO
 
 ### La lista
 
-Los hallazgos se agrupan por categoría y regla. Cada fila dice arriba lo que pasa («Padding 10 fuera de escala») y debajo la capa y dónde está. Lo que explica por qué no hay corrección («3 variables coinciden») va en una línea aparte. «override», «en N instancias» y «en su instancia» son etiquetas, con la explicación al pasar el ratón. El mensaje entero sigue en el informe y en la búsqueda.
+La lista tiene tres niveles, cada uno con su forma (30-12-2026):
+
+- **La regla** es una franja: su nombre, cuántos hallazgos tiene de cada gravedad y «Corregir las N». Los recuentos van en columnas que casan de una franja a otra. Las categorías dan el orden, pero su rótulo solo sale en los ajustes y en el informe.
+- **El problema** es la única línea con marca de gravedad. Arriba dice lo que pasa («Padding 10 fuera de escala») y debajo, la capa y dónde está. Si se puede corregir, el botón dice qué variable o estilo pone. Lo que explica por qué no («3 variables coinciden») va en una línea aparte. «override», «en N instancias» y «en su instancia» son etiquetas, con la explicación al pasar el ratón. El mensaje entero sigue en el informe y en la búsqueda.
+- **Las capas** de un valor que se repite cuelgan de él, solo con su nombre y dónde están.
+
+Al bajar, los títulos de lo abierto se quedan fijos bajo los filtros, primero el de la regla y después el del valor. Así se ve de qué es cada capa, y se puede cerrar, corregir o ignorar sin volver arriba. `measureTitles` (en `src/ui/ui.ts`) mide lo que ocupa cada uno y se lo pasa a `ui.css`. Al redibujar, lo que se recorría se queda en su sitio y, si desaparece, sube lo siguiente (`keepPinned`).
+
+Con la ventana a 400 px o menos no caben las columnas: cada título lleva solo sus números, el botón se queda en la llave inglesa y cuántas corrige, y el nombre que no cabe pasa a otra línea.
 
 Errores, avisos e información se encienden y se apagan por separado, y la información empieza apagada: en la página Buttons de Material 3 eran 2.013 de 3.185 hallazgos, y tapaban los 144 errores y los 1.028 avisos. Si solo queda información, la lista dice que se cumple la Definición de hecho y cuántos hallazgos de información hay.
 
@@ -100,7 +108,7 @@ Si la capa y dónde está no caben, se recortan por partes: primero la carpeta d
 
 Una fila une dos cosas: los iguales de una misma capa (×N) y el mismo hallazgo de la misma capa en varias variantes de un set ("18 de 36 variantes · Button / Label"). Pulsar la fila selecciona todas sus capas en el lienzo, su botón de corregir las corrige todas y el ojo las ignora todas. Por debajo siguen siendo hallazgos sueltos: los recuentos, el informe y «Actualizar la lista» los cuentan uno a uno.
 
-El mismo valor en tres filas o más va en una línea: «Radio 6 fuera de escala · 392 capas en 2 páginas». Se despliega en sus capas, sin repetir el mensaje, y se corrige, se ignora o se selecciona entero (`src/ui/values.ts`). En FlySplit, las 1.776 filas de espaciado quedan en 87 líneas y las 644 de color en 43, y redibujar la lista baja de 58 a 24 ms (30-12-2026).
+El mismo valor en tres filas o más va en una línea, con cuántas capas son al lado: «Radio 6 fuera de escala», 392. Se despliega en sus capas, sin repetir el mensaje, y se corrige, se ignora o se selecciona entero (`src/ui/values.ts`). En FlySplit, las 1.776 filas de espaciado quedan en 87 líneas y las 644 de color en 43, y redibujar la lista baja de 58 a 24 ms (30-12-2026).
 
 - Se juntan por lo que dice el mensaje, sin las etiquetas de cada capa. En los hallazgos medidos en FlySplit, las capas de un mismo valor tienen todas la misma gravedad y la misma corrección.
 - Solo en las reglas en las que el mismo mensaje pide el mismo arreglo: colores, primitivas, espaciado, sombras, texto, relleno, contraste, referencias rotas y desvinculadas. «Sin descripción» o «Frame con 2 hijos sin auto layout» se resuelven capa a capa.
@@ -113,7 +121,7 @@ Las reglas activas se eligen en ajustes, arriba del todo. Antes de la primera au
 
 ### Por componente
 
-La Definición de hecho es de cada componente, así que la lista también se puede agrupar por ellos: cuántos cumplen y, de los demás, cuántas reglas cumplen y cuáles les faltan. Las cuentas están en `src/components.ts`, fuera del panel, para poder probarlas.
+La Definición de hecho es de cada componente, así que la lista también se puede agrupar por ellos: cuántos cumplen y, de los demás, cuántas reglas cumplen y cuáles les faltan. Aquí la franja es el componente, y sus reglas van de la más grave a la menos. Las cuentas están en `src/components.ts`, fuera del panel, para poder probarlas.
 
 - La auditoría apunta cada componente que recorre entero, suelto o set, y cada hallazgo lleva el suyo (`componentId`). Una variante o una capa seleccionadas sueltas no son el componente: van a «Fuera de los componentes».
 - Cumplir es lo mismo que en el veredicto de toda la lista: ni errores ni avisos vigentes, y haberlo mirado todo. Una regla que falla o que se corta en su tope queda «sin comprobar» solo en los componentes a los que afecta. Al cancelar, el que estaba a medias dice que no se ha revisado entero, y no da la cuenta de reglas.
@@ -124,12 +132,13 @@ La Definición de hecho es de cada componente, así que la lista también se pue
 
 ### Accesibilidad
 
-El panel tiene que pasar lo que el plugin pide: 4,5:1 en texto, 3:1 en marcas y bordes, y 24 px en lo que se pulsa. Revisado el 30-12-2026 en Chrome, con los colores del tema de Figma, en seis vistas y en claro y oscuro: axe-core (WCAG 2.2 A y AA, y buenas prácticas) no encuentra nada. Dentro de Figma, en oscuro, tampoco. Falta probarlo con un lector de pantalla.
+El panel tiene que pasar lo que el plugin pide: 4,5:1 en texto, 3:1 en marcas y bordes, y 24 px en lo que se pulsa. Revisado el 30-12-2026 en Chrome, con los colores del tema de Figma, en 60 estados del panel, en los dos idiomas y en claro y oscuro: axe-core (WCAG 2.2 A y AA, y buenas prácticas) solo señala el tamaño de los botones que un título fijo tapa a medias mientras se baja por la lista. Dentro de Figma, en oscuro, no encuentra nada. Falta probarlo con un lector de pantalla.
 
 - **Colores.** Los fondos y el texto principal son los de Figma. Los demás se definen en `ui.css`, porque los suyos no llegan: el botón «Auditar» se quedaba en 3:1, el texto secundario en 4:1 y el punto de aviso en 1,5:1.
 - **Gravedad.** Cada una tiene su forma además de su color: disco, triángulo, aro y, si cumple, una marca. El lector dice «Error», «Aviso» o «Info».
-- **Foco al redibujar.** El DOM se rehace entero en cada cambio. El elemento con el foco se busca otra vez por todos sus `data-*` (`src/ui/focus.ts`), así que lo que se repite en cada fila tiene que llevar su `data-key`: sin ella, corregir una fila mandaba el foco y la lista a la primera. Si la fila ya no está, el foco va a la siguiente, a su botón principal y no a «Corregir», para que otro Intro no cambie nada. Al abrir una vista va a su título, y al volver, al botón que la abrió. Al auditar, va a «Cancelar» y después a «Auditar», pero solo con el teclado: con el ratón, la barra espaciadora, que en Figma mueve el lienzo, cancelaría la auditoría. Cada vista guarda su scroll.
+- **Foco al redibujar.** El DOM se rehace entero en cada cambio. El elemento con el foco se busca otra vez por todos sus `data-*` (`src/ui/focus.ts`), así que lo que se repite en cada fila tiene que llevar su `data-key`: sin ella, corregir una fila mandaba el foco y la lista a la primera. Si la fila ya no está, el foco va a la siguiente, a su botón principal y no a «Corregir», para que otro Intro no cambie nada. Al deshacer, vuelve a la que se corrigió o se ignoró. Al abrir una vista va a su título, y al volver, al botón que la abrió. Al auditar, va a «Cancelar» y después a «Auditar», pero solo con el teclado: con el ratón, la barra espaciadora, que en Figma mueve el lienzo, cancelaría la auditoría. Cada vista guarda su scroll.
 - **Flechas.** ↑ y ↓ van por los títulos de los grupos, los valores que se repiten, los hallazgos y «Mostrar más», también desde la búsqueda y los filtros, y cada hallazgo se selecciona en el lienzo. Con la tecla pulsada, el lienzo espera 120 ms y solo va al último; si llegan varias selecciones seguidas, el sandbox deja la última (`selecting`, en `src/code.ts`).
+- **Títulos fijos.** Lo que recibe el foco nunca queda debajo de ellos (WCAG 2.4.11), ni con las flechas ni con el tabulador. Comprobado con los 3.224 hallazgos de FlySplit, a 440 y a 360 px de ancho.
 - **Anuncios.** El progreso cambia unas diez veces por segundo en pantalla, y el lector lo dice cada 10 s.
 - **Tamaño de la ventana.** La esquina se arrastra, responde a las flechas (con Mayús, de 80 en 80 px) y, al pulsarla, cambia entre 440 × 700 y 640 × 860. Figma la recorta si no cabe en la suya, así que el lector dice lo que mide y no lo que se ha pedido.
 - **Alto contraste de Windows.** Los iconos se pintan con el fondo, que ese modo quita, así que se vuelven a pintar con los colores del sistema. Probado en Chrome; que Figma lo aplique no está comprobado.

@@ -199,7 +199,7 @@ test('una máscara debajo del texto no es su fondo, y un texto que recorta no se
   place([node('FRAME', { name: 'Card', fills: [solid(WHITE)] }, [mask, text])]);
   assert.deepEqual(await messages(text), []);
   mask.isMask = false;
-  assert.deepEqual(await messages(text), ['Texto del mismo color que el fondo (mask0)']);
+  assert.deepEqual(await messages(text), ['Texto del mismo color que el fondo (sobre mask0)']);
   reset();
   const cut = node('TEXT', { name: 'Recorte', isMask: true, fills: [solid(WHITE)] });
   place([node('FRAME', { name: 'Card', fills: [solid(WHITE)] }, [cut])]);

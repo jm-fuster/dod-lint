@@ -189,12 +189,6 @@ const MARK_SHAPE = {
 /** Una marca de gravedad. Con `label`, el lector la dice; sin él, es que el texto de al lado ya lo dice. */
 const mark = (kind: keyof typeof MARK_SHAPE, label?: string) =>
   `<span class="sev-mark ${kind} ${MARK_SHAPE[kind]}" ${label ? `role="img" aria-label="${label}" title="${label}"` : 'aria-hidden="true"'}></span>`;
-/** Lo peor que hay en un grupo: no es de una fila, así que se dice de otra manera. */
-const WORST_LABEL: Record<Severity, Text> = {
-  error: { es: 'Con errores', en: 'Has errors' },
-  warning: { es: 'Con avisos', en: 'Has warnings' },
-  info: { es: 'Solo información', en: 'Info only' },
-};
 /** La marca (docs/brand.md), solo donde no hay lista. Los tonos son variables: cambian con el tema claro y oscuro de Figma. */
 const mascot = (mood: Mood) =>
   `<svg class="pelusa ${mood}" viewBox="0 0 400 400" aria-hidden="true">${pelusa({ mood, detail: 0.45, tones: ['var(--pelusa-0)', 'var(--pelusa-1)', 'var(--pelusa-2)', 'var(--pelusa-3)'] })}</svg>`;
@@ -213,7 +207,6 @@ const ICON = {
   eye: svg('<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8z"/><circle cx="8" cy="8" r="1.75"/>', 'ico sm'),
   unchecked: svg('<rect x="3" y="3" width="10" height="10" rx="2.5"/>', 'ico sm'),
   checked: svg('<rect x="3" y="3" width="10" height="10" rx="2.5"/><path d="M5.5 8.25l1.75 1.75 3.25-3.5"/>', 'ico sm'),
-  target: svg('<circle cx="8" cy="8" r="3.25"/><path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5"/>', 'ico xs'),
   locate: svg('<circle cx="8" cy="8" r="3.25"/><path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5"/>', 'ico sm'),
   eyeOff: svg('<path d="M2.5 2.5l11 11"/><path d="M6.5 4A6 6 0 0 1 8 3.75C12 3.75 14.25 8 14.25 8a11.5 11.5 0 0 1-1.85 2.45M9.6 12a6 6 0 0 1-1.6.25C4 12.25 1.75 8 1.75 8A11.6 11.6 0 0 1 4 5.2"/>', 'ico sm'),
 };
@@ -376,6 +369,7 @@ window.onmessage = (event: MessageEvent) => {
       if (msg.result === 'undone') {
         // Figma ha quitado la tanda entera: la lista vuelve a como estaba justo antes de corregir.
         state.findings = u.before;
+        focusNext = actedOn;
         flash(u.count === 1 ? tx({ es: 'Corrección deshecha', en: 'Fix undone' }) : tx({ es: `${num(u.count)} correcciones deshechas`, en: `${num(u.count)} fixes undone` }));
       } else {
         // No se sabe qué ha cambiado: la franja de arriba ofrece actualizar la lista.
@@ -448,6 +442,7 @@ window.onmessage = (event: MessageEvent) => {
         n++;
       }
       ignoredVersion++;
+      if (state.undoingIgnore) focusNext = actedOn;
       // Cuántos: se ignora la regla en la capa, y con un valor pueden ir también otros de sus capas.
       const text = msg.ignore
         ? n > 1
@@ -517,6 +512,15 @@ window.onmessage = (event: MessageEvent) => {
 /** Ignorar marca los hallazgos en su sitio, sin cambiar de lista: esto cuenta cada vez. */
 let ignoredVersion = 0;
 
+/** Cuántos hallazgos hay de cada gravedad. */
+type Counts = Record<Severity, number>;
+const SEVERITIES: Severity[] = ['error', 'warning', 'info'];
+function countBySeverity(findings: Finding[]): Counts {
+  const counts: Counts = { error: 0, warning: 0, info: 0 };
+  for (const f of findings) counts[f.severity]++;
+  return counts;
+}
+
 /** Una regla en la lista: sus hallazgos visibles, en filas. */
 interface Group {
   findings: Finding[];
@@ -524,7 +528,7 @@ interface Group {
   /** Las mismas filas, juntas las que dan el mismo valor. */
   values: Value[];
   fixable: number;
-  worst: Severity;
+  counts: Counts;
   /** Alguna fila se puede corregir: todas guardan el hueco del botón. */
   hasFixes: boolean;
 }
@@ -554,7 +558,7 @@ function visibleGroups(): Map<CheckId, Group> {
       rows,
       values: valuesOf(rows),
       fixable: findings.filter((f) => f.fix).length,
-      worst: findings.some((f) => f.severity === 'error') ? 'error' : findings.some((f) => f.severity === 'warning') ? 'warning' : 'info',
+      counts: countBySeverity(findings),
       hasFixes: rows.some((row) => row.fixes.length > 0),
     });
   }
@@ -567,6 +571,8 @@ interface ComponentGroup {
   component: ComponentInfo;
   status: ComponentStatus;
   worst: Severity;
+  /** Lo más grave de cada regla, también con los filtros puestos. */
+  worstOf: Map<CheckId, Severity>;
   /** Sus hallazgos visibles, por regla y en filas. */
   rules: Array<{ check: CheckMeta; rows: Row[]; findings: Finding[]; values: Value[] }>;
 }
@@ -612,9 +618,12 @@ function componentView(): ComponentView {
     const visible = visibleRules(all);
     const named = !q || component.name.toLowerCase().includes(q);
     if (visible.length || (!status.meets && !status.missing.length && named && !state.fixableOnly)) {
-      const active = all.filter((f) => !f.ignored);
-      const worst = active.some((f) => f.severity === 'error') ? 'error' : active.some((f) => f.severity === 'warning') ? 'warning' : 'info';
-      view.listed.push({ component, status, worst, rules: visible });
+      const worstOf = new Map<CheckId, Severity>();
+      for (const f of all) if (!f.ignored && WORST[f.severity] < WORST[worstOf.get(f.checkId) ?? 'info']) worstOf.set(f.checkId, f.severity);
+      const worst = SEVERITIES.find((s) => [...worstOf.values()].includes(s)) ?? 'info';
+      // Sus reglas, en el orden en que las dice su línea «Falta».
+      const rank = (rule: ComponentGroup['rules'][number]) => WORST[worstOf.get(rule.check.id) ?? 'info'];
+      view.listed.push({ component, status, worst, worstOf, rules: visible.sort((a, b) => rank(a) - rank(b)) });
     } else if (status.meets && named && !state.fixableOnly) view.meeting.push(component);
   }
   const rank = (g: ComponentGroup) => (g.status.meets ? 1 : 0);
@@ -953,6 +962,7 @@ function render() {
   // ajustes se abrían a la altura a la que estaba la lista.
   const prevBody = app.querySelector<HTMLElement>('.body');
   if (prevBody && painted) scrolls[painted] = prevBody.scrollTop;
+  const pinned = prevBody && painted === 'main' && state.view === 'main' ? pinnedIn(prevBody) : null;
   if (painted !== state.view && state.view !== 'main') scrolls[state.view] = 0;
   painted = state.view;
   const focus = rememberFocus();
@@ -966,15 +976,86 @@ function render() {
 
   const nextBody = app.querySelector<HTMLElement>('.body');
   if (nextBody) {
-    // Al ir con el tabulador hacia atrás, la fila enfocada quedaba debajo de la cabecera fija.
-    nextBody.style.scrollPaddingTop = `${app.querySelector<HTMLElement>('.filters')?.offsetHeight ?? 0}px`;
-    if (state.scrollToResults && state.view === 'main') {
+    measureTitles(nextBody);
+    resizing.disconnect();
+    resizing.observe(nextBody);
+    const top = state.scrollToResults && state.view === 'main';
+    if (top) {
       state.scrollToResults = false;
       scrolls.main = 0;
     }
     nextBody.scrollTop = scrolls[state.view];
+    if (pinned && !top) keepPinned(nextBody, pinned);
   }
   if (focus) restoreFocus(focus);
+}
+
+// ---------- Títulos fijos ----------
+// Al bajar por la lista se quedan arriba, uno debajo de otro, los filtros, el título del grupo abierto y el del valor
+// abierto. El sitio de cada uno depende de lo que miden los de encima, que cambia con el ancho y con los avisos.
+
+const OPEN = ".group[data-open='true'], .value[data-open='true']";
+
+/**
+ * Mide los títulos fijos y la columna de botones, y se lo dice a ui.css. Con sus decimales: con la pantalla al 150 %, un
+ * borde de 1 px mide menos.
+ */
+function measureTitles(body: HTMLElement) {
+  const sizes: Array<[box: HTMLElement, name: string, px: number]> = [
+    [app, '--filters', body.querySelector('.filters')?.getBoundingClientRect().height ?? 0],
+    [app, '--fix-col', Math.max(0, ...Array.from(body.querySelectorAll('.fix-col > button'), (b) => b.getBoundingClientRect().width))],
+  ];
+  for (const box of Array.from(body.querySelectorAll<HTMLElement>(OPEN))) sizes.push([box, box.matches('.value') ? '--value-title' : '--title', box.firstElementChild!.getBoundingClientRect().height]);
+  // Se lee todo antes de escribir nada, y se escribe solo lo que cambia: cada cambio recalcula la lista entera.
+  const changed = sizes.filter(([box, name, px]) => getComputedStyle(box).getPropertyValue(name).trim() !== `${px}px`);
+  for (const [box, name, px] of changed) box.style.setProperty(name, `${px}px`);
+}
+// Al estirar la ventana desde la esquina no se redibuja nada.
+const resizing = new ResizeObserver(([entry]) => measureTitles(entry.target as HTMLElement));
+
+/** Dónde empieza y cuánto mide lo que tiene el título fijo, y adónde ir si desaparece. */
+interface Pinned {
+  places: string[];
+  top: number;
+  height: number;
+}
+
+const titleOf = (box: Element) => selectorFor(box.querySelector('.group-toggle, .value-toggle, .finding'));
+/** ¿Asoma por debajo de lo que tiene fijo encima: los filtros o, si es un valor, el título de su grupo? */
+function inSight(box: Element): boolean {
+  const above = box.matches('.value') ? box.closest('.group')!.firstElementChild! : app.querySelector('.filters')!;
+  return box.getBoundingClientRect().bottom > above.getBoundingClientRect().bottom;
+}
+
+/** Lo abierto que se está recorriendo, con su título fijo arriba: el valor o, si no, el grupo. */
+function pinnedIn(body: HTMLElement): Pinned | null {
+  for (const box of Array.from(body.querySelectorAll<HTMLElement>(OPEN)).reverse()) {
+    const { top, height } = box.getBoundingClientRect();
+    if (box.firstElementChild!.getBoundingClientRect().top - top < 2 || !inSight(box)) continue;
+    const group = box.closest('.group')!;
+    const lines = Array.from(box.parentElement!.children);
+    const groups = Array.from(body.querySelectorAll('.group'));
+    const near = [...(box === group ? [] : [box, ...neighbours(lines, lines.indexOf(box))]), group, ...neighbours(groups, groups.indexOf(group))];
+    return { places: near.flatMap(titleOf), top, height };
+  }
+  return null;
+}
+
+/**
+ * Tras redibujar, lo que se estaba recorriendo sigue en su sitio. Si se ha cerrado, corregido o ignorado desde su título
+ * fijo, o si con otro filtro ya no llega hasta aquí, sube él o lo que ocupe su lugar. Si no, la lista daba un salto.
+ */
+function keepPinned(body: HTMLElement, { places, top, height }: Pinned) {
+  const [first, ...rest] = places;
+  const boxAt = (place: string) => body.querySelector(place)?.closest<HTMLElement>('.finding-row, .value, .group');
+  const same = boxAt(first);
+  if (same?.dataset.open === 'true') {
+    const now = same.getBoundingClientRect();
+    body.scrollTop += now.top - top;
+    // Entero, puede quedar justo debajo de los filtros si crecen con un aviso: sigue en su sitio.
+    if (now.height >= height || inSight(same)) return;
+  }
+  (same ?? rest.map(boxAt).find(Boolean))?.scrollIntoView({ block: 'start' });
 }
 
 // ---------- Foco ----------
@@ -987,9 +1068,13 @@ interface FocusMemory {
   selectors: string[];
   /** Dónde estaba el cursor, en un campo de texto. */
   caret: number | null;
+  /** Cambia de sitio a propósito: hay que llevarlo a la vista. */
+  moved: boolean;
 }
-/** Adónde va el foco en el próximo redibujado, en vez de quedarse donde estaba: al cambiar de vista. */
+/** Adónde va el foco en el próximo redibujado, en vez de quedarse donde estaba: al cambiar de vista y al deshacer. */
 let focusNext: string[] | null = null;
+/** La línea de lo último que se corrigió o se ignoró: al deshacerlo, el foco vuelve a ella. */
+let actedOn: string[] = [];
 /** El último sitio con el foco fuera del aviso de abajo: ahí vuelve cuando el aviso se va. */
 let lastFocus: string[] = [];
 /** El foco que se perdió al redibujar con el foco en Figma: vuelve a su sitio cuando se vuelve al plugin. */
@@ -1031,13 +1116,14 @@ function placesFor(active: HTMLElement): string[] {
 function rememberFocus(): FocusMemory | null {
   const wanted = focusNext;
   focusNext = null;
-  if (wanted) return { selectors: wanted, caret: null };
   const active = document.activeElement;
+  const inside = active instanceof HTMLElement && app.contains(active);
+  const selectors = !inside ? [] : active.closest('.toast') ? [...selectorFor(active), ...lastFocus] : placesFor(active);
+  if (wanted) return { selectors: [...wanted, ...selectors], caret: null, moved: true };
   // Redibujado otra vez sin que haya vuelto el foco al plugin: sigue pendiente el de antes.
-  if (!(active instanceof HTMLElement) || !app.contains(active)) return focusLater;
-  const selectors = active.closest('.toast') ? [...selectorFor(active), ...lastFocus] : placesFor(active);
+  if (!inside) return focusLater;
   const caret = active instanceof HTMLInputElement && active.type === 'text' ? active.selectionStart : null;
-  return { selectors, caret };
+  return { selectors, caret, moved: false };
 }
 
 function restoreFocus(memory: FocusMemory) {
@@ -1053,7 +1139,7 @@ function restoreFocus(memory: FocusMemory) {
     const el = app.querySelector<HTMLElement>(selector);
     if (!el || el.matches(':disabled')) continue;
     el.focus({ preventScroll: true });
-    if (i > 0 && !byPointer) el.scrollIntoView({ block: 'nearest' });
+    if ((i > 0 || memory.moved) && !byPointer) el.scrollIntoView({ block: 'nearest' });
     else if (i === 0 && memory.caret !== null && el instanceof HTMLInputElement) el.setSelectionRange(memory.caret, memory.caret);
     return;
   }
@@ -1311,7 +1397,7 @@ function skippedContrastText(r: NonNullable<State['results']>): string {
  */
 function shrinkable(group: string, set: string, layer: string): string {
   // Un espacio al principio de una parte se perdería al principio de su caja: va como espacio duro.
-  const part = (cls: string, text: string) => (text ? `<span class="${cls}">${esc(text.replace(/^ /, ' '))}</span>` : '');
+  const part = (cls: string, text: string) => (text ? `<span class="${cls}"><bdi>${esc(text.replace(/^ /, ' '))}</bdi></span>` : '');
   return part('group', group) + part('set', set) + part('layer', layer);
 }
 
@@ -1347,18 +1433,26 @@ function alsoIgnored(row: Row): number {
   return total - row.findings.length;
 }
 
+/** Lo que explica un hallazgo debajo de su mensaje, sin lo que ya dice su botón de corregir. */
+function notesOf(parts: ReturnType<typeof splitMessage>, fixer: { label: string } | null, fixTo?: string): string[] {
+  const notes = parts.notes.filter((note) => !(fixer && fixTo && note.includes(fixTo)));
+  return parts.arrow && !fixer ? [`→ ${parts.arrow}`, ...notes] : notes;
+}
+/** Caben dos líneas: entera, al pasar el ratón. */
+const renderNote = (notes: string[]) => (notes.length ? `<span class="note" title="${esc(notes.join(' · '))}">${esc(notes.join(' · '))}</span>` : '');
+/** El nombre de un botón de corregir: lleva lo que se lee en él, para quien lo pulsa con la voz, y de qué hallazgo es. */
+const fixName = (label: string, title: string, about: string) => `${title.includes(label) ? '' : `${label}. `}${title}: ${about}`;
+
 /** Un valor que se repite en varias capas: cuántas son y, si se abre, cuáles. */
 function renderValue(value: Value): string {
   rowIndex.set(value.key, value);
   const f = value.finding;
   const parts = splitMessage(f.message);
-  const notes = [...(parts.arrow ? [`→ ${parts.arrow}`] : []), ...parts.notes];
   const open = state.open.has(value.key);
   const shown = state.shown.get(value.key) ?? PAGE_SIZE;
   const n = value.nodeIds.length;
-  const layers = n === 1 ? tx({ es: '1 capa', en: '1 layer' }) : tx({ es: `${num(n)} capas`, en: `${num(n)} layers` });
   const pages = new Set(value.findings.map((x) => x.pageId)).size;
-  const detail = [pages > 1 ? tx({ es: ` en ${pages} páginas`, en: ` on ${pages} pages` }) : '', ...notes.map((note) => ` · ${note}`)].join('');
+  const layers = `${layersText(n)}${pages > 1 ? tx({ es: ` en ${pages} páginas`, en: ` on ${pages} pages` }) : ''}`;
   const theseLayers = n === 1 ? tx({ es: 'esta capa', en: 'this layer' }) : tx({ es: `estas ${num(n)} capas`, en: `these ${num(n)} layers` });
   const more = alsoIgnored(value);
   const ignoreLabel = state.showIgnored
@@ -1372,20 +1466,22 @@ function renderValue(value: Value): string {
       : tx({ es: ` (con otros ${num(more)} hallazgos suyos)`, en: ` (with ${num(more)} other findings on them)` });
   const selectLabel = n === 1 ? tx({ es: 'Seleccionar la capa en el lienzo', en: 'Select the layer on canvas' }) : tx({ es: `Seleccionar las ${num(n)} capas en el lienzo`, en: `Select the ${num(n)} layers on canvas` });
   const fixes = state.showIgnored ? 0 : value.fixes.length;
-  const fixText = fixes > 1 ? tx({ es: `Corregir las ${num(fixes)}`, en: `Fix all ${num(fixes)}` }) : tx({ es: 'Corregir 1', en: 'Fix 1' });
-  // Los lados de un padding cambian de una capa a otra: aquí no se dice cuántos.
+  // El botón dice qué va a poner; en cuántas capas, su descripción y la píldora de al lado. Los lados de un padding
+  // cambian de una capa a otra: aquí no se dice cuántos.
   const first = value.fixes[0]?.fix;
-  const fixTitle = fixes ? `${fixText}: ${fixLabel(first.kind === 'bind-float' ? { ...first, fields: undefined } : first, f.fixTo).title}` : '';
+  const fixer = fixes ? fixLabel(first.kind === 'bind-float' ? { ...first, fields: undefined } : first, f.fixTo) : null;
+  const fixTitle = fixer ? `${fixes > 1 ? tx({ es: `Corregir las ${num(fixes)}`, en: `Fix all ${num(fixes)}` }) : tx({ es: 'Corregir 1', en: 'Fix 1' })}: ${fixer.title}` : '';
+  const notes = notesOf(parts, fixer, f.fixTo);
   const about = esc(parts.title);
   const key = esc(value.key);
   const left = value.rows.length - shown;
   return `<div class="value" role="listitem" data-open="${open}"><div class="value-head"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
       ${ICON.chevron}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
-      <span><span class="msg">${about}</span><span class="note" title="${esc(layers + detail)}"><b>${layers}</b>${esc(detail)}</span></span></button>
+      <span><span class="msg">${about}</span>${renderNote(notes)}</span><span class="pill" role="img" aria-label="${layers}" title="${layers}">${num(n)}</span></button>
       <span class="row-actions"><button class="icon-btn" data-action="select-value" data-key="${key}" title="${selectLabel}" aria-label="${selectLabel}: ${about}">${ICON.locate}</button>
       <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}${others}" aria-label="${ignoreLabel}${others}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      <span class="fix-slot">${fixes ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixTitle)}: ${about}">${ICON.fix}<span>${fixText}</span></button>` : ''}</span></span></div>
-      ${open ? rowList(value.rows.slice(0, shown).map((row) => renderRow(row, undefined, true))) + (left > 0 ? renderMore(value.key, left) : '') : ''}</div>`;
+      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, parts.title))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>
+      ${open ? `<div class="layers">${rowList(value.rows.slice(0, shown).map((row) => renderRow(row, undefined, true)))}${left > 0 ? renderMore(value.key, left) : ''}</div>` : ''}</div>`;
 }
 
 const renderLine = (line: Value | Row, within?: ComponentInfo) => (isValue(line) ? renderValue(line) : renderRow(line, within));
@@ -1403,9 +1499,7 @@ function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
   const n = row.fixes.length;
   const parts = splitMessage(f.message);
   const fixer = canFix ? fixLabel(row.fixes[0].fix, f.fixTo) : null;
-  // Lo que ya dice el botón de corregir no se repite debajo.
-  const notes = parts.notes.filter((note) => !(fixer && f.fixTo && note.includes(f.fixTo)));
-  if (parts.arrow && !fixer) notes.unshift(`→ ${parts.arrow}`);
+  const notes = notesOf(parts, fixer, f.fixTo);
   // La misma capa en varias variantes: en cuántas de sus variantes sale, delante para que no se corte, y
   // el set y la capa. Si no, la capa y dónde está.
   const v = row.variants > 1 ? f.variantOf : undefined;
@@ -1425,12 +1519,13 @@ function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
     const route = within ? pathInside(f, within) : `${state.results!.scope === 'file' ? `${f.pageName} / ` : ''}${f.path}`;
     const inWord = tx({ es: 'en', en: 'in' });
     const [head, tail] = lastStep(route);
-    place = `<b class="name">${esc(f.nodeName)}</b>${route ? `<span class="fixed">${inWord}</span><span class="mid">${shrinkable(head, '', tail)}</span>` : ''}`;
+    // Se distinguen por el tono; el lector los oye con su «en».
+    place = `<b class="name">${esc(f.nodeName)}</b>${route ? `<span class="sr-only"> ${inWord} </span><span class="mid">${shrinkable(head, '', tail)}</span>` : ''}`;
     placeText = route ? `${f.nodeName} ${inWord} ${route}` : f.nodeName;
   }
   const flags = [...parts.flags, ...(f.anchored ? [ANCHORED] : [])].map((flag) => `<span class="flag" title="${esc(tx(flag.title))}">${esc(tx(flag.label))}</span>`).join('');
   const fixTitle = fixer ? (n > 1 ? tx({ es: `Corregir las ${n} de esta fila: `, en: `Fix the ${n} in this row: ` }) : '') + fixer.title : '';
-  const times = !v && row.findings.length > 1 ? `<span class="times">×${row.findings.length}</span>` : '';
+  const times = !v && row.findings.length > 1 ? `<span class="pill">×${row.findings.length}</span>` : '';
   const ignoreLabel = state.showIgnored
     ? tx({ es: 'Dejar de ignorar', en: 'Stop ignoring' })
     : isPlacedKey(f.ignoreKey)
@@ -1442,20 +1537,50 @@ function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
   const current = state.active === row.key;
   // El nombre de cada botón dice de qué fila es: con el mismo en todas, el lector no las distingue.
   const about = `${v ? placeText : f.nodeName}, ${parts.title}`;
-  // El nombre lleva lo que se lee en el botón, para quien lo pulsa con la voz.
-  const fixName = fixer ? `${fixTitle.includes(fixer.label) ? '' : `${fixer.label}. `}${fixTitle}: ${about}` : '';
   if (brief) {
     return `<div class="finding-row brief${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
       <span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span><span class="side">${times}</span></button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName)}">${ICON.fix}</button>` : ''}</span></div>`;
+      ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}</button>` : ''}</span></div>`;
   }
   return `<div class="finding-row${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
       ${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
-      <span><span class="msg">${esc(parts.title)}${flags}</span><span class="where" title="${esc(placeText)}">${ICON.target}<span class="place">${place}</span></span>${notes.length ? `<span class="note">${esc(notes.join(' · '))}</span>` : ''}</span>
+      <span><span class="msg">${esc(parts.title)}${flags}</span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span></span>${renderNote(notes)}</span>
       <span class="side">${times}</span></button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName)}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>`;
+      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>`;
+}
+
+const countText = (s: Severity, n: number) =>
+  ({
+    error: n === 1 ? tx({ es: '1 error', en: '1 error' }) : tx({ es: `${num(n)} errores`, en: `${num(n)} errors` }),
+    warning: n === 1 ? tx({ es: '1 aviso', en: '1 warning' }) : tx({ es: `${num(n)} avisos`, en: `${num(n)} warnings` }),
+    info: tx({ es: `${num(n)} de información`, en: `${num(n)} info` }),
+  })[s];
+
+/** Lo que llevan los títulos de una lista: cuántos hay de cada gravedad, y si la regla se cortó en su tope. */
+interface Tally {
+  counts: Counts;
+  cut?: boolean;
+}
+const tallyText = ({ counts, cut }: Tally, s: Severity) => (counts[s] ? `${num(counts[s])}${cut ? '+' : ''}` : '');
+
+/**
+ * Las columnas de recuentos de una lista, que casan de un título a otro: solo las gravedades que salen en alguno, cada
+ * una con el ancho de su número más largo. `attrs` va en la lista, que los guarda.
+ */
+function columnsOf(list: Tally[]): { shown: Severity[]; attrs: string } {
+  const shown = SEVERITIES.filter((s) => list.some((t) => t.counts[s]));
+  const widths = shown.map((s) => `--w-${s}:${Math.max(...list.map((t) => tallyText(t, s).length))}ch`).join(';');
+  return { shown, attrs: `data-columns="${shown.length}" style="${widths}"` };
+}
+
+/** Los recuentos de un título. El lector los oye en una frase. */
+function renderTally(tally: Tally, shown: Severity[]): string {
+  const cut = tally.cut ? tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' }) : '';
+  const said = shown.filter((s) => tally.counts[s]).map((s) => countText(s, tally.counts[s])).join(', ');
+  const cells = shown.map((s) => `<span class="n ${s}">${tally.counts[s] ? mark(s) + tallyText(tally, s) : ''}</span>`).join('');
+  return `<span class="tally" role="img" aria-label="${said}${cut ? `. ${cut}` : ''}"${cut ? ` title="${cut}"` : ''}>${cells}</span>`;
 }
 
 /** El botón que corrige todo lo que se ve de una regla o, con `group`, lo de esa regla en un componente. */
@@ -1463,8 +1588,9 @@ function renderFixAll(check: CheckMeta, fixable: number, group?: string): string
   const title = group === undefined
     ? tx({ es: 'Aplica todas las correcciones seguras de esta regla', en: 'Apply all of this rule’s safe fixes' })
     : tx({ es: 'Aplica aquí todas las correcciones seguras de esta regla', en: 'Apply all of this rule’s safe fixes here' });
-  const label = fixable > 1 ? tx({ es: `Corregir las ${num(fixable)}`, en: `Fix all ${num(fixable)}` }) : tx({ es: 'Corregir 1', en: 'Fix 1' });
-  return `<button class="fix-btn" data-action="fix" data-id="${check.id}"${group === undefined ? '' : ` data-group="${esc(group)}"`} title="${title}" aria-label="${esc(`${label}: ${tx(check.title)}`)}">${ICON.fix}${label}</button>`;
+  const verb = fixable > 1 ? tx({ es: 'Corregir las', en: 'Fix all' }) : tx({ es: 'Corregir', en: 'Fix' });
+  const label = `${verb} ${num(fixable)}`;
+  return `<button class="fix-btn" data-action="fix" data-id="${check.id}"${group === undefined ? '' : ` data-group="${esc(group)}"`} title="${title}" aria-label="${esc(`${label}: ${tx(check.title)}`)}">${ICON.fix}<span><span class="verb">${verb} </span>${num(fixable)}</span></button>`;
 }
 
 const componentsText = (n: number) => (n === 1 ? tx({ es: '1 componente', en: '1 component' }) : tx({ es: `${num(n)} componentes`, en: `${num(n)} components` }));
@@ -1479,22 +1605,40 @@ function pendingTexts(component: ComponentInfo, status: ComponentStatus): string
   return out;
 }
 
+/** Lo mismo debajo de su nombre, con la gravedad de cada regla delante: de ella sale el orden de la lista. */
+function renderPending({ component, status, worstOf }: ComponentGroup): string {
+  const texts = pendingTexts(component, status);
+  if (!texts.length) return '';
+  const severity = (c: CheckMeta) => worstOf.get(c.id)!;
+  const missing = orderedChecks()
+    .filter((c) => status.missing.includes(c.id))
+    .sort((a, b) => WORST[severity(a)] - WORST[severity(b)])
+    .map((c) => `&ensp;<span>${mark(severity(c), tx(SEVERITY_LABEL[severity(c)]))} ${esc(tx(c.title))}</span>`);
+  const lines = texts.map(esc);
+  if (missing.length) lines[0] = tx({ es: 'Falta:', en: 'To do:' }) + missing.join('');
+  return `<span class="pending" title="${esc(texts.join('. '))}">${lines.join('. ')}</span>`;
+}
+
 /** Los hallazgos de un componente, o los de fuera de ellos, por regla. */
 function renderComponentRules(rules: ComponentGroup['rules'], group: string, within?: ComponentInfo): string {
   let left = state.shown.get(group) ?? PAGE_SIZE;
   const listed = rules.map((r) => ({ ...r, lines: linesOf(r.rows, r.values, (key) => state.open.has(key), valueSizes) }));
   const more = listed.reduce((n, r) => n + r.lines.length, 0) - left;
+  // En un componente son pocos y están a la vista; fuera, el título de cada regla dice cuántos.
+  const columns = columnsOf(within ? [] : listed.map((r) => ({ counts: countBySeverity(r.findings) })));
   const html = listed
     .map(({ check, rows, findings, lines }) => {
       if (left <= 0) return '';
       const visible = lines.slice(0, left);
       left -= visible.length;
-      const fixable = check.fixable ? findings.filter((f) => f.fix).length : 0;
-      return `<div class="${rows.some((row) => row.fixes.length) ? 'with-fixes' : ''}"><div class="rule-head"><h4>${esc(tx(check.title))}</h4><span class="n">${num(findings.length)}</span><span class="spacer"></span>${fixable ? renderFixAll(check, fixable, group) : ''}</div>
+      const withFixes = rows.filter((row) => row.fixes.length).length;
+      // Con una sola fila que corregir, ya está su botón.
+      const fixable = check.fixable && withFixes > 1 ? findings.filter((f) => f.fix).length : 0;
+      return `<div class="${withFixes ? 'with-fixes' : ''}"><div class="rule-head"><h4 class="title">${esc(tx(check.title))}</h4>${within ? '' : renderTally({ counts: countBySeverity(findings) }, columns.shown)}${within && !fixable ? '' : `<span class="fix-col">${fixable ? renderFixAll(check, fixable, group) : ''}</span>`}</div>
           ${rowList(visible.map((line) => renderLine(line, within)))}</div>`;
     })
     .join('');
-  return html + (more > 0 ? renderMore(group, more) : '');
+  return `<div ${columns.attrs}>${html}${more > 0 ? renderMore(group, more) : ''}</div>`;
 }
 
 /** El nombre de un componente: si no cabe, se recorta antes la carpeta que lo agrupa. */
@@ -1517,37 +1661,44 @@ function renderComponents(): string {
   };
   const listed = view.listed
     .slice(0, shown('components'))
-    .map(({ component: c, status, worst, rules }) => {
+    .map((g) => {
+      const { component: c, status, rules } = g;
       const open = state.open.has(c.id) && rules.length > 0;
       // Sin haberlo visto entero, la cuenta diría que cumple reglas que no se saben.
-      const score = c.partial ? '' : tx({ es: `${status.met} de ${rulesOn} reglas`, en: `${status.met} of ${rulesOn} rules` });
       const scoreTitle = tx({ es: `Cumple ${status.met} de las ${rulesOn} reglas activas`, en: `Meets ${status.met} of the ${rulesOn} active rules` });
-      const pending = pendingTexts(c, status).join('. ');
+      const score = c.partial
+        ? ''
+        : `<span class="score" role="img" aria-label="${scoreTitle}" title="${scoreTitle}">${status.meets ? mark('met') : `<i style="--met:${Math.round((status.met / rulesOn) * 100)}%"></i>`}${status.met}/${rulesOn}</span>`;
       return `<div class="group component" data-open="${open}">
           <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${esc(c.id)}" aria-expanded="${open}" ${rules.length ? '' : 'disabled'}>
-            ${ICON.chevron}${status.meets ? mark('met', tx({ es: 'Cumple', en: 'Meets' })) : status.missing.length ? mark(worst, tx(WORST_LABEL[worst])) : mark('info')}<span class="about"><span class="line">${componentName(c)}${score ? `<span class="n" title="${scoreTitle}">${score}</span>` : ''}</span>${pending ? `<span class="pending" title="${esc(pending)}">${esc(pending)}</span>` : ''}</span></button></h3>${locate(c)}</div>
-          ${open ? renderComponentRules(rules, c.id, c) : ''}</div>`;
+            ${ICON.chevron}<span class="about">${componentName(c)}${renderPending(g)}</span>${score}</button></h3>${locate(c)}</div>
+          ${open ? `<div class="group-body">${renderComponentRules(rules, c.id, c)}</div>` : ''}</div>`;
     })
     .join('');
-  const outsideCount = view.outside.reduce((n, g) => n + g.findings.length, 0);
-  const outsideOpen = state.open.has(OUTSIDE);
-  const outside = outsideCount
-    ? `<h2 class="cat">${tx({ es: 'Fuera de los componentes', en: 'Outside components' })}</h2><div class="group" data-open="${outsideOpen}">
-        <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${OUTSIDE}" aria-expanded="${outsideOpen}">${ICON.chevron}<span class="title">${tx({ es: 'Pantallas y otras capas', en: 'Screens and other layers' })}</span><span class="n">${num(outsideCount)}</span></button></h3></div>
-        ${outsideOpen ? renderComponentRules(view.outside, OUTSIDE) : ''}</div>`
-    : '';
-  const meetingOpen = state.open.has(MEETING);
-  const meeting = view.meeting.length
-    ? `<h2 class="cat">${tx({ es: 'Terminados', en: 'Done' })}</h2><div class="group" data-open="${meetingOpen}">
-        <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${MEETING}" aria-expanded="${meetingOpen}">${ICON.chevron}${mark('met')}<span class="title">${tx({ es: 'Cumplen todas las reglas', en: 'Meet every rule' })}</span><span class="n">${num(view.meeting.length)}</span></button></h3></div>
-        ${meetingOpen ? rowList(view.meeting.slice(0, shown(MEETING)).map((c) => `<div class="met-row" role="listitem">${componentName(c)}${locate(c)}</div>`)) + more(MEETING, view.meeting.length) : ''}</div>`
-    : '';
+  /** Un grupo que no es un componente: los que ya cumplen, o lo de fuera de ellos. */
+  const other = (id: string, title: string, tally: string, body: () => string) => {
+    const open = state.open.has(id);
+    return `<div class="group" data-open="${open}"><div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${id}" aria-expanded="${open}">${ICON.chevron}<span class="title">${title}</span>${tally}</button></h3></div>
+        ${open ? `<div class="group-body">${body()}</div>` : ''}</div>`;
+  };
+  const outsideTally = { counts: countBySeverity(view.outside.flatMap((g) => g.findings)) };
+  const outsideColumns = columnsOf([outsideTally]);
+  const others = [
+    view.outside.length
+      ? other(OUTSIDE, tx({ es: 'Fuera de los componentes', en: 'Outside components' }), renderTally(outsideTally, outsideColumns.shown), () => renderComponentRules(view.outside, OUTSIDE))
+      : '',
+    view.meeting.length
+      ? other(MEETING, tx({ es: 'Cumplen todas las reglas', en: 'Meet every rule' }), `<span class="tally" role="img" aria-label="${componentsText(view.meeting.length)}"><span class="n">${mark('met')}${num(view.meeting.length)}</span></span>`, () =>
+          rowList(view.meeting.slice(0, shown(MEETING)).map((c) => `<div class="met-row" role="listitem">${componentName(c)}${locate(c)}</div>`)) + more(MEETING, view.meeting.length),
+        )
+      : '',
+  ].join('');
   const summary = tx({
     es: `${num(view.met)} de ${componentsText(view.total)} ${view.met === 1 ? 'cumple' : 'cumplen'} la Definición de hecho`,
     en: `${num(view.met)} of ${componentsText(view.total)} ${view.met === 1 ? 'meets' : 'meet'} the Definition of Done`,
   });
-  const none = listed || outside || meeting ? '' : `<div class="ok"><span class="muted">${tx({ es: 'Ningún componente con estos filtros.', en: 'No components match these filters.' })}</span></div>`;
-  return `<h2 class="summary">${summary}</h2>${listed}${more('components', view.listed.length)}${outside}${meeting}${none}`;
+  const none = listed || others ? '' : `<div class="ok"><span class="muted">${tx({ es: 'Ningún componente con estos filtros.', en: 'No components match these filters.' })}</span></div>`;
+  return `<h2 class="summary">${summary}</h2>${listed ? `<div class="groups">${listed}${more('components', view.listed.length)}</div>` : ''}${others ? `<div class="groups" ${outsideColumns.attrs}>${others}</div>` : ''}${none}`;
 }
 
 function renderResults(): string {
@@ -1631,35 +1782,28 @@ function renderResults(): string {
   const foot = notes.length ? `<div class="notes">${notes.join(' ')}</div>` : '';
   if (byComponentNow()) return `${filters}${renderComponents()}${foot}`;
 
-  let lastCat = '';
   const visible = visibleGroups();
-  const groups = orderedChecks()
-    .map((c) => {
-      const group = visible.get(c.id);
-      if (!group) return '';
-      const { findings: fs, rows, values, fixable, worst } = group;
-      const open = state.open.has(c.id);
-      const shown = state.shown.get(c.id) ?? PAGE_SIZE;
-      const truncated = r.truncated.includes(c.id);
-      const cat = tx(CATEGORIES[c.category]);
-      const catHead = cat !== lastCat ? `<h2 class="cat">${cat}</h2>` : '';
-      lastCat = cat;
-      const fixBtn =
-        c.fixable && fixable && !state.showIgnored
-          ? renderFixAll(c, fixable)
-          : '';
-      // Si alguna fila de la regla se puede corregir, todas guardan el hueco del botón: así los ojos quedan en columna.
-      const withFixes = !state.showIgnored && group.hasFixes;
-      const lines = open ? linesOf(rows, values, (key) => state.open.has(key), valueSizes) : [];
-      const items = open ? rowList(lines.slice(0, shown).map((line) => renderLine(line))) + (lines.length > shown ? renderMore(c.id, lines.length - shown) : '') : '';
-      return `${catHead}<div class="group${withFixes ? ' with-fixes' : ''}" data-open="${open}">
-          <div class="group-head"><h3><button class="group-toggle" data-action="toggle-group" data-id="${c.id}" aria-expanded="${open}">
-            ${ICON.chevron}${mark(worst, tx(WORST_LABEL[worst]))}<span class="title">${esc(tx(c.title))}</span><span class="n"${truncated ? ` title="${tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' })}"` : ''}>${num(fs.length)}${truncated ? '+' : ''}</span></button></h3>${fixBtn}</div>
-          ${items}</div>`;
-    })
-    .join('');
-  const none = groups ? '' : `<div class="ok"><span class="muted">${tx({ es: 'Ningún hallazgo con estos filtros.', en: 'No findings match these filters.' })}</span></div>`;
-  return `${filters}${groups}${none}${foot}`;
+  const listed = orderedChecks().flatMap((check) => {
+    const group = visible.get(check.id);
+    return group ? [{ check, group, tally: { counts: group.counts, cut: r.truncated.includes(check.id) }, fixable: check.fixable && !state.showIgnored ? group.fixable : 0 }] : [];
+  });
+  if (!listed.length) return `${filters}<div class="ok"><span class="muted">${tx({ es: 'Ningún hallazgo con estos filtros.', en: 'No findings match these filters.' })}</span></div>${foot}`;
+  const columns = columnsOf(listed.map((l) => l.tally));
+  const fixColumn = listed.some((l) => l.fixable);
+  const groups = listed.map(({ check, group, tally, fixable }) => {
+    const { id } = check;
+    const title = esc(tx(check.title));
+    const open = state.open.has(id);
+    const shown = state.shown.get(id) ?? PAGE_SIZE;
+    // Si alguna fila de la regla se puede corregir, todas guardan el hueco del botón: así los ojos quedan en columna.
+    const withFixes = !state.showIgnored && group.hasFixes;
+    const lines = open ? linesOf(group.rows, group.values, (key) => state.open.has(key), valueSizes) : [];
+    return `<div class="group${withFixes ? ' with-fixes' : ''}" data-open="${open}">
+        <div class="group-head"><h2><button class="group-toggle" data-action="toggle-group" data-id="${id}" aria-expanded="${open}">
+          ${ICON.chevron}<span class="title" title="${title}">${title}</span>${renderTally(tally, columns.shown)}</button></h2>${fixColumn ? `<span class="fix-col">${fixable ? renderFixAll(check, fixable) : ''}</span>` : ''}</div>
+        ${open ? `<div class="group-body">${rowList(lines.slice(0, shown).map((line) => renderLine(line)))}${lines.length > shown ? renderMore(id, lines.length - shown) : ''}</div>` : ''}</div>`;
+  });
+  return `${filters}<div class="groups" ${columns.attrs}>${groups.join('')}</div>${foot}`;
 }
 
 function renderSettings(): string {
@@ -1943,6 +2087,7 @@ function bindAction(el: HTMLElement) {
     // El segundo clic de un doble clic cae en lo que la vista pone en su sitio: la fila de debajo de una corregida,
     // o «Cancelar» donde estaba «Auditar». Ninguna acción cuenta más que el primero.
     if (ev.detail > 1) return;
+    if (action === 'fix' || action === 'fix-row' || action === 'ignore') actedOn = selectorFor(el.closest('.finding-row, .value-head, .group')?.querySelector('.finding, .value-toggle, .group-toggle'));
     switch (action) {
       case 'scope':
         state.scope = el.dataset.scope as Scope;

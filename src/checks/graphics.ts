@@ -335,7 +335,7 @@ export const graphicsCheck: Check = {
     const { fg, bg, part } = worst;
     // Un icono que no se ve no es un matiz: suele ser un color escrito a mano que no cambia con el modo.
     if (part === 'icon' && colorEq(fg, bg.color)) {
-      const message = ctx.tx({ es: `Icono del mismo color que el fondo${inMode} (${bg.source})`, en: `Icon is the same color as its background${inMode} (${bg.source})` });
+      const message = ctx.tx({ es: `Icono del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Icon is the same color as its background${inMode} (on ${bg.source})` });
       return [ctx.finding(node, page, this.meta, message + also, { severity: 'error' })];
     }
     const what = ctx.tx(PART[part]);

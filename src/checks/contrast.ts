@@ -441,7 +441,7 @@ export const contrastCheck: Check = {
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { bg, ratio } = worst;
     if (colorEq(worst.fg, bg.color)) {
-      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto del mismo color que el fondo${inMode} (${bg.source})`, en: `Text is the same color as its background${inMode} (${bg.source})` }) + also)];
+      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Text is the same color as its background${inMode} (on ${bg.source})` }) + also)];
     }
     // WCAG 1.4.3 exime al texto de componentes inactivos; se informa sin penalizar.
     const disabled = ctx.inDisabledState(node);

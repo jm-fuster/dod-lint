@@ -78,7 +78,7 @@ test('un icono del mismo color que su fondo es un error, con el modo en el que d
   useVariables([collection('S', 'Semantic', ['Claro', 'Oscuro'])], [color('icon', 'icon/plant', 'S', { Claro: INK, Oscuro: FAINT })]);
   const plant = node('INSTANCE', { name: 'icon', ...box(24) }, [vector(INK, { fills: [solid(INK, { boundVariables: { color: alias('icon') } })] })]);
   const { findings } = await run([node('COMPONENT', { name: 'Card', ...box(320, 200), fills: [solid(FAINT)] }, [plant])]);
-  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['error', 'Icono del mismo color que el fondo en Oscuro (Card)']]);
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['error', 'Icono del mismo color que el fondo en Oscuro (sobre Card)']]);
 });
 
 test('no son iconos: un trazado sin nombre de icono, una línea, un punto, un logo, una ilustración, ni nada deshabilitado', async () => {
