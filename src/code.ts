@@ -9,6 +9,7 @@ import type { Patience } from './library';
 import { applyFix } from './fixes';
 import { LastFix } from './undo';
 import type { FixedLayer, UndoResult } from './undo';
+import { OwnChanges, SelectedComponents } from './changes';
 import { findNodes } from './nodes';
 import { writeIgnored } from './ignore';
 import { uiPause } from './pause';
@@ -49,14 +50,23 @@ let watched: PageNode | null = null;
 let staleSent = false;
 /**
  * Hasta cuándo no cuentan los cambios: los que hace el propio plugin (corregir, ignorar, guardar ajustes) no
- * dejan viejos los resultados, porque la UI ya los refleja. Figma avisa de ellos un poco después.
+ * dejan viejos los resultados, porque la UI ya los refleja. Figma avisa de ellos un poco después, y si tarda más se
+ * reconocen por sus capas (`own`).
  */
 let quietUntil = 0;
 const quiet = (ms = 1500) => {
   quietUntil = Date.now() + ms;
 };
-/** Última tanda corregida, mientras «Deshacer» pueda quitarla. */
+const own = new OwnChanges();
+const components = new SelectedComponents();
+/** El plugin ha terminado de cambiar capas: los componentes seleccionados son los de ahora. */
+function settled(): void {
+  components.take(figma.currentPage.selection);
+  quiet();
+}
+/** Última tanda corregida, mientras «Deshacer» pueda quitarla, y sus capas. */
 const lastFix = new LastFix();
+let lastFixed: string[] = [];
 /**
  * Los tipos de token que la última auditoría dio por no usados. «Actualizar la lista» decide igual: con solo las
  * capas que tienen hallazgos, haría aparecer o desaparecer lo escrito a mano.
@@ -76,7 +86,16 @@ function onChange(local: boolean): void {
   staleSent = true;
   post({ type: 'stale' });
 }
-const onPageChange = (event: NodeChangeEvent) => onChange(event.nodeChanges.some((c) => c.origin === 'LOCAL'));
+const onPageChange = (event: NodeChangeEvent) => {
+  const others = own.others(event.nodeChanges);
+  if (others.length) onChange(others.some((c) => c.origin === 'LOCAL'));
+};
+/** Lo que cambias en un componente no llega como cambio de la página: se mira si los seleccionados siguen igual. */
+function lookAtComponents(): void {
+  if (Date.now() < quietUntil || !components.changed()) return;
+  components.take(figma.currentPage.selection);
+  onChange(true);
+}
 /** La vigilancia sigue a la página actual. */
 function followPage(): void {
   const page = figma.currentPage;
@@ -84,11 +103,13 @@ function followPage(): void {
   watched?.off('nodechange', onPageChange);
   page.on('nodechange', onPageChange);
   watched = page;
+  own.forget();
 }
 /** Con unos resultados recién enviados, cualquier cambio posterior los deja viejos. */
 function watchChanges(): void {
   staleSent = false;
   followPage();
+  components.take(figma.currentPage.selection);
 }
 
 /**
@@ -245,6 +266,7 @@ async function fix(msg: Extract<UIToCode, { type: 'fix' }>): Promise<void> {
         }
         const ok = await applyFix(node as SceneNode | PageNode, item.fix, ctx);
         if (ok) {
+          own.expect(item.nodeId);
           fixed.push(item);
           done.push({ node: node as SceneNode | PageNode, fix: item.fix });
         } else skipped++;
@@ -256,7 +278,8 @@ async function fix(msg: Extract<UIToCode, { type: 'fix' }>): Promise<void> {
   } finally {
     // Aunque falle a medias, lo aplicado queda en un solo paso de deshacer y los cambios vuelven a contar.
     figma.commitUndo();
-    quiet();
+    lastFixed = fixed.map((i) => i.nodeId);
+    settled();
   }
   // Sin aviso de Figma: la UI lo da, con su «Deshacer».
   post({ type: 'fixed', checkId: msg.checkId, fixed, skipped, undoId: lastFix.remember(done) });
@@ -325,8 +348,9 @@ figma.ui.onmessage = async (msg: UIToCode) => {
           let result: UndoResult;
           try {
             result = await lastFix.undo(msg.id, () => figma.triggerUndo());
+            if (result === 'undone') own.expect(...lastFixed);
           } finally {
-            quiet();
+            settled();
           }
           post({ type: 'undone', id: msg.id, result });
         });
@@ -336,6 +360,7 @@ figma.ui.onmessage = async (msg: UIToCode) => {
           // Con el foco en el plugin, Figma no recibe Ctrl+Z. Lo que se deshaga sí cuenta como cambio: se acaba
           // cualquier silencio que quedara de lo último del plugin.
           quietUntil = 0;
+          own.forget();
           figma.triggerUndo();
         });
         break;
@@ -385,7 +410,13 @@ figma.ui.onmessage = async (msg: UIToCode) => {
   }
 };
 
-figma.on('selectionchange', () => post({ type: 'selection', count: figma.currentPage.selection.length }));
+figma.on('selectionchange', () => {
+  lookAtComponents();
+  if (watched) components.take(figma.currentPage.selection);
+  post({ type: 'selection', count: figma.currentPage.selection.length });
+});
+// Y cada segundo, para que la franja salga con el cambio y no al volver al panel.
+setInterval(lookAtComponents, 1000);
 // Editar un estilo cambia las capas que lo usan sin llegar como cambio de capas, y también entra en el historial.
 figma.on('stylechange', (event) => onChange(event.styleChanges.some((c) => c.origin === 'LOCAL')));
 figma.on('currentpagechange', () => {

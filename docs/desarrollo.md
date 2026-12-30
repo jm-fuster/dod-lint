@@ -56,6 +56,7 @@ flowchart LR
 | `src/checks/*.ts` | Las dieciocho comprobaciones (una función por regla). `contrast.ts` lleva la medida del contraste, que usan el texto y los iconos y bordes (`graphics.ts`) |
 | `src/fixes.ts` | Correcciones seguras |
 | `src/undo.ts` | Deshacer la última tanda de correcciones desde el plugin |
+| `src/changes.ts` | Qué cambios dejan vieja la lista: los que no son del plugin y los de los componentes, de los que Figma no avisa |
 | `src/nodes.ts` | Búsqueda de capas por id, también dentro de instancias |
 | `src/i18n.ts` | Idiomas: tipo `Text { en, es }` y resolución del idioma efectivo |
 | `src/settings.ts` | Ajustes por defecto, fusión, y dónde se guarda cada uno (archivo o usuario) |
@@ -153,6 +154,11 @@ Se guardan en el propio archivo (`pluginData` de la raíz, clave `dodlint.ignore
 
 Si la página o un estilo cambian después de auditar, también por otra persona, sale una franja encima de los resultados con «Actualizar la lista». Vuelve a pasar las reglas solo por las capas que tienen hallazgos, sin bajar a sus hijos, y sustituye sus hallazgos en la lista sin reordenarla. También revisa las que se corrigieron desde la auditoría, por si alguna corrección se deshizo. Lo que cambia el propio plugin (corregir, ignorar, guardar ajustes) no cuenta como cambio. Un texto, un icono o un borde de una instancia se revisa solo por contraste, y con las demás instancias que daban su mismo resultado. Una capa que una instancia sobrescribe se revisa solo por lo sobrescrito, y si ya no lo está, sus hallazgos desaparecen. Un hallazgo de página se revisa con su regla de página. Lo que aparezca en capas que no tenían hallazgos solo sale al volver a auditar. Si lo que ha cambiado son los ajustes, la franja ofrece «Auditar de nuevo»: otra Definición de hecho puede afectar a cualquier capa. El informe sigue usando los ajustes con los que se auditó.
 
+Los cambios llegan con el evento `nodechange` de la página, que tiene dos huecos (medido el 30-12-2026). Los cubre `src/changes.ts`:
+
+- **Llega cuando Figma puede.** Junta los cambios y los manda sin plazo; con la ventana tapada, una vez por minuto. Los del plugin se reconocen por las capas que trae el aviso: las que acaba de corregir o deshacer y las que solo se han movido de rebote. Con un margen de tiempo no bastaba: si Figma tardaba más, salía la franja y se retiraba «Deshacer».
+- **No dice nada de las propiedades de un componente o de un set**, como su padding o su relleno; solo de lo que llevan dentro. `documentchange` sí, pero obliga a cargar todas las páginas. Para cambiar un componente a mano hay que seleccionarlo, así que los seleccionados se comparan con cómo estaban, cada segundo y al cambiar de selección. Si lo cambia otra persona no se nota hasta volver a auditar.
+
 ## Desarrollo
 
 ```bash
@@ -186,6 +192,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `fixes` | Cada corrección, y que se omita si la capa o la variable cambiaron desde la auditoría |
 | `effects` | Sombras y desenfoques sin estilo, qué estilo se propone (también con variables y modos), que se omita si la capa o el estilo cambiaron, y lo sobrescrito en instancias |
 | `undo` | «Deshacer» solo llama al deshacer de Figma si la tanda sigue puesta, y avisa si Figma ha deshecho otra cosa |
+| `changes` | Que lo que hace el plugin no deje vieja la lista aunque Figma avise tarde, y que lo que cambias tú sí, también en un componente |
 | `nodes` | Buscar muchas capas de dentro de una instancia con un solo recorrido de esa instancia |
 | `refs` | Referencias rotas en instancias, según de dónde venga su componente, las variables borradas del archivo y las lecturas que se ahorra |
 | `traversal` | Instancias y slots (contenido propio y heredado, capas sueltas tras deshacer) y capas ocultas |
