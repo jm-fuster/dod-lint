@@ -62,3 +62,14 @@ test('la auditoría cede por tiempo, con la pausa que se le pase, y Cancelar se 
   assert.equal(stopped.cancelled, true);
   assert.equal(stopped.scanned, 1);
 });
+
+test('también se puede cancelar mientras se buscan los textos de las instancias', async () => {
+  reset();
+  place([1, 2, 3].map((i) => node('INSTANCE', { id: `2:${i}`, name: 'Card' })));
+  let pauses = 0;
+  const pause = async () => {
+    pauses++;
+  };
+  const stopped = await runAudit('page', settings(), { pages: [page], yieldMs: 0, pause, shouldStop: () => true });
+  assert.deepEqual([stopped.cancelled, stopped.scanned, pauses], [true, 0, 1]);
+});

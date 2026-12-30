@@ -153,34 +153,35 @@ test('de una capa hermana que no queda debajo del texto no se leen los rellenos'
   assert.deepEqual(underReads, { fills: 1 });
 });
 
-test('recorriendo la página entera, los textos de las instancias se buscan una vez; con una selección, en cada una', async () => {
+test('recorriendo la página entera, los textos se buscan una vez en cada instancia exterior y no en las anidadas', async () => {
   reset();
   const main = node('COMPONENT', { id: '1:1', name: 'Card' });
   place([main], library);
-  const instances = [1, 2, 3].map((i) => node('INSTANCE', { id: `2:${i}`, name: 'Card', main }, [node('TEXT', { id: `I2:${i};1:2`, name: 'Label', fills: [solid(WHITE)] })]));
+  const nested = [1, 2, 3].map((i) => node('INSTANCE', { id: `I2:${i};1:3`, name: 'Badge', main }, [node('TEXT', { id: `I2:${i};1:3;1:2`, name: 'Label', fills: [solid(WHITE)] })]));
+  const instances = nested.map((n, i) => node('INSTANCE', { id: `2:${i + 1}`, name: 'Card', main }, [n]));
   place(instances);
   let inInstances = 0;
-  for (const inst of instances) {
+  let inNested = 0;
+  for (const inst of [...instances, ...nested]) {
     const search = inst.findAllWithCriteria;
-    inst.findAllWithCriteria = (q: { types: string[] }) => (q.types.includes('TEXT') && inInstances++, search(q));
+    inst.findAllWithCriteria = (q: { types: string[] }) => {
+      if (q.types.includes('TEXT')) nested.includes(inst) ? inNested++ : inInstances++;
+      return search(q);
+    };
   }
-  const pageSearch = page.findAllWithCriteria;
-  let onPage = 0;
-  page.findAllWithCriteria = (q: { types: string[] }) => (q.types.includes('TEXT') && onPage++, pageSearch(q));
-  try {
-    const { findings } = await audit(only('contrast'));
-    assert.deepEqual([inInstances, onPage], [0, 1]);
-    // Los tres textos se miden igual que buscándolos instancia por instancia.
-    assert.equal(findings.filter((f) => f.checkId === 'contrast').length, 1);
-    page.selection = [instances[0]];
-    await runAudit('selection', settings(only('contrast')), { lang: 'es' });
-    assert.deepEqual([inInstances, onPage], [1, 1]);
-  } finally {
-    page.findAllWithCriteria = pageSearch;
-  }
+  const { findings } = await audit(only('contrast'));
+  assert.deepEqual([inInstances, inNested], [3, 0]);
+  // Los tres textos se miden igual que buscándolos instancia por instancia.
+  const [found, ...others] = findings.filter((f) => f.checkId === 'contrast');
+  assert.match(found.message, /3 instancias/);
+  assert.equal(others.length, 0);
+  // Con una selección solo se busca en lo seleccionado.
+  page.selection = [instances[0]];
+  await runAudit('selection', settings(only('contrast')), { lang: 'es' });
+  assert.deepEqual([inInstances, inNested], [4, 0]);
 });
 
-test('en una página sin slots, las instancias no los buscan una a una', async () => {
+test('en una página sin slots, cada instancia los busca una sola vez', async () => {
   reset();
   const main = node('COMPONENT', { id: '1:1', name: 'Card' });
   place([main], library);
@@ -190,9 +191,10 @@ test('en una página sin slots, las instancias no los buscan una a una', async (
   const search = inst.findAllWithCriteria;
   inst.findAllWithCriteria = (q: { types: string[] }) => (q.types.includes('SLOT') && searches++, search(q));
   await audit();
-  assert.equal(searches, 0);
-  // Con un slot en la página, sí: las instancias lo buscan entre lo suyo.
+  assert.equal(searches, 1);
+  // Con un slot en la página, otra vez: la instancia necesita saber cuáles son los suyos.
+  searches = 0;
   place([inst, node('SLOT', { id: '3:1', name: 'Content' })]);
   await audit();
-  assert.ok(searches > 0);
+  assert.equal(searches, 2);
 });

@@ -141,8 +141,13 @@ page.backgrounds = [solid(WHITE)];
 library.backgrounds = [solid(WHITE)];
 withModes(page);
 withModes(library);
-// Las páginas buscan en todo lo que cuelga de ellas, como en Figma (la auditoría busca así sus slots).
-for (const p of [page, library]) p.findAllWithCriteria = ({ types }: { types: string[] }) => descendants(p).filter((d) => types.includes(d.type));
+/** Instancias cuyas capas ya están montadas: las que se han buscado por dentro. */
+const mounted = new Set<any>();
+/**
+ * Las páginas buscan en lo que cuelga de ellas, pero en una que no se ha abierto Figma aún no ha montado lo de dentro
+ * de las instancias y se lo deja, hasta que algo busca en ellas (medido el 30-12-2026).
+ */
+for (const p of [page, library]) p.findAllWithCriteria = ({ types }: { types: string[] }) => descendants(p, (n) => n.type !== 'INSTANCE' || mounted.has(n)).filter((d) => types.includes(d.type));
 /** Las páginas también se encuentran por id, como en `getNodeByIdAsync`. */
 const registerPages = () => [page, library].forEach((p) => state.nodes.set(p.id, p));
 registerPages();
@@ -151,9 +156,9 @@ const CONTAINERS = new Set(['FRAME', 'GROUP', 'SECTION', 'COMPONENT', 'COMPONENT
 const FRAMES = new Set(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SLOT']);
 let counter = 0;
 
-function descendants(n: any): any[] {
+function descendants(n: any, enter: (n: any) => boolean = () => true): any[] {
   const out: any[] = [];
-  for (const kid of n.children ?? []) out.push(kid, ...descendants(kid));
+  for (const kid of n.children ?? []) out.push(kid, ...(enter(kid) ? descendants(kid, enter) : []));
   return out;
 }
 
@@ -195,7 +200,11 @@ export function node(type: string, props: Record<string, any> = {}, children: an
     n.boundVariables[field] = alias(v.id);
     n[field] = resolve(v, n).value;
   };
-  n.findAllWithCriteria = ({ types }: { types: string[] }) => descendants(n).filter((d) => types.includes(d.type));
+  n.findAllWithCriteria = ({ types }: { types: string[] }) => {
+    const all = descendants(n);
+    for (const d of [n, ...all]) if (d.type === 'INSTANCE') mounted.add(d);
+    return all.filter((d) => types.includes(d.type));
+  };
   n.findAll = (test: (d: any) => boolean = () => true) => descendants(n).filter(test);
   n.findOne = (test: (d: any) => boolean) => descendants(n).find(test) ?? null;
   n.getMainComponentAsync = async () => props.main ?? null;
@@ -230,6 +239,7 @@ export function reset() {
   page.selection = [];
   place([], page);
   place([], library);
+  mounted.clear();
   counter = 0;
 }
 
@@ -241,7 +251,13 @@ export function reset() {
     name: 'Pruebas',
     children: [page, library],
     getPluginData: (key: string) => state.pluginData.get(key) ?? '',
-    setPluginData: (key: string, value: string) => (value ? state.pluginData.set(key, value) : state.pluginData.delete(key)),
+    getPluginDataKeys: () => [...state.pluginData.keys()],
+    setPluginData: (key: string, value: string) => {
+      // El límite de Figma por entrada, con la clave y el valor.
+      if (key.length + value.length > 100_000) throw new Error('Plugin data entry size limit exceeded');
+      if (value) state.pluginData.set(key, value);
+      else state.pluginData.delete(key);
+    },
   },
   clientStorage: {
     // Como en Figma, se guarda una copia: cambiar lo leído no cambia lo guardado.

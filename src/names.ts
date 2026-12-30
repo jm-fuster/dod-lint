@@ -14,14 +14,24 @@ export function fold(name: string): string {
   return stripAccents(name).toLowerCase();
 }
 
+/** Separa las palabras pegadas: «IconButton» es «Icon Button», y «CTAButton», «CTA Button». */
+export function splitWords(name: string): string {
+  return name.replace(/(\p{Ll}|\d)(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2');
+}
+
+/** ¿Casa el patrón con este nombre, tal como está o con las palabras separadas? «CheckBox» solo casa sin separar. */
+export function named(re: RegExp, name: string): boolean {
+  return re.test(fold(name)) || re.test(fold(splitWords(name)));
+}
+
 /**
  * Busca palabras enteras en un nombre pasado por `fold`. El `\b` de JavaScript solo conoce las letras ASCII: una
  * palabra que acabara en acento no casaba nunca, ni una japonesa en ningún nombre. Aquí es borde lo que no es una
  * letra latina ni un número, también el guion bajo («btn_primary» es un botón), y en los alfabetos que no separan
- * las palabras basta con que la palabra aparezca.
+ * las palabras basta con que la palabra aparezca. Con `plural` vale también en plural: «Tabs», «Botones».
  */
-export function wordsRe(alternatives: string): RegExp {
-  return new RegExp(`(?:^|[^a-z0-9])(?:${alternatives})(?![a-z0-9])`, 'i');
+export function wordsRe(alternatives: string, plural = false): RegExp {
+  return new RegExp(`(?:^|[^a-z0-9])(?:${alternatives})${plural ? '(?:e?s)?' : ''}(?![a-z0-9])`, 'i');
 }
 
 /**
@@ -30,27 +40,28 @@ export function wordsRe(alternatives: string): RegExp {
  * «Scheda» (italiano) y «Chave» (portugués) se quedan fuera: también son una tarjeta y una llave.
  */
 export const INTERACTIVE_PATTERN = [
-  'button|btn|fab|input|field|text\\s?area|select|selector|dropdown|combo\\s?box|checkbox|radio|switch|toggle|tab|chip|stepper|segment',
-  'boton|campo|casilla|interruptor|conmutador|pestana|desplegable',
+  'button|btn|fab|input|field|text\\s?area|select|selector|drop\\s?down|combo\\s?box|check\\s?box|radio|switch|toggle|tab|chip|stepper|slider|segment',
+  'boton|campo|casilla|interruptor|conmutador|pestana|desplegable|deslizador',
   'bouton|champ|saisie|case a cocher|interrupteur|bascule|onglet|selecteur|deroulante?',
-  'schaltflache|\\w*knopf|\\w*feld|\\w*eingabe\\w*|\\w*kastchen|\\w*schalter|\\w*reiter|registerkarte|\\w*auswahl\\w*',
+  'schaltflache|\\w*knopf|\\w*feld|\\w*eingabe\\w*|\\w*kastchen|\\w*schalter|\\w*reiter|registerkarte|\\w*auswahl\\w*|schieberegler',
   'botao|caixa de (selecao|texto)|aba|seletor',
   'pulsante|bottone|casella|interruttore|selettore|tendina',
 ].join('|');
 
 /** Lo que se pulsa: si el nombre lo dice, manda aunque diga también otra cosa («Toggle button», «Search button»). */
-export const PRESSABLE_NAME = wordsRe('button|btn|fab|chip|tab|boton|pestana|bouton|onglet|schaltflache|\\w*knopf|\\w*reiter|registerkarte|botao|aba|pulsante|bottone');
+export const PRESSABLE_NAME = wordsRe('button|btn|fab|chip|tab|boton|pestana|bouton|onglet|schaltflache|\\w*knopf|\\w*reiter|registerkarte|botao|aba|pulsante|bottone', true);
 
 /** Campos y controles de selección: no se pulsan como un botón, así que no piden Pressed. */
 export const FIELD_NAME = wordsRe(
   [
-    'input|field|text\\s?area|select|selector|dropdown|combo(box)?|search|checkbox|radio|switch|toggle|stepper',
-    'campo|buscador|busqueda|casilla|interruptor|conmutador|desplegable',
+    'input|field|text\\s?area|select|selector|drop\\s?down|combo(\\s?box)?|search|check\\s?box|radio|switch|toggle|stepper|slider',
+    'campo|buscador|busqueda|casilla|interruptor|conmutador|desplegable|deslizador',
     'champ|saisie|recherche|case a cocher|interrupteur|bascule|selecteur|deroulante?',
-    '\\w*feld|\\w*eingabe\\w*|suche|\\w*kastchen|\\w*schalter|\\w*auswahl\\w*',
+    '\\w*feld|\\w*eingabe\\w*|suche|\\w*kastchen|\\w*schalter|\\w*auswahl\\w*|schieberegler',
     'caixa de (selecao|texto)|busca|pesquisa|seletor',
     'casella|ricerca|interruttore|selettore|tendina',
   ].join('|'),
+  true,
 );
 
 /** Lo que, al final de un nombre, dice que no es el control sino una parte suya («Button/Label», «Bouton/Icône»). */
@@ -133,8 +144,39 @@ export function interactionStates(options: string[]): number {
   return INTERACTION_GROUPS.filter((group) => options.some((o) => group.has(o))).length;
 }
 
-const DISABLED = STATE_SYNONYMS.disabled.join('|');
 const TRUE = 'true|yes|on|si|oui|vrai|ja|wahr|sim|vero';
+const TRUE_VALUE = new RegExp(`^(?:${TRUE})$`);
+
+/** El nombre de un eje sin el verbo: «isDisabled» y «Está deshabilitado» son «disabled» y «deshabilitado». */
+const axisName = (axis: string) => fold(splitWords(axis)).trim().replace(/^(?:is|has|esta|es|est|ist|e)\s+/, '');
+
+/**
+ * ¿Es este eje un estado por sí solo? Disabled=True/False es otra forma de tener el estado, igual que «Is hovered».
+ * «Active» no cuenta: en una pestaña es la seleccionada, y no lo que se ve al pulsar.
+ */
+export function axisIsState(axis: string, options: string[], synonyms: string[]): boolean {
+  const name = axisName(axis);
+  return name !== 'active' && synonyms.includes(name) && options.some((o) => TRUE_VALUE.test(o) || synonyms.includes(o));
+}
+
+const LIMITING = new Set([
+  ...['hover', 'pressed', 'focus', 'disabled', 'loading', 'error'].flatMap((g) => STATE_SYNONYMS[g]),
+  'read only', 'readonly', 'read-only', 'solo lectura', 'lecture seule', 'schreibgeschutzt', 'somente leitura', 'sola lettura', 'skeleton',
+]);
+// La pestaña seleccionada (Active=True) sí tiene los demás estados.
+LIMITING.delete('active');
+
+/**
+ * ¿Deja este valor de otro eje a la variante sin los demás estados? Un control deshabilitado, cargando o con error no
+ * tiene por qué tener Hover: State=Disabled, Loading=True, Status=Error.
+ */
+export function limitsStates(axis: string, value: string): boolean {
+  const v = fold(value.trim());
+  if (LIMITING.has(v)) return true;
+  return TRUE_VALUE.test(v) && LIMITING.has(axisName(axis));
+}
+
+const DISABLED = STATE_SYNONYMS.disabled.join('|');
 /** Una variante deshabilitada por su nombre: un eje cualquiera con un valor de deshabilitado, o Disabled=True. */
 export const DISABLED_VARIANT = new RegExp(`(?:^|,)\\s*[^=,]+=\\s*(?:${DISABLED})(?![a-z0-9])|(?:^|[,\\s])(?:${DISABLED})\\s*=\\s*(?:${TRUE})(?![a-z0-9])`);
 /** Un valor de variante, o el nombre de una propiedad booleana, que dice deshabilitado («Is disabled», «Disabled hover»). */

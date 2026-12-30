@@ -59,6 +59,31 @@ test('los controles se reconocen por su nombre en otros idiomas, sin sus partes'
   assert.deepEqual(parts.filter((n) => ctx.isInteractiveName(n)), []);
 });
 
+test('las palabras pegadas cuentan como separadas, y manda la última', async () => {
+  const ctx = await context();
+  const controls = ['IconButton', 'TextField', 'RadioGroup', 'DropdownMenu', 'PrimaryButton', 'CTAButton', 'CheckBox', 'CheckBoxGroup', 'TagInput', 'Forms/SearchInput'];
+  assert.deepEqual(controls.filter((n) => !ctx.isInteractiveName(n)), []);
+  const parts = ['ButtonIcon', 'TabLabel', 'Button/LeadingIcon', 'Button/IconLeft', 'DataTable', 'UserCard'];
+  assert.deepEqual(parts.filter((n) => ctx.isInteractiveName(n)), []);
+});
+
+test('los controles se reconocen en plural, y Slider también es uno', async () => {
+  const ctx = await context();
+  const controls = ['Tabs', 'Buttons', 'Checkboxes', 'Switches', 'Botones', 'Pestañas', 'Slider', 'RangeSlider', 'Deslizador'];
+  assert.deepEqual(controls.filter((n) => !ctx.isInteractiveName(n)), []);
+  assert.deepEqual(['Table', 'Tablet', 'Tabla', 'Radius', 'Fieldset'].filter((n) => ctx.isInteractiveName(n)), []);
+  // Un patrón propio, igual.
+  const own = await context({ interactivePattern: 'pill' });
+  assert.deepEqual(['Pills', 'FilterPill', 'Pillow'].map((n) => own.isInteractiveName(n)), [true, true, false]);
+});
+
+test('a un campo con el nombre pegado se le piden los estados de un campo', async () => {
+  const fieldStates = ['Default', 'Hover', 'Focus', 'Disabled'];
+  assert.deepEqual(await states('TextField', { State: fieldStates }), []);
+  assert.deepEqual(await states('Slider', { State: fieldStates }), []);
+  assert.deepEqual(await states('ToggleButton', { State: fieldStates }), ['[warning] Faltan estados en State: Pressed']);
+});
+
 test('los tamaños pequeños se reconocen en otros idiomas', async () => {
   const small = ['Size=XXS', 'Tamaño=Pequeño', 'Tamanho=Pequena', 'Taille=Petite', 'Größe=Klein', 'Groesse=Kompakt', 'Dimensione=Piccola'];
   assert.deepEqual(small.filter((n) => !SMALL_SIZE.test(fold(n))), []);
@@ -86,7 +111,7 @@ async function contrastIn(wrapper: any) {
 }
 
 test('el estado deshabilitado se reconoce en cualquier idioma y en cualquier eje', async () => {
-  for (const name of ['État=Désactivé', 'Zustand=Deaktiviert', 'Estado=Desabilitado', 'Stato=Disabilitato', 'Type=Disabled', '状態=Disabled', 'Size=SM, Désactivé=Oui']) {
+  for (const name of ['État=Désactivé', 'Zustand=Deaktiviert', 'Estado=Desabilitado', 'Stato=Disabilitato', 'Type=Disabled', '状態=Disabled', 'Size=SM, Désactivé=Oui', 'Size=SM, isDisabled=True']) {
     reset();
     assert.deepEqual(await contrastIn(node('FRAME', { name })), ['info'], name);
   }
@@ -120,6 +145,7 @@ test('los iconos anidados se reconocen en otros idiomas, y sus glifos estructura
   assert.deepEqual(await props('Icona sinistra'), ['Icono anidado sin instance swap ni booleano de visibilidad']);
   assert.deepEqual(await props('Icône/Flèche'), []);
   assert.deepEqual(await props('Ícone/Seta'), []);
+  assert.deepEqual(await props('IconArrow'), []);
 });
 
 test('un frame pequeño de icono o ilustración no pide auto layout, también con acentos', async () => {
@@ -130,7 +156,9 @@ test('un frame pequeño de icono o ilustración no pide auto layout, también co
     return (await autoLayoutCheck.run(art, await context(), page)) ?? [];
   };
   for (const name of ['Ícone', 'Icône', 'Illustrazione', 'Ilustração', 'Logotipo']) assert.deepEqual(await layout(name), [], name);
+  assert.deepEqual(await layout('AppIcon'), []);
   assert.equal((await layout('Etiqueta')).length, 1);
+  assert.equal((await layout('IconButton')).length, 1);
 });
 
 test('las variables de espaciado y de radio se reconocen por su nombre en otros idiomas', async () => {

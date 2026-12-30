@@ -63,3 +63,62 @@ test('los estados se reconocen en español, también en femenino', async () => {
   assert.deepEqual(await states('BK / Carta / Pestaña', { Estado: ['Activa', 'Inactiva'] }), ['[warning] Faltan estados en Estado: Hover, Pressed, Focus, Disabled']);
   assert.deepEqual(await states('Botón', { Estado: ['Por defecto', 'Hover', 'Pulsada', 'Enfocada', 'Deshabilitada'] }), []);
 });
+
+/** Un set con las combinaciones que se le den; los ejes salen de los nombres de sus variantes. */
+async function combos(name: string, variants: string[]) {
+  reset();
+  const axes: Record<string, Set<string>> = {};
+  for (const variant of variants) for (const part of variant.split(', ')) (axes[part.split('=')[0]] ??= new Set()).add(part.split('=')[1]);
+  const definitions = Object.fromEntries(Object.entries(axes).map(([key, options]) => [key, { type: 'VARIANT', variantOptions: [...options] }]));
+  const set = node('COMPONENT_SET', { name, componentPropertyDefinitions: definitions }, variants.map((v) => node('COMPONENT', { name: v })));
+  place([set]);
+  const found = await statesCheck.run(set, await context(), page);
+  return found?.map((f) => `[${f.severity}] ${f.message}`) ?? [];
+}
+const ALL = ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'];
+const each = (prefix: string, states: string[]) => states.map((s) => `${prefix}, State=${s}`);
+
+test('un tamaño al que le faltan estados se avisa aunque el set los tenga', async () => {
+  assert.deepEqual(await combos('Button', [...each('Size=md', ALL), ...each('Size=sm', ALL)]), []);
+  assert.deepEqual(await combos('Button', [...each('Size=md', ALL), 'Size=sm, State=Default']), [
+    '[warning] A 1 de 2 combinaciones le faltan estados (Size=sm: Hover, Pressed, Focus, Disabled)',
+  ]);
+  assert.deepEqual(await combos('Button', [...each('Size=md, Icon=No', ALL), ...each('Size=md, Icon=Yes', ALL.slice(0, 4)), ...each('Size=sm, Icon=No', ALL.slice(0, 3))]), [
+    '[warning] A 2 de 3 combinaciones les faltan estados (por ejemplo, Size=md, Icon=Yes: Disabled)',
+  ]);
+});
+
+test('lo que le falta a todo el set se dice una vez, no por combinación', async () => {
+  assert.deepEqual(await combos('Button', [...each('Size=md', ['Default', 'Hover']), ...each('Size=sm', ['Default', 'Hover'])]), ['[warning] Faltan estados en State: Pressed, Focus, Disabled']);
+  assert.deepEqual(await combos('Button', [...each('Size=md', ['Default', 'Hover']), 'Size=sm, State=Default']), [
+    '[warning] Faltan estados en State: Pressed, Focus, Disabled',
+    '[warning] A 1 de 2 combinaciones le faltan estados (Size=sm: Hover)',
+  ]);
+});
+
+test('una combinación deshabilitada, cargando o con error no pide los demás estados', async () => {
+  assert.deepEqual(await combos('Button', [...each('Loading=False', ALL), 'Loading=True, State=Default']), []);
+  assert.deepEqual(await combos('Input', [...each('Status=None', ALL), 'Status=Error, State=Default']), []);
+  assert.deepEqual(await combos('Checkbox', [...each('Disabled=False', ['Default', 'Hover', 'Focus']), 'Disabled=True, State=Default']), []);
+  // Seleccionado no los excluye, tampoco si se llama Active.
+  assert.deepEqual(await combos('Tab', [...each('Active=False', ALL), 'Active=True, State=Default']), [
+    '[warning] A 1 de 2 combinaciones le faltan estados (Active=True: Hover, Pressed, Focus, Disabled)',
+  ]);
+  assert.deepEqual(await combos('Chip', [...each('Selected=False', ALL), 'Selected=True, State=Default']), [
+    '[warning] A 1 de 2 combinaciones le faltan estados (Selected=True: Hover, Pressed, Focus, Disabled)',
+  ]);
+});
+
+test('Disabled=True/False es otra forma de tener el estado', async () => {
+  const states4 = ['Default', 'Hover', 'Pressed', 'Focus'];
+  const bool = ['True', 'False'];
+  assert.deepEqual(await states('Button', { State: states4, Disabled: bool }), []);
+  assert.deepEqual(await states('Button', { State: states4, isDisabled: bool }), []);
+  assert.deepEqual(await states('Botón', { Estado: ['Por defecto', 'Hover', 'Pulsado', 'Foco'], 'Está deshabilitado': ['Sí', 'No'] }), []);
+  // Sin eje de estado, se dice lo que falta.
+  assert.deepEqual(await states('Button', { Size: ['sm', 'md'], Disabled: bool }), ['[warning] Faltan estados: Hover, Pressed, Focus']);
+  assert.deepEqual(await states('Button', { Hover: bool, Pressed: bool, Focus: bool, Disabled: bool }), []);
+  // Un eje sin el valor que lo activa no lo es, y Active suele ser la pestaña seleccionada.
+  assert.deepEqual(await states('Button', { State: states4, Disabled: ['False'] }), ['[warning] Faltan estados en State: Disabled']);
+  assert.deepEqual(await states('Tab', { State: ['Default', 'Hover', 'Focus', 'Disabled'], Active: bool }), ['[warning] Faltan estados en State: Pressed']);
+});

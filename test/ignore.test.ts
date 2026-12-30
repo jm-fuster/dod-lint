@@ -46,3 +46,56 @@ test('el texto de un componente en varias instancias se ignora en todas con una 
   writeIgnored(['contrast|src:6:2'], true);
   assert.deepEqual(await contrast(), [['contrast|src:6:2', true]]);
 });
+
+const keysOf = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `contrast|I${1000 + from + i}:2345;1234:5678;9012:3456`);
+
+test('miles de ignorados se reparten en varias partes, porque Figma no guarda más de 100 kB en cada una', () => {
+  reset();
+  const keys = keysOf(4000);
+  writeIgnored(keys, true);
+  assert.deepEqual(Object.keys(readIgnored()).sort(), [...keys].sort());
+  const parts = figma.root.getPluginDataKeys();
+  assert.ok(parts.length > 1 && parts.includes(IGNORED_KEY), parts.join(' '));
+  // Quitarlos vacía sus partes, y lo que queda sigue estando.
+  writeIgnored(keys.slice(1), false);
+  assert.deepEqual(Object.keys(readIgnored()), [keys[0]]);
+  writeIgnored([keys[0]], false);
+  assert.deepEqual(figma.root.getPluginDataKeys(), []);
+});
+
+test('una lista de antes se sigue leyendo, y lo nuevo va donde quepa sin reescribirla', () => {
+  reset();
+  // Casi llena, como la dejaba la versión de una sola entrada.
+  const old = Object.fromEntries(keysOf(1250).map((k) => [k, { at: '2026-10-03T00:00:00.000Z' }]));
+  const saved = JSON.stringify(old);
+  assert.ok(saved.length > 90_000 && saved.length < 99_000, String(saved.length));
+  figma.root.setPluginData(IGNORED_KEY, saved);
+  writeIgnored(['color|1:2', keysOf(1)[0]], true);
+  assert.equal(figma.root.getPluginData(IGNORED_KEY), saved);
+  assert.equal(Object.keys(readIgnored()).length, 1251);
+  assert.ok(readIgnored()['color|1:2']);
+});
+
+test('lo ignorado no gasta el tope de una regla: lo que queda por ver sigue saliendo', async () => {
+  reset();
+  const boxes = Array.from({ length: 15 }, (_, i) => node('FRAME', { id: `9:${i}`, name: `Caja ${i}`, fills: [solid(INK)] }));
+  place([node('FRAME', { id: '8:0', name: 'Pantalla' }, boxes)]);
+  writeIgnored(boxes.slice(0, 10).map((b) => `color|${b.id}`), true);
+  const colors = async (maxPerCheck: number) => {
+    const { findings, truncated } = await audit({}, { maxPerCheck });
+    const found = findings.filter((f) => f.checkId === 'color');
+    return { active: found.filter((f) => !f.ignored).length, ignored: found.filter((f) => f.ignored).length, cut: truncated.includes('color') };
+  };
+  assert.deepEqual(await colors(6), { active: 5, ignored: 10, cut: false });
+  assert.deepEqual(await colors(3), { active: 3, ignored: 10, cut: true });
+});
+
+test('tampoco gasta el del espaciado, que se cuenta al final si no hay escala', async () => {
+  reset();
+  const boxes = Array.from({ length: 8 }, (_, i) => node('FRAME', { id: `9:${i}`, name: `Caja ${i}`, layoutMode: 'VERTICAL', paddingLeft: 10 }));
+  place([node('FRAME', { id: '8:0', name: 'Pantalla' }, boxes)]);
+  writeIgnored(boxes.slice(0, 5).map((b) => `spacing|${b.id}`), true);
+  const { findings, truncated } = await audit({}, { ...withTokens, maxPerCheck: 3 });
+  const spacing = findings.filter((f) => f.checkId === 'spacing');
+  assert.deepEqual([spacing.filter((f) => !f.ignored).length, spacing.length, truncated.includes('spacing')], [3, 8, false]);
+});

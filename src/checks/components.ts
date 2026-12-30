@@ -3,7 +3,7 @@ import type { Finding, Severity } from '../types';
 import { round2 } from '../context';
 import type { AuditContext } from '../context';
 import type { Text } from '../i18n';
-import { BUSINESS_AXIS, FIELD_NAME, ICON_LAYER, PRESSABLE_NAME, SMALL_SIZE, STATE_AXIS, STRUCTURAL_GLYPH, fold, interactionStates, synonymsOf } from '../names';
+import { BUSINESS_AXIS, FIELD_NAME, ICON_LAYER, PRESSABLE_NAME, SMALL_SIZE, STATE_AXIS, STRUCTURAL_GLYPH, axisIsState, fold, interactionStates, limitsStates, named, synonymsOf } from '../names';
 import { VECTORISH } from './layout';
 
 export type Definable = ComponentNode | ComponentSetNode;
@@ -51,9 +51,42 @@ const variantOptions = (def: ComponentPropertyDefinitions[string]) => (def.varia
 
 /** Los estados que se piden a un componente, según lo que dice su nombre que es. */
 export function requiredStatesFor(name: string, ctx: AuditContext): string[] {
-  const folded = fold(name);
-  const field = !PRESSABLE_NAME.test(folded) && FIELD_NAME.test(folded);
+  const field = !named(PRESSABLE_NAME, name) && named(FIELD_NAME, name);
   return field ? ctx.settings.fieldStates : ctx.settings.requiredStates;
+}
+
+/** Los valores de una variante por eje, de su nombre («Size=sm, State=Hover»), que ya se ha leído. Null si no es así. */
+function variantValues(name: string, axes: string[]): Map<string, string> | null {
+  const out = new Map<string, string>();
+  for (const part of name.split(',')) {
+    const cut = part.indexOf('=');
+    if (cut > 0) out.set(part.slice(0, cut).trim(), part.slice(cut + 1).trim());
+  }
+  return axes.every((a) => out.has(a.trim())) ? out : null;
+}
+
+/**
+ * Combinaciones de los demás ejes a las que les falta algún estado que el set sí tiene: con State completo, Size=sm
+ * puede tener solo Default. No cuentan las que ya son un estado que excluye a los demás (ver `limitsStates`).
+ */
+function incompleteCombos(set: ComponentSetNode, stateKey: string, axes: string[], required: string[], ctx: AuditContext): { groups: number; incomplete: Array<{ label: string; missing: string[] }> } {
+  const others = axes.filter((a) => a !== stateKey);
+  const groups = new Map<string, Set<string>>();
+  for (const variant of others.length ? ctx.childrenOf(set) : []) {
+    const values = variantValues(ctx.prop<string>(variant, 'name'), axes);
+    // Un nombre que no se entiende dejaría un hueco que quizá no lo es.
+    if (!values) return { groups: 0, incomplete: [] };
+    if (others.some((a) => limitsStates(a, values.get(a.trim())!))) continue;
+    const label = others.map((a) => `${a.trim()}=${values.get(a.trim())!}`).join(', ');
+    const states = groups.get(label) ?? new Set<string>();
+    states.add(fold(values.get(stateKey.trim())!));
+    groups.set(label, states);
+  }
+  const incomplete = [...groups].flatMap(([label, states]) => {
+    const missing = required.filter((req) => !synonymsOf(req).some((s) => states.has(s)));
+    return missing.length ? [{ label, missing }] : [];
+  });
+  return { groups: groups.size, incomplete };
 }
 
 /** Los componentes interactivos tienen todos los estados. */
@@ -63,8 +96,8 @@ export const statesCheck: Check = {
     category: 'components',
     title: { es: 'Estados completos', en: 'Complete states' },
     description: {
-      es: 'Sets con el eje de estado incompleto y controles sin eje de estado. A los botones se les pide Default, Hover, Pressed, Focus y Disabled; a los campos y controles de selección, lo mismo sin Pressed. Reconoce los nombres en inglés, español, francés, alemán, portugués e italiano.',
-      en: 'Sets with an incomplete state axis, and controls with no state axis. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. Names are recognized in English, Spanish, French, German, Portuguese and Italian.',
+      es: 'Sets con el eje de estado incompleto, combinaciones a las que les falta algún estado y controles sin eje de estado. A los botones se les pide Default, Hover, Pressed, Focus y Disabled; a los campos y controles de selección, lo mismo sin Pressed. Reconoce los nombres en inglés, español, francés, alemán, portugués e italiano.',
+      en: 'Sets with an incomplete state axis, combinations missing a state, and controls with no state axis. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. Names are recognized in English, Spanish, French, German, Portuguese and Italian.',
     },
     severity: 'warning',
     fixable: false,
@@ -92,19 +125,48 @@ export const statesCheck: Check = {
       variantAxes.find((k) => states(k) >= 2) ??
       axes.find((k) => !BUSINESS_AXIS.test(fold(k.trim()))) ??
       (interactive ? axes[0] : undefined);
+    const required = requiredStatesFor(node.name, ctx);
+    // Un eje propio (Disabled=True/False) es otra forma de tener el estado.
+    const ownAxis = (req: string) => variantAxes.some((k) => k !== stateKey && axisIsState(k, variantOptions(defs[k]), synonymsOf(req)));
     if (!stateKey) {
       if (!interactive) return null;
+      const byAxis = required.filter(ownAxis);
+      if (byAxis.length) {
+        // Con los ejes a False queda el reposo.
+        const missing = required.filter((req) => !byAxis.includes(req) && !synonymsOf(req).includes('default'));
+        if (!missing.length) return null;
+        const list = missing.join(', ');
+        return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados: ${list}`, en: `Missing states: ${list}` }))];
+      }
       const message = ctx.tx({ es: 'Componente interactivo sin eje de estado (State)', en: 'Interactive component without a State axis' });
       return [ctx.finding(node, page, this.meta, message, { severity: 'info' })];
     }
     const options = variantOptions(defs[stateKey]);
-    const missing = requiredStatesFor(node.name, ctx).filter((req) => {
-      const synonyms = synonymsOf(req);
-      return !options.some((o) => synonyms.includes(o));
-    });
-    if (!missing.length) return null;
-    const list = missing.join(', ');
-    return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` }))];
+    const inAxis = (req: string) => synonymsOf(req).some((s) => options.includes(s));
+    const out: Finding[] = [];
+    const missing = required.filter((req) => !inAxis(req) && !ownAxis(req));
+    if (missing.length) {
+      const list = missing.join(', ');
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` })));
+    }
+    const { groups, incomplete } = incompleteCombos(node, stateKey, variantAxes, required.filter((req) => inAxis(req) && !ownAxis(req)), ctx);
+    if (incomplete.length) {
+      const n = incomplete.length;
+      const { label, missing: lacks } = incomplete[0];
+      const list = lacks.join(', ');
+      out.push(
+        ctx.finding(
+          node,
+          page,
+          this.meta,
+          ctx.tx({
+            es: `A ${n} de ${groups} combinaciones ${n === 1 ? 'le' : 'les'} faltan estados (${n === 1 ? '' : 'por ejemplo, '}${label}: ${list})`,
+            en: `${n} of ${groups} combinations ${n === 1 ? 'is' : 'are'} missing states (${n === 1 ? '' : 'for example, '}${label}: ${list})`,
+          }),
+        ),
+      );
+    }
+    return out.length ? out : null;
   },
 };
 
@@ -248,7 +310,7 @@ export const propsCheck: Check = {
       .findAllWithCriteria({ types: ['INSTANCE'] })
       .filter((i) => {
         const name = fold(i.name);
-        return ICON_LAYER.test(name) && !STRUCTURAL_GLYPH.test(name) && own(i);
+        return ICON_LAYER.test(name) && !named(STRUCTURAL_GLYPH, i.name) && own(i);
       });
     if (icons.length && !types.has('INSTANCE_SWAP') && !types.has('BOOLEAN')) {
       out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin instance swap ni booleano de visibilidad', en: 'Nested icon without an instance swap or a visibility boolean' })));

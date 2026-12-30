@@ -3,7 +3,7 @@ import type { Finding, FixHint } from '../types';
 import { OVERRIDE_NOTE, round2 } from '../context';
 import type { AuditContext, FloatKind } from '../context';
 import type { Text } from '../i18n';
-import { ART_NAME, fold } from '../names';
+import { ART_NAME, fold, splitWords } from '../names';
 
 type LayoutNode = FrameNode | ComponentNode | ComponentSetNode | InstanceNode;
 
@@ -12,6 +12,26 @@ function hasLayout(node: SceneNode): node is LayoutNode {
 }
 
 export const VECTORISH = new Set(['VECTOR', 'BOOLEAN_OPERATION', 'ELLIPSE', 'RECTANGLE', 'LINE', 'POLYGON', 'STAR']);
+
+/** ¿Se ve esta capa, o puede llegar a verse? Cuentan también las ocultas que pueden aparecer (ver `revealable`). */
+function canShow(node: SceneNode, ctx: AuditContext): boolean {
+  return ctx.prop<boolean>(node, 'visible') || ctx.settings.includeHidden || ctx.revealable(node);
+}
+
+/** Cuántos hijos reparte el auto layout, sin los de posición absoluta. No pasa de dos, que es lo que hay que saber. */
+function inFlow(box: LayoutNode, ctx: AuditContext): number {
+  let n = 0;
+  for (const kid of ctx.childrenOf(box)) {
+    if (!canShow(kid, ctx) || ('layoutPositioning' in kid && ctx.prop<string>(kid, 'layoutPositioning') === 'ABSOLUTE')) continue;
+    if (++n === 2) break;
+  }
+  return n;
+}
+
+/** Un icono, un logo o una ilustración por su nombre. «AppIcon» lo es, y «IconButton» es un botón. */
+function isArt(name: string, ctx: AuditContext): boolean {
+  return ART_NAME.test(fold(name)) || (ART_NAME.test(fold(splitWords(name))) && !ctx.isInteractiveName(name));
+}
 
 /** Todo contenedor con varios hijos usa auto layout. */
 export const autoLayoutCheck: Check = {
@@ -33,8 +53,7 @@ export const autoLayoutCheck: Check = {
     const isTopLevel = parent?.type === 'PAGE' || parent?.type === 'SECTION';
     if (isTopLevel && !s.includeTopLevelFrames) return null;
 
-    // Cuentan también los hijos ocultos que pueden aparecer (ver `revealable`).
-    const shown = (c: SceneNode) => ctx.prop<boolean>(c, 'visible') || s.includeHidden || ctx.revealable(c);
+    const shown = (c: SceneNode) => canShow(c, ctx);
     if (node.type === 'GROUP') {
       const kids = ctx.childrenOf(node).filter(shown);
       if (kids.length < 2) return null;
@@ -52,7 +71,7 @@ export const autoLayoutCheck: Check = {
     if (kids.some((k) => 'isMask' in k && k.isMask)) return null;
     // Iconos y arte vectorial: varios trazados en un frame pequeño no son un problema de layout.
     if (kids.every((k) => VECTORISH.has(k.type))) return null;
-    if (ART_NAME.test(fold(ctx.prop<string>(node, 'name'))) && Math.max(node.width, node.height) <= 64) return null;
+    if (Math.max(node.width, node.height) <= 64 && isArt(ctx.prop<string>(node, 'name'), ctx)) return null;
     const n = kids.length;
     return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Frame con ${n} hijos sin auto layout`, en: `Frame with ${n} children and no auto layout` }))];
   },
@@ -145,6 +164,9 @@ export const spacingCheck: Check = {
       const pillSteps = pill ? [...ctx.scaleFor('radius')].filter((s) => s >= half()) : [];
       const offScale = !ctx.inScale(value, kind) && !pillSteps.length;
       const { preferred, others } = ctx.floatVarsForField(value, node, kind);
+      // Un gap negativo solapa a propósito (un grupo de avatares) y no está en ninguna escala: solo se avisa si hay
+      // una variable con ese valor. El paso más cercano a -8 sería positivo y lo desharía.
+      if (value < 0 && !preferred.length) return;
       const label = ctx.tx(labelText);
       const v = round2(value);
       let fix: FixHint | undefined;
@@ -210,6 +232,14 @@ export const spacingCheck: Check = {
       out.push(finding);
     };
 
+    // Con un solo hijo no hay hueco que separar, y Figma guarda el gap igual. En un slot, el contenido lo pone quien
+    // usa el componente. Los hijos se miran solo si hay un gap que avisar.
+    let severalMemo: boolean | undefined;
+    const several = (box: LayoutNode) => (severalMemo ??= ctx.isSlot(box) || inFlow(box, ctx) > 1);
+    const reportGap = (box: LayoutNode, field: string, labelText: Text, value: number) => {
+      if (value !== 0 && !bound[field] && several(box)) report(field, labelText, value, 'spacing');
+    };
+
     if (layout) {
       // Los lados con el mismo valor y sin variable van en un solo aviso que los enlaza todos: con los cuatro iguales
       // salían cuatro avisos idénticos, que inflaban los recuentos y el informe.
@@ -222,13 +252,13 @@ export const spacingCheck: Check = {
       for (const fields of sides.values()) report(fields, PADDING, layout[fields[0] as (typeof PADDING_FIELDS)[number]], 'spacing');
       if (ctx.prop<string>(layout, 'layoutMode') === 'GRID') {
         const grid = layout as LayoutNode & { gridRowGap?: number; gridColumnGap?: number };
-        if (typeof grid.gridRowGap === 'number') report('gridRowGap', ROW_GAP, grid.gridRowGap, 'spacing');
-        if (typeof grid.gridColumnGap === 'number') report('gridColumnGap', COLUMN_GAP, grid.gridColumnGap, 'spacing');
+        if (typeof grid.gridRowGap === 'number') reportGap(layout, 'gridRowGap', ROW_GAP, grid.gridRowGap);
+        if (typeof grid.gridColumnGap === 'number') reportGap(layout, 'gridColumnGap', COLUMN_GAP, grid.gridColumnGap);
       } else {
-        if (!AUTO_GAP.has(layout.primaryAxisAlignItems)) report('itemSpacing', GAP, layout.itemSpacing, 'spacing');
+        if (!AUTO_GAP.has(layout.primaryAxisAlignItems)) reportGap(layout, 'itemSpacing', GAP, layout.itemSpacing);
         if (layout.layoutWrap === 'WRAP') {
           const alignContent = (layout as LayoutNode & { counterAxisAlignContent?: string }).counterAxisAlignContent;
-          if (alignContent !== 'SPACE_BETWEEN' && typeof layout.counterAxisSpacing === 'number') report('counterAxisSpacing', ROW_GAP, layout.counterAxisSpacing, 'spacing');
+          if (alignContent !== 'SPACE_BETWEEN' && typeof layout.counterAxisSpacing === 'number') reportGap(layout, 'counterAxisSpacing', ROW_GAP, layout.counterAxisSpacing);
         }
       }
     }

@@ -195,6 +195,12 @@ export type CodeToUI =
       looseNodes?: number;
       /** Tipos de token que no se usan, con cuántos valores escritos a mano no se avisan por eso capa a capa. */
       untokenized?: Partial<Record<'spacing' | 'radius', number>>;
+      /** Reglas que fallaron en alguna capa, y en cuántas: ahí no se sabe si se cumplen. */
+      failed?: Partial<Record<CheckId, number>>;
+      /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
+      unread?: number;
+      /** Los ajustes con los que se auditó: si luego cambian, la lista y el informe son de otra Definición de hecho. */
+      settings: Settings;
     }
   /** undoId: la tanda, mientras «Deshacer» pueda deshacerla; no llega si no se corrigió nada. */
   | { type: 'fixed'; checkId: CheckId; fixed: FixItem[]; skipped: number; undoId?: number }
@@ -207,7 +213,7 @@ export type CodeToUI =
   | { type: 'undo-gone'; id: number }
   | { type: 'ignored'; keys: string[]; ignore: boolean }
   /** Los hallazgos nuevos de las capas revisadas otra vez, que sustituyen a los suyos. */
-  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean }
+  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number }
   /** La página ha cambiado desde los últimos resultados. */
   | { type: 'stale' }
   | { type: 'payment'; payment: PaymentInfo }

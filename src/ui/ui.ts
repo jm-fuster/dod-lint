@@ -1,7 +1,7 @@
 // Interfaz del plugin. Se renderiza entera a partir de `state` en cada cambio,
 // conservando scroll y foco para que el re-render sea invisible.
 import type { CategoryId, CheckId, CheckMeta, CodeToUI, CollectionInfo, Finding, FixItem, PaymentInfo, Scope, Settings, Severity, UIToCode } from '../types';
-import { DEFAULT_SETTINGS, mergeSettings, settingsEdits } from '../settings';
+import { DEFAULT_SETTINGS, changesAudit, mergeSettings, settingsEdits } from '../settings';
 import { resolveLang } from '../i18n';
 import type { Lang, LanguageSetting, Text } from '../i18n';
 import { isPlacedKey } from '../ignore';
@@ -9,6 +9,7 @@ import { mergeRechecked, recheckTargets } from '../recheck';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
 import { ANCHORED, splitMessage } from './messages';
+import { mergeFailed, verdictOf } from './verdict';
 
 /** Lo último que se puede deshacer desde el aviso de abajo: una tanda de correcciones o lo último ignorado. */
 type Undo =
@@ -52,6 +53,8 @@ interface State {
   fixedSince: Finding[];
   error: { message: string; detail?: string } | null;
   draft: Settings | null;
+  /** Patrón de nombres a medio escribir que no compila: se conserva para corregirlo y no deja guardar. */
+  badPattern: string | null;
   /** Tras una auditoría, llevar la vista al principio de los resultados. */
   scrollToResults: boolean;
   /** Reglas con la descripción abierta en ajustes. */
@@ -98,6 +101,7 @@ const state: State = {
   fixedSince: [],
   error: null,
   draft: null,
+  badPattern: null,
   scrollToResults: false,
   rulesInfo: new Set(),
   severities: new Set<Severity>(['error', 'warning']),
@@ -356,6 +360,10 @@ window.onmessage = (event: MessageEvent) => {
       const before = state.findings.filter((f) => ids.has(f.nodeId) && !f.ignored).length;
       const after = msg.findings.filter((f) => !f.ignored).length;
       state.findings = mergeRechecked(state.findings, msg.targets, msg.findings);
+      if (state.results) {
+        state.results.failed = mergeFailed(state.results.failed, msg.failed);
+        state.results.unread = Math.max(state.results.unread ?? 0, msg.unread ?? 0);
+      }
       state.stale = false;
       const n = ids.size;
       const time = seconds(msg.durationMs);
@@ -642,6 +650,7 @@ function buildReport(): string {
   lines.push(tx({ es: `- Hallazgos: ${num(active.length)}`, en: `- Findings: ${num(active.length)}` }));
   if (ignored.length) lines.push(tx({ es: `- Ignorados: ${num(ignored.length)}`, en: `- Ignored: ${num(ignored.length)}` }));
   lines.push(tx({ es: `- Duración: ${seconds(r.durationMs)}`, en: `- Duration: ${seconds(r.durationMs)}` }));
+  if (outdatedSettings()) lines.push(tx({ es: '- Los ajustes han cambiado después de auditar: este informe es con los anteriores', en: '- The settings changed after the audit: this report uses the previous ones' }));
   if (r.cancelled) lines.push(tx({ es: '- Auditoría cancelada: resultados parciales', en: '- Audit cancelled: partial results' }));
   if (r.looseNodes) lines.push(tx({ es: `- Capas de slots sin su sitio en la página: ${r.looseNodes} (señaladas en su instancia, sin correcciones)`, en: `- Slot layers detached from the page: ${r.looseNodes} (shown on their instance, no fixes)` }));
   lines.push('');
@@ -650,7 +659,8 @@ function buildReport(): string {
   lines.push(tx({ es: '| Categoría | Comprobación | Errores | Avisos | Info | Total |', en: '| Category | Check | Errors | Warnings | Info | Total |' }));
   lines.push('|---|---|---:|---:|---:|---:|');
   for (const c of orderedChecks()) {
-    if (!state.settings.enabled[c.id]) continue;
+    // Las reglas con las que se auditó, aunque los ajustes hayan cambiado después.
+    if (!r.settings.enabled[c.id]) continue;
     const fs = active.filter((f) => f.checkId === c.id);
     const n = (s: string) => fs.filter((f) => f.severity === s).length;
     const trunc = r.truncated.includes(c.id) ? tx({ es: ' (truncado)', en: ' (truncated)' }) : '';
@@ -687,7 +697,8 @@ function buildReport(): string {
     lines.push('');
   }
   const untokenized = untokenizedTexts(r.untokenized);
-  if (r.skippedContrast || untokenized.length) {
+  const failures = failureTexts(r);
+  if (r.skippedContrast || untokenized.length || failures.length) {
     const n = r.skippedContrast;
     lines.push(tx({ es: '## No evaluado', en: '## Not evaluated' }));
     lines.push('');
@@ -697,7 +708,7 @@ function buildReport(): string {
         en: `- Contrast: ${num(n)} text ${n === 1 ? 'layer' : 'layers'} without a solid background to measure against (image, gradient, mixed color or no fill).`,
       }));
     }
-    for (const t of untokenized) lines.push(`- ${t}.`);
+    for (const t of [...failures, ...untokenized]) lines.push(`- ${t}.`);
     lines.push('');
   }
   lines.push('---');
@@ -876,7 +887,7 @@ function renderMain(): string {
   let content: string;
   // Con hallazgos en la lista, los avisos van en su cabecera fija (renderResults).
   const inHeader = !!state.results && state.findings.length > 0;
-  if (state.results) content = renderResults(enabledCount);
+  if (state.results) content = renderResults();
   else if (state.running) content = renderRunning();
   else content = renderEmpty(enabledCount);
 
@@ -905,11 +916,20 @@ function renderMain(): string {
     </div>`;
 }
 
+/** ¿Son los resultados de otra Definición de hecho? Alguien ha cambiado los ajustes después de auditar. */
+const outdatedSettings = () => !!state.results && !!state.settings && changesAudit(state.results.settings, state.settings);
+
 /**
  * Franja de «página cambiada»: el único momento en que tiene sentido revisar de nuevo solo lo señalado, que es
  * más rápido que auditar otra vez.
  */
 function renderStale(): string {
+  // Con otra Definición de hecho, revisar solo lo señalado no basta: lo que ahora se pide puede estar en cualquier capa.
+  if (outdatedSettings() && !state.running) {
+    const anyRule = state.checks.some((c) => state.settings!.enabled[c.id]);
+    return `<div class="stale">${ICON.refresh}<span>${tx({ es: 'Los ajustes han cambiado desde la auditoría.', en: 'The settings changed since the audit.' })}</span>
+      <button class="primary small" data-action="audit" ${anyRule ? '' : 'disabled'}>${tx({ es: 'Auditar de nuevo', en: 'Audit again' })}</button></div>`;
+  }
   if (!state.stale || state.running || (!state.findings.length && !state.fixedSince.length)) return '';
   const title = tx({ es: 'Vuelve a revisar solo las capas con hallazgos, más rápido que auditar de nuevo', en: 'Checks only the layers with findings again, faster than a new audit' });
   return `<div class="stale">${ICON.refresh}<span>${tx({ es: 'La página ha cambiado desde la auditoría.', en: 'The page changed since the audit.' })}</span>
@@ -983,6 +1003,16 @@ function untokenizedTexts(u: Partial<Record<'spacing' | 'radius', number>> | und
   return out;
 }
 
+/** Lo que la auditoría no pudo comprobar, por regla: ahí no se sabe si se cumple. */
+function failureTexts(r: NonNullable<State['results']>): string[] {
+  const out = orderedChecks().flatMap((c) => {
+    const n = r.failed?.[c.id];
+    return n ? [tx({ es: `«${tx(c.title)}» falló en ${layersText(n)}`, en: `“${tx(c.title)}” failed on ${layersText(n)}` })] : [];
+  });
+  if (r.unread) out.push(tx({ es: `No se pudo leer todo el contenido de ${layersText(r.unread)}`, en: `Couldn’t read everything inside ${layersText(r.unread)}` }));
+  return out;
+}
+
 /** Textos a los que no se les pudo medir el contraste. */
 const skippedContrastText = (n: number) =>
   n === 1
@@ -1008,17 +1038,31 @@ function lastStep(path: string): [string, string] {
   return [path.slice(0, cut), path.slice(cut)];
 }
 
-function renderResults(enabledCount: number): string {
+function renderResults(): string {
   const r = state.results!;
   rowIndex = new Map();
   const ignoredTotal = state.findings.filter((f) => f.ignored).length;
   if (!ignoredTotal) state.showIgnored = false;
   // Lo que se ve: los hallazgos vigentes o, con el filtro de ignorados, solo los ignorados.
   const pool = state.findings.filter((f) => !!f.ignored === state.showIgnored);
-  const skipped = [...(r.skippedContrast ? [skippedContrastText(r.skippedContrast)] : []), ...untokenizedTexts(r.untokenized)].map((t) => `. ${t}`).join('');
+  const skipped = [...failureTexts(r), ...(r.skippedContrast ? [skippedContrastText(r.skippedContrast)] : []), ...untokenizedTexts(r.untokenized)].map((t) => `. ${t}`).join('');
+  // Sin nada por corregir, pero solo se da por bueno lo que se ha revisado entero (ver `verdictOf`).
   const verdict = (detail: string) => {
-    const head = enabledCount > 0 ? ICON.logo + tx({ es: '<b>Cumple la Definición de hecho</b>', en: '<b>Meets the Definition of Done</b>' }) : tx({ es: '<b>Sin comprobaciones activas</b>', en: '<b>No active checks</b>' });
-    return `<div class="ok">${head}${detail}${skipped}.</div>`;
+    const kind = verdictOf(r);
+    if (kind === 'meets') return `<div class="ok meets">${ICON.logo}<b>${tx({ es: 'Cumple la Definición de hecho', en: 'Meets the Definition of Done' })}</b>${detail}${skipped}.</div>`;
+    if (kind === 'nothing') {
+      return `<div class="ok"><b>${tx({ es: 'No hay nada que auditar', en: 'Nothing to audit' })}</b>${tx({
+        es: 'No hay capas, o están ocultas o empiezan por un prefijo que se ignora. Puedes cambiarlo en ajustes.',
+        en: 'There are no layers, or they’re hidden or start with an ignored prefix. You can change this in settings.',
+      })}</div>`;
+    }
+    const title = {
+      cancelled: tx({ es: 'Auditoría sin terminar', en: 'Audit not finished' }),
+      incomplete: tx({ es: 'No se ha podido comprobar todo', en: 'Not everything could be checked' }),
+      truncated: tx({ es: 'Quedan capas por revisar', en: 'Some layers are still unchecked' }),
+    }[kind];
+    const cut = kind === 'truncated' ? tx({ es: '. Alguna regla se cortó a 1.000 hallazgos: vuelve a auditar', en: '. Some checks were cut off at 1,000 findings: audit again' }) : '';
+    return `<div class="ok"><b>${title}</b>${detail}${cut}${skipped}.</div>`;
   };
   if (!state.findings.length) {
     // Todo corregido, pero algo ha cambiado después: la franja deja comprobar que sigue corregido.
@@ -1144,6 +1188,7 @@ function renderResults(enabledCount: number): string {
     .join('');
   const notes: string[] = [];
   if (r.truncated.length) notes.push(tx({ es: 'Algunas comprobaciones se cortaron a 1.000 hallazgos.', en: 'Some checks were cut off at 1,000 findings.' }));
+  for (const t of failureTexts(r)) notes.push(`${esc(t)}.`);
   if (r.skippedContrast) notes.push(`${skippedContrastText(r.skippedContrast)}.`);
   for (const t of untokenizedTexts(r.untokenized)) notes.push(`${t}.`);
   const none = groups ? '' : `<div class="ok"><span class="muted">${tx({ es: 'Ningún hallazgo con estos filtros.', en: 'No findings match these filters.' })}</span></div>`;
@@ -1204,7 +1249,7 @@ function renderSettings(): string {
       <div class="field"><label for="f-touch">${tx({ es: 'Tamaño mínimo de un control (px)', en: 'Minimum control size (px)' })}</label><input id="f-touch" type="number" min="24" max="96" data-field="touchMin" value="${d.touchMin}"/><span class="help">${tx({ es: 'El lado más corto. 24 es el mínimo de WCAG 2.2 AA; 44, el de Apple y el de WCAG AAA.', en: 'The shorter side. 24 is the WCAG 2.2 AA minimum; 44 is Apple’s and WCAG AAA’s.' })}</span></div>
       <div class="field"><label for="f-states">${tx({ es: 'Estados de botones y demás controles', en: 'States for buttons and other controls' })}</label><input id="f-states" type="text" data-field="requiredStates" value="${esc(d.requiredStates.join(', '))}"/><span class="help">${tx({ es: 'Separados por comas. Valen los sinónimos, también en otros idiomas (Active o Pulsado = Pressed; Enabled o Défaut = Default).', en: 'Comma-separated. Synonyms count, in other languages too (Active or Gedrückt = Pressed; Enabled or Défaut = Default).' })}</span></div>
       <div class="field"><label for="f-field-states">${tx({ es: 'Estados de campos y controles de selección', en: 'States for fields and selection controls' })}</label><input id="f-field-states" type="text" data-field="fieldStates" value="${esc(d.fieldStates.join(', '))}"/><span class="help">${tx({ es: 'Campos de texto, selectores, casillas, radios e interruptores. No se pulsan como un botón, así que por defecto no piden Pressed.', en: 'Text fields, selects, checkboxes, radios and switches. They aren’t pressed like a button, so by default they don’t need Pressed.' })}</span></div>
-      <div class="field"><label for="f-pattern">${tx({ es: 'Nombres que identifican un control interactivo', en: 'Names that identify an interactive control' })}</label><input id="f-pattern" type="text" data-field="interactivePattern" value="${esc(d.interactivePattern)}"/><span class="help">${tx({ es: 'Expresión regular, sin distinguir mayúsculas ni acentos. Trae palabras en seis idiomas; añade las de otro, en cualquier alfabeto. Vacío = valor por defecto.', en: 'Regular expression, ignoring case and accents. It comes with words in six languages; add your own, in any script. Empty = default.' })}</span></div>
+      <div class="field"><label for="f-pattern">${tx({ es: 'Nombres que identifican un control interactivo', en: 'Names that identify an interactive control' })}</label><input id="f-pattern" type="text" data-field="interactivePattern" value="${esc(state.badPattern ?? d.interactivePattern)}" aria-invalid="${state.badPattern !== null}" aria-describedby="f-pattern-error"/><span class="field-error" id="f-pattern-error" role="alert" ${state.badPattern === null ? 'hidden' : ''}>${tx({ es: 'Esta expresión regular no es válida: revisa los paréntesis y los corchetes. No se puede guardar así.', en: 'This regular expression isn’t valid: check its parentheses and brackets. It can’t be saved like this.' })}</span><span class="help">${tx({ es: 'Expresión regular, sin distinguir mayúsculas ni acentos. Trae palabras en seis idiomas; añade las de otro, en cualquier alfabeto. Vacío = valor por defecto.', en: 'Regular expression, ignoring case and accents. It comes with words in six languages; add your own, in any script. Empty = default.' })}</span></div>
       <div class="field"><label for="f-desc">${tx({ es: 'Longitud mínima de la descripción', en: 'Minimum description length' })}</label><input id="f-desc" type="number" min="0" max="500" data-field="minDescriptionLength" value="${d.minDescriptionLength}"/></div>
       ${toggle('requireDocLinks', { es: 'Pedir enlace de documentación', en: 'Require a documentation link' }, { es: 'Cada componente con su enlace en el campo de documentación de Figma. Muchos equipos no lo usan, así que viene desactivado.', en: 'Every component with a link in Figma’s documentation field. Many teams don’t use it, so it’s off by default.' })}
       <div class="field"><label for="f-ignore">${tx({ es: 'Prefijos de capa que se ignoran', en: 'Ignored layer prefixes' })}</label><input id="f-ignore" type="text" data-field="ignorePrefixes" value="${esc(d.ignorePrefixes.join(' '))}"/><span class="help">${tx({ es: 'Separados por espacios. Por defecto "_" y ".".', en: 'Space-separated. Defaults: "_" and ".".' })}</span></div>
@@ -1459,10 +1504,18 @@ function bindAction(el: HTMLElement) {
       case 'view':
         state.view = el.dataset.view as State['view'];
         state.error = null;
-        if (state.view !== 'settings') state.draft = null;
+        if (state.view !== 'settings') {
+          state.draft = null;
+          state.badPattern = null;
+        }
         render();
         break;
       case 'save-settings':
+        if (state.badPattern !== null) {
+          // Se guardaría el patrón de antes sin decirlo: primero hay que corregirlo.
+          document.getElementById('f-pattern')?.focus();
+          break;
+        }
         if (state.draft && state.settings) {
           const before = lang();
           const edits = settingsEdits(state.settings, state.draft);
@@ -1481,6 +1534,7 @@ function bindAction(el: HTMLElement) {
         break;
       case 'cancel-settings':
         state.draft = null;
+        state.badPattern = null;
         state.view = 'main';
         render();
         break;
@@ -1536,11 +1590,13 @@ function bindFields() {
           try {
             new RegExp(v, 'i');
             d.interactivePattern = v;
-            input.setCustomValidity('');
+            state.badPattern = null;
           } catch {
-            input.setCustomValidity(tx({ es: 'Expresión regular no válida', en: 'Invalid regular expression' }));
-            input.reportValidity();
+            state.badPattern = input.value;
           }
+          // En sitio: redibujar movería el cursor mientras se escribe.
+          input.setAttribute('aria-invalid', String(state.badPattern !== null));
+          document.getElementById('f-pattern-error')!.hidden = state.badPattern === null;
           break;
         }
         case 'language':

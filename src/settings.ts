@@ -94,6 +94,11 @@ export function settingsEdits(base: Settings, draft: Settings): Partial<Settings
   return out as Partial<Settings>;
 }
 
+/** ¿Daría otra lista auditar con estos ajustes? El idioma no la cambia. */
+export function changesAudit(audited: Settings, current: Settings): boolean {
+  return Object.keys(settingsEdits(audited, current)).some((key) => key !== 'language');
+}
+
 /**
  * La Definición de hecho del archivo, la misma para quien lo abra con el plugin. Lleva solo lo que difiere de
  * los valores por defecto: lo que nadie ha cambiado sigue a la versión del plugin.

@@ -157,7 +157,7 @@ export const colorCheck: Check = {
         }
       });
     }
-    return out.length ? out : null;
+    return out.length && !ctx.unpainted(node) ? out : null;
   },
 };
 
@@ -235,7 +235,7 @@ export const primitiveCheck: Check = {
         out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} enlazado a la primitiva ${name}${hint}${scope.suffix}`, en: `${label} bound to the primitive ${name}${hint}${scope.suffix}` }), { fix }));
       }
     }
-    return out.length ? out : null;
+    return out.length && !ctx.unpainted(node) ? out : null;
   },
 };
 
@@ -359,7 +359,8 @@ function* backgroundLayers(text: SceneNode, ctx: AuditContext): Generator<Backgr
         const at = centerNow();
         if (!at || !covers(ctx.prop<Rect | null>(sib, 'absoluteBoundingBox'), at) || !ctx.prop<boolean>(sib, 'visible')) continue;
         const fills = ctx.prop<readonly Paint[] | symbol>(sib, 'fills');
-        if (typeof fills === 'symbol' || !fills.length) continue;
+        // Una máscara recorta lo que tiene encima, pero ella no se ve.
+        if (typeof fills === 'symbol' || !fills.length || ('isMask' in sib && ctx.prop<boolean>(sib, 'isMask'))) continue;
         yield { kind: 'fill', node: sib, fills };
       }
     }
@@ -619,7 +620,7 @@ export const contrastCheck: Check = {
     const large = px >= 24 || (px >= 18.66 && weight() >= 700);
     const min = large ? 3 : 4.5;
     const failing = results.filter((r) => r.ratio < min);
-    if (!failing.length) return null;
+    if (!failing.length || ctx.unpainted(node)) return null;
     const worst = failing.reduce((a, b) => (b.ratio < a.ratio ? b : a));
     const { bg, ratio } = worst;
     const inMode = worst.label ? ctx.tx({ es: ` en ${worst.label}`, en: ` in ${worst.label}` }) : '';

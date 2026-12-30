@@ -189,3 +189,19 @@ test('si una situación no pasa, cada texto que la repite tiene su aviso, con su
     );
   }
 });
+
+test('una máscara debajo del texto no es su fondo, y un texto que recorta no se mide', async () => {
+  reset();
+  const box = { x: 0, y: 0, width: 100, height: 48 };
+  const text = node('TEXT', { name: 'Título', fills: [solid(INK)], absoluteBoundingBox: box });
+  // Una máscara negra tapaba el blanco de la tarjeta: 1:1 donde se lee perfectamente.
+  const mask = node('RECTANGLE', { name: 'mask0', isMask: true, fills: [solid(INK)], absoluteBoundingBox: box });
+  place([node('FRAME', { name: 'Card', fills: [solid(WHITE)] }, [mask, text])]);
+  assert.deepEqual(await messages(text), []);
+  mask.isMask = false;
+  assert.deepEqual(await messages(text), ['Texto del mismo color que el fondo (mask0)']);
+  reset();
+  const cut = node('TEXT', { name: 'Recorte', isMask: true, fills: [solid(WHITE)] });
+  place([node('FRAME', { name: 'Card', fills: [solid(WHITE)] }, [cut])]);
+  assert.deepEqual(await messages(cut), []);
+});

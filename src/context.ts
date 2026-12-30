@@ -4,7 +4,7 @@ import { resolveLang } from './i18n';
 import type { Lang, Text } from './i18n';
 import { findNode } from './nodes';
 import { ignoreKeyOf } from './ignore';
-import { DISABLED_VARIANT, DISABLED_WORD, INTERACTIVE_PATTERN, KIND_NAME, NON_SPATIAL, NOT_A_CONTROL, PRIMITIVE_NAME, fold, stripAccents, wordsRe } from './names';
+import { DISABLED_VARIANT, DISABLED_WORD, INTERACTIVE_PATTERN, KIND_NAME, NON_SPATIAL, NOT_A_CONTROL, PRIMITIVE_NAME, fold, named, splitWords, stripAccents, wordsRe } from './names';
 import { libraryVariables } from './library';
 import type { FloatKind } from './names';
 
@@ -273,13 +273,16 @@ export class AuditContext {
   private slotMemo = new Map<string, SlotContent>();
   /** Ids que `findAllWithCriteria` devolvió como SLOT (ver `isSlot`). */
   private knownSlots = new Set<string>();
-  /** La página que se recorre no tiene ningún slot (ver `noteSlots`). */
+  /** La página que se recorre no tiene ningún slot (ver `noteInstances`). */
   private slotlessPage = false;
-  /** Los textos de la página que se recorre, por instancia que los contiene (ver `noteTexts`). */
+  /** Los textos de la página que se recorre, por instancia que los contiene (ver `noteInstances`). */
   private textsByInstance: Map<string, TextNode[]> | null = null;
   private slotsMemo = new Map<string, SlotNode[]>();
   private hostMemo = new Map<string, InstanceNode | ComponentNode | null>();
   private kidsMemo = new Map<string, readonly SceneNode[]>();
+  private unpaintedMemo = new Map<string, boolean>();
+  /** Capas de las que no se pudo leer lo de dentro: la auditoría no lo ha visto todo. */
+  unread = 0;
   private variantsMemo = new Map<string, number>();
   private nodeMemo = new Map<string, BaseNode | null>();
   /** Campos que una instancia sobrescribe en las capas de dentro a las que se llega por eso. */
@@ -1012,7 +1015,7 @@ export class AuditContext {
   inDisabledState(node: SceneNode): boolean {
     let cur: BaseNode | null = node;
     while (cur && cur.type !== 'PAGE' && cur.type !== 'DOCUMENT') {
-      if (DISABLED_VARIANT.test(fold(this.prop<string>(cur, 'name')))) return true;
+      if (named(DISABLED_VARIANT, this.prop<string>(cur, 'name'))) return true;
       if (cur.type === 'INSTANCE') {
         try {
           const props = cur.componentProperties;
@@ -1058,13 +1061,18 @@ export class AuditContext {
 
   /**
    * ¿Es un control interactivo por su nombre? La exclusión (Label, Icon, Badge…) se aplica al último
-   * segmento del nombre, para que "Icon Button" cuente como botón y "Button/Label" no.
+   * segmento del nombre, para que "Icon Button" cuente como botón y "Button/Label" no. Con las palabras pegadas
+   * manda la última: "IconButton" es un botón y "ButtonIcon", su icono.
    */
   isInteractiveName(name: string): boolean {
-    const folded = fold(name);
-    if (!this.interactiveRe.test(folded)) return false;
-    const last = folded.split('/').pop()?.trim() ?? folded;
-    return !(NOT_A_CONTROL.test(last) && !this.interactiveRe.test(last));
+    if (!named(this.interactiveRe, name)) return false;
+    const last = name.split('/').pop()!.trim();
+    const split = splitWords(last);
+    if (split !== last) {
+      const word = fold(split.slice(split.lastIndexOf(' ') + 1));
+      if (NOT_A_CONTROL.test(word) && !this.interactiveRe.test(word)) return false;
+    }
+    return !(named(NOT_A_CONTROL, last) && !named(this.interactiveRe, last));
   }
 
   /**
@@ -1132,6 +1140,7 @@ export class AuditContext {
         return found.length === ids.size;
       });
     } catch {
+      this.unread++;
       return [];
     }
     const out: SceneNode[] = [];
@@ -1236,7 +1245,6 @@ export class AuditContext {
     return defs;
   }
 
-  /** Propiedad SLOT de una capa de slot, buscada en el componente (o el principal de la instancia) que la contiene. */
   /**
    * Instancia o componente que contiene una capa de slot. Tras deshacer, Figma puede devolver el slot de
    * una instancia suelto, sin padre ni referencia a su propiedad, aunque en el lienzo se vea bien (con
@@ -1285,35 +1293,51 @@ export class AuditContext {
   }
 
   /**
-   * Busca una vez los slots de la página que se va a recorrer, y los registra para `isSlot`. Sin ninguno,
-   * `slotsUnder` no busca: era un recorrido por cada instancia y cada componente, 1,2 s en la página Buttons de
-   * Material 3, que no tiene slots (octubre de 2026). Si no se puede saber, se busca como siempre.
+   * Busca una vez los slots y los textos de la página que se va a recorrer entera. Sin ningún slot, `slotsUnder` no
+   * busca: era un recorrido por cada instancia y cada componente, 1,2 s en la página Buttons de Material 3, que no
+   * tiene slots (octubre de 2026). Los textos quedan apuntados en cada instancia, para `placedTexts`.
+   *
+   * Lo de dentro de las instancias se busca en cada una de las exteriores. En una página que no se ha abierto, Figma
+   * aún no ha montado sus capas y una búsqueda desde la página se las deja: en el prototipo de un sistema de pruebas
+   * daba 184 textos de 1.276 (diciembre de 2026). Buscar en la instancia las monta, también las anidadas; con la
+   * página ya montada son unos 0,1 ms por instancia. `rest` cede el hilo, y devuelve true si hay que parar.
    */
-  noteSlots(page: PageNode): void {
+  async noteInstances(page: PageNode, withTexts: boolean, rest: () => Promise<boolean>): Promise<void> {
+    this.slotlessPage = false;
+    this.textsByInstance = null;
+    const texts = new Map<string, TextNode>();
+    let slotless: boolean;
     try {
       const slots = page.findAllWithCriteria({ types: ['SLOT'] });
       for (const s of slots) this.knownSlots.add(s.id);
-      this.slotlessPage = slots.length === 0;
+      slotless = slots.length === 0;
+      const types: ('SLOT' | 'TEXT')[] = withTexts ? ['SLOT', 'TEXT'] : ['SLOT'];
+      for (const instance of page.findAllWithCriteria({ types: ['INSTANCE'] })) {
+        // Las capas de dentro de una instancia tienen un id que empieza por «I»: ya salen al buscar en la exterior.
+        if (instance.id.startsWith('I')) continue;
+        for (const n of instance.findAllWithCriteria({ types })) {
+          if (n.type === 'TEXT') texts.set(n.id, n);
+          else {
+            this.knownSlots.add(n.id);
+            slotless = false;
+          }
+        }
+        if (await rest()) return;
+      }
     } catch {
-      this.slotlessPage = false;
+      return; // si no se puede saber, se busca instancia por instancia
     }
+    this.slotlessPage = slotless;
+    if (withTexts) this.textsByInstance = this.byInstance(texts.values());
   }
 
   /**
-   * Busca una vez los textos de la página que se va a recorrer entera y los apunta en cada instancia que los
-   * contiene, para `placedTexts`. Buscarlos instancia por instancia era 1,3 s en la página Buttons de Material 3:
-   * 5.566 búsquedas para 438 textos (octubre de 2026). Los padres que hay que leer son los que el contraste sube
-   * después buscando el fondo. Como en `placedTexts`, un texto cuenta en una instancia si llega a ella sin pasar
-   * por una capa ignorada, y los nombres solo se leen por debajo de la instancia más alta.
+   * Los textos de cada instancia que los contiene. Buscarlos instancia por instancia era 1,3 s en la página Buttons de
+   * Material 3: 5.566 búsquedas para 438 textos (octubre de 2026). Los padres que hay que leer son los que el
+   * contraste sube después buscando el fondo. Como en `placedTexts`, un texto cuenta en una instancia si llega a ella
+   * sin pasar por una capa ignorada, y los nombres solo se leen por debajo de la instancia más alta.
    */
-  noteTexts(page: PageNode): void {
-    let texts: TextNode[];
-    try {
-      texts = page.findAllWithCriteria({ types: ['TEXT'] });
-    } catch {
-      this.textsByInstance = null;
-      return;
-    }
+  private byInstance(texts: Iterable<TextNode>): Map<string, TextNode[]> {
     const byInstance = new Map<string, TextNode[]>();
     for (const text of texts) {
       const chain: BaseNode[] = [];
@@ -1332,7 +1356,7 @@ export class AuditContext {
         if (i < top && this.isIgnored(p)) break;
       }
     }
-    this.textsByInstance = byInstance;
+    return byInstance;
   }
 
   /** Capas de slot bajo un nodo, registradas para `isSlot`. */
@@ -1413,6 +1437,22 @@ export class AuditContext {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * ¿Es una forma que recorta o se combina con otras, y no se ve? De una máscara, o de lo que hay dentro de una
+   * operación booleana, solo cuenta la silueta: el color que se ve es el de lo enmascarado o el de la operación.
+   * Se pregunta solo cuando hay algo que avisar, porque sube por los ancestros.
+   */
+  unpainted(node: BaseNode): boolean {
+    if (node.type === 'PAGE' || node.type === 'DOCUMENT') return false;
+    let out = this.unpaintedMemo.get(node.id);
+    if (out === undefined) {
+      const parent = this.parentOf(node);
+      out = ('isMask' in node && node.isMask) || (!!parent && (parent.type === 'BOOLEAN_OPERATION' || this.unpainted(parent)));
+      this.unpaintedMemo.set(node.id, out);
+    }
+    return out;
   }
 
   /** Contenido de un slot de instancia separado en propio y heredado (ver `slotContentOf`). */
@@ -1520,12 +1560,12 @@ export class AuditContext {
   }
 }
 
-/** El patrón de nombres interactivos, para nombres pasados por `fold`: sin acentos, como ellos. */
+/** El patrón de nombres interactivos, para nombres pasados por `fold`: sin acentos, como ellos, y también en plural. */
 export function compilePattern(pattern: string): RegExp {
   try {
-    return wordsRe(stripAccents(pattern));
+    return wordsRe(stripAccents(pattern), true);
   } catch {
-    return wordsRe(INTERACTIVE_PATTERN);
+    return wordsRe(INTERACTIVE_PATTERN, true);
   }
 }
 

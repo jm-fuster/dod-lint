@@ -31,7 +31,7 @@ test('un color escrito a mano que vale lo mismo que una variable de la bibliotec
 
 test('con la escala de la biblioteca, lo que vale un paso se enlaza y lo que no sale fuera de escala', async () => {
   flySplitLibrary();
-  const card = node('FRAME', { name: 'Tarjeta', layoutMode: 'VERTICAL', paddingLeft: 16, paddingRight: 16, paddingTop: 16, paddingBottom: 16, itemSpacing: 10 });
+  const card = node('FRAME', { name: 'Tarjeta', layoutMode: 'VERTICAL', paddingLeft: 16, paddingRight: 16, paddingTop: 16, paddingBottom: 16, itemSpacing: 10 }, [node('RECTANGLE'), node('RECTANGLE')]);
   place([node('FRAME', { name: 'Pantalla' }, [card])]);
   const spacing = (await audit()).findings.filter((x) => x.checkId === 'spacing' && x.nodeName === 'Tarjeta').map((x) => [x.message, x.fix?.kind]);
   assert.deepEqual(spacing.sort(), [
@@ -189,7 +189,7 @@ test('un componente suelto de un kit no quita la corrección con un token propio
     float('KS:10', 'Spacing/10', 'KS', { value: 10 }, ['GAP']),
   ]);
   // Un azul que solo tiene el kit tampoco se propone: en una pantalla de FlySplit sería un color de Material 3.
-  const screen = node('FRAME', { name: 'Pantalla', fills: [solid({ r: 1, g: 1, b: 1, a: 1 })], layoutMode: 'VERTICAL', itemSpacing: 10 }, [node('RECTANGLE', { name: 'Marca', fills: [solid(BLUE)] })]);
+  const screen = node('FRAME', { name: 'Pantalla', fills: [solid({ r: 1, g: 1, b: 1, a: 1 })], layoutMode: 'VERTICAL', itemSpacing: 10 }, [node('RECTANGLE', { name: 'Marca', fills: [solid(BLUE)] }), node('RECTANGLE')]);
   // La capa de primer nivel dice qué colecciones se usan dentro, como en Figma.
   place([node('FRAME', { name: 'Boceto', resolvedVariableModes: { KS: 'value' } }, [screen])]);
   const all = (await audit()).findings;

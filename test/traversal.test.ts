@@ -36,6 +36,21 @@ test('de una instancia solo se audita lo que se puso en sus slots, con correcci�
   assert.equal(result.scanned, 3); // la instancia, el slot y su contenido propio
 });
 
+test('en una página sin abrir, la primera auditoría ve lo mismo que la segunda', async () => {
+  whiteToken();
+  // El único slot y el único texto de la página están dentro de instancias, uno de ellos en una anidada.
+  const badge = node('INSTANCE', { id: 'I2:2;1:3', name: 'Badge', main: node('COMPONENT', { id: '1:3', name: 'Badge' }) }, [
+    node('TEXT', { id: 'I2:2;1:3;1:4', name: 'Label', fills: [solid(WHITE)] }),
+  ]);
+  place([cardInstance(), node('INSTANCE', { id: '2:2', name: 'Row', main: node('COMPONENT', { id: '1:5', name: 'Row' }) }, [badge])]);
+  const first = await audit();
+  const second = await audit();
+  assert.deepEqual(colors(first.findings), [['Propio', 'bind-color']]);
+  assert.ok(first.findings.some((f) => f.checkId === 'contrast' && f.nodeName === 'Label'));
+  assert.equal(first.scanned, second.scanned);
+  assert.deepEqual(first.findings, second.findings);
+});
+
 test('entrando en las instancias, el contenido heredado se audita sin corrección', async () => {
   whiteToken();
   place([cardInstance()]);

@@ -24,7 +24,7 @@
     requiredStates: ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'],
     fieldStates: ['Default', 'Hover', 'Focus', 'Disabled'],
     interactivePattern:
-      'button|btn|fab|input|field|text\\s?area|select|selector|dropdown|combo\\s?box|checkbox|radio|switch|toggle|tab|chip|stepper|segment|boton|campo|casilla|interruptor|conmutador|pestana|desplegable|bouton|champ|saisie|case a cocher|interrupteur|bascule|onglet|selecteur|deroulante?|schaltflache|\\w*knopf|\\w*feld|\\w*eingabe\\w*|\\w*kastchen|\\w*schalter|\\w*reiter|registerkarte|\\w*auswahl\\w*|botao|caixa de (selecao|texto)|aba|seletor|pulsante|bottone|casella|interruttore|selettore|tendina',
+      'button|btn|fab|input|field|text\\s?area|select|selector|drop\\s?down|combo\\s?box|check\\s?box|radio|switch|toggle|tab|chip|stepper|slider|segment|boton|campo|casilla|interruptor|conmutador|pestana|desplegable|deslizador|bouton|champ|saisie|case a cocher|interrupteur|bascule|onglet|selecteur|deroulante?|schaltflache|\\w*knopf|\\w*feld|\\w*eingabe\\w*|\\w*kastchen|\\w*schalter|\\w*reiter|registerkarte|\\w*auswahl\\w*|schieberegler|botao|caixa de (selecao|texto)|aba|seletor|pulsante|bottone|casella|interruttore|selettore|tendina',
     minDescriptionLength: 20,
     requireDocLinks: false,
   };
@@ -89,10 +89,10 @@
     dev: false,
   });
   if (view === 'results' || view === 'report') {
-    send({ type: 'results', findings, scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 3, untokenized: {} });
+    send({ type: 'results', findings, scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 3, untokenized: {}, failed: {}, unread: 0, settings });
   }
   // Sin hallazgos: el veredicto «Cumple la Definición de hecho».
-  if (view === 'done') send({ type: 'results', findings: [], scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 0, untokenized: {} });
+  if (view === 'done') send({ type: 'results', findings: [], scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 0, untokenized: {}, failed: {}, unread: 0, settings });
   setTimeout(() => {
     for (const id of open) {
       const head = document.querySelector(`[data-action="toggle-group"][data-id="${id}"]`);

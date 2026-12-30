@@ -2,6 +2,12 @@
 
 export const IGNORED_KEY = 'dodlint.ignored.v1';
 
+/**
+ * Lo que cabe en cada parte de la lista. Figma no guarda más de 100 kB por entrada, y con la lista entera en una
+ * sola dejaba de poder ignorarse nada a partir de unos 1.500 hallazgos. Las claves son ASCII: un carácter, un byte.
+ */
+const PART_MAX = 90_000;
+
 /** Clave con la que se ignora un hallazgo: la regla y la capa. */
 export const ignoreKeyOf = (checkId: string, nodeId: string) => `${checkId}|${nodeId}`;
 
@@ -14,24 +20,62 @@ export const placedKeyOf = (checkId: string, nodeId: string) => ignoreKeyOf(chec
 /** ¿Es la clave de un texto de instancia, que se ignora en todas? */
 export const isPlacedKey = (key: string) => key.includes('|src:');
 
-/** Claves ignoradas en este archivo, con cuándo se ignoró cada una. */
-export function readIgnored(): Record<string, { at: string }> {
+type Ignored = Record<string, { at: string }>;
+
+function readPart(entry: string): Ignored {
   try {
-    const raw = figma.root.getPluginData(IGNORED_KEY);
+    const raw = figma.root.getPluginData(entry);
     const parsed: unknown = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, { at: string }>) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Ignored) : {};
   } catch {
     return {};
   }
 }
 
-/** Añade o quita claves. Escribe en el archivo, así que solo lo hace una acción de quien usa el plugin. */
+/** Las partes guardadas: la primera, con la clave de siempre, y las que hicieran falta después («….1», «….2»). */
+function partEntries(): string[] {
+  const more = figma.root
+    .getPluginDataKeys()
+    .filter((k) => k.startsWith(`${IGNORED_KEY}.`))
+    .sort((a, b) => partNumber(a) - partNumber(b));
+  return [IGNORED_KEY, ...more];
+}
+const partNumber = (entry: string) => Number(entry.slice(IGNORED_KEY.length + 1)) || 0;
+
+/** Claves ignoradas en este archivo, con cuándo se ignoró cada una. */
+export function readIgnored(): Ignored {
+  return Object.assign({}, ...partEntries().map(readPart)) as Ignored;
+}
+
+/**
+ * Añade o quita claves. Escribe en el archivo, así que solo lo hace una acción de quien usa el plugin, y solo las
+ * partes que cambian. Lo nuevo va a la primera en la que quepa.
+ */
 export function writeIgnored(keys: string[], ignore: boolean): void {
-  const all = readIgnored();
+  const parts = partEntries().map((entry) => {
+    const items = readPart(entry);
+    return { entry, items, size: JSON.stringify(items).length, changed: false };
+  });
   const at = new Date().toISOString();
   for (const key of keys) {
-    if (ignore) all[key] = { at };
-    else delete all[key];
+    const holders = parts.filter((p) => Object.prototype.hasOwnProperty.call(p.items, key));
+    if (!ignore) {
+      for (const p of holders) {
+        delete p.items[key];
+        p.changed = true;
+      }
+      continue;
+    }
+    if (holders.length) continue;
+    const size = JSON.stringify({ [key]: { at } }).length;
+    let part = parts.find((p) => p.size + size <= PART_MAX);
+    if (!part) {
+      part = { entry: `${IGNORED_KEY}.${partNumber(parts[parts.length - 1].entry) + 1}`, items: {}, size: 0, changed: false };
+      parts.push(part);
+    }
+    part.items[key] = { at };
+    part.size += size;
+    part.changed = true;
   }
-  figma.root.setPluginData(IGNORED_KEY, Object.keys(all).length ? JSON.stringify(all) : '');
+  for (const p of parts) if (p.changed) figma.root.setPluginData(p.entry, Object.keys(p.items).length ? JSON.stringify(p.items) : '');
 }

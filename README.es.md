@@ -68,7 +68,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 | | Semántica, no primitivas<br>`primitive` | Color enlazado a una primitiva en vez de a la capa semántica; no las muestras de una paleta, que llevan su nombre | 🟠 | ✓ |
 | **Texto** | Texto con estilo y tamaño correcto<br>`text` | Texto sin estilo ni variables tipográficas; cajas fijas sin truncado | 🟠 ⚪ | |
 | | Contenido real, no de relleno<br>`placeholder` | Texto de relleno dentro de componentes (información si es el valor por defecto de una propiedad de texto); lorem ipsum en cualquier sitio | 🟠 ⚪ | |
-| **Componentes** | Estados completos<br>`states` | Sets con el eje de estado incompleto (a campos y controles de selección no se les pide Pressed); interactivos sin eje de estado | 🟠 ⚪ | |
+| **Componentes** | Estados completos<br>`states` | Sets con el eje de estado incompleto (a campos y controles de selección no se les pide Pressed); combinaciones a las que les falta un estado que el resto del set tiene; interactivos sin eje de estado | 🟠 ⚪ | |
 | | Variantes sin solapar<br>`stacked` | Variantes de un set que se solapan en el lienzo: apiladas si una cubre la mitad o más de otra | 🟠 ⚪ | |
 | | Objetivo táctil mínimo<br>`touch` | Controles cuyo lado más corto no llega al mínimo (24 px por defecto, el de WCAG 2.2 AA) | 🟠 | |
 | | Propiedades expuestas<br>`props` | Componentes sin propiedad de texto, instance swap o booleano (el contenido de los slots no cuenta) | ⚪ | |

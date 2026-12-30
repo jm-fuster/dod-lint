@@ -223,6 +223,9 @@ test('un radio que no es píldora se ajusta como antes, y un valor exacto se enl
   assert.deepEqual(await radiusOf(rounded(40, 20, 20)), [['warning', 'Radio 20 sin token (existe Radius-xl)', 'Radius-xl', undefined]]);
 });
 
+/** Dos hijos, para que el gap separe algo. */
+const pair = () => [node('RECTANGLE'), node('RECTANGLE')];
+
 test('sin variables de espaciado ni de radio no hay escala: nada sale fuera de ella', async () => {
   reset();
   // Como en un sistema de pruebas: las numéricas son contadores del prototipo (sin ámbitos), objetivos táctiles y una opacidad.
@@ -234,7 +237,7 @@ test('sin variables de espaciado ni de radio no hay escala: nada sale fuera de e
       float('op', 'opacity/60', 'T', { value: 20 }, ['COLOR_OPACITY']),
     ],
   );
-  const box = node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', paddingLeft: 20, paddingTop: 44, itemSpacing: 10, cornerRadius: 6, topLeftRadius: 6, topRightRadius: 6, bottomLeftRadius: 6, bottomRightRadius: 6 });
+  const box = node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', paddingLeft: 20, paddingTop: 44, itemSpacing: 10, cornerRadius: 6, topLeftRadius: 6, topRightRadius: 6, bottomLeftRadius: 6, bottomRightRadius: 6 }, pair());
   const found = (await spacingCheck.run(box, await context(), page)) ?? [];
   // El objetivo táctil, que es de tamaño, se nombra; el contador y la opacidad, que valen lo mismo, no.
   assert.deepEqual(found.map((f) => [f.severity, f.message]), [
@@ -256,7 +259,7 @@ test('una variable numérica sin ningún ámbito no sale en ningún selector: no
 test('por defecto no se ajusta a la escala: el aviso dice el paso más cercano, sin corrección', async () => {
   reset();
   useVariables([collection('S', 'Spacing')], [float('s8', 'space/8', 'S', { value: 8 }, ['GAP']), float('s12', 'space/12', 'S', { value: 12 }, ['GAP'])]);
-  const box = node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', paddingLeft: 10, itemSpacing: 12 });
+  const box = node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', paddingLeft: 10, itemSpacing: 12 }, pair());
   const found = (await spacingCheck.run(box, await context(), page)) ?? [];
   // Lo exacto se sigue enlazando: no cambia ninguna medida.
   assert.deepEqual(found.map((f) => [f.severity, f.message, fixTarget(f)]), [
@@ -270,7 +273,7 @@ test('a la misma distancia de dos pasos se ajusta al menor, sea cual sea el orde
     reset();
     const vars: Record<string, any> = { s4: float('s4', 'space/4', 'S', { value: 4 }, ['GAP']), s8: float('s8', 'space/8', 'S', { value: 8 }, ['GAP']) };
     useVariables([collection('S', 'Spacing')], order.map((k) => vars[k]));
-    const found = (await spacingCheck.run(node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', itemSpacing: 6 }), await context({ snapToScale: true }), page)) ?? [];
+    const found = (await spacingCheck.run(node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', itemSpacing: 6 }, pair()), await context({ snapToScale: true }), page)) ?? [];
     assert.deepEqual(found.map((f) => [f.message, fixTarget(f)]), [['Gap 6 fuera de escala (paso más cercano: 4, space/4)', 'space/4']]);
   }
 });
@@ -326,7 +329,7 @@ function cornersOnly() {
   useVariables([collection('S', 'Shape')], [float('cornerM', 'Corner/Medium', 'S', { value: 12 }, ['CORNER_RADIUS'])]);
 }
 const box = (props: Record<string, unknown> = {}) =>
-  node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', paddingLeft: 12, paddingRight: 12, itemSpacing: 8, cornerRadius: 12, topLeftRadius: 12, topRightRadius: 12, bottomLeftRadius: 12, bottomRightRadius: 12, ...props });
+  node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', paddingLeft: 12, paddingRight: 12, itemSpacing: 8, cornerRadius: 12, topLeftRadius: 12, topRightRadius: 12, bottomLeftRadius: 12, bottomRightRadius: 12, ...props }, pair());
 
 test('sin variables de espaciado en uso, los paddings y gaps escritos a mano no se avisan uno a uno', async () => {
   cornersOnly();
@@ -423,4 +426,55 @@ test('los lados de un padding con el mismo valor salen en un solo aviso que los 
     ['Padding 16 sin token (existe space/16)', ['paddingLeft', 'paddingRight']],
     ['Padding 8 sin token (existe space/8)', 'paddingTop'],
   ]);
+});
+
+// ---------- Lo que no se ve o no separa nada ----------
+
+test('una máscara y las formas de una operación booleana no piden color: no se ven', async () => {
+  reset();
+  useVariables([collection('P', 'Primitives', ['value'], true)], [color('blue', 'blue/500', 'P', { value: BLUE })]);
+  const ink = () => [solid(GREY)];
+  const bound = () => [solid(BLUE, { boundVariables: { color: alias('blue') } })];
+  const mask = node('RECTANGLE', { name: 'mask0', isMask: true, fills: ink() });
+  const maskFrame = node('FRAME', { name: 'Máscara', isMask: true }, [node('ELLIPSE', { name: 'dentro', fills: bound() })]);
+  const photo = node('RECTANGLE', { name: 'foto', fills: ink() });
+  const union = node('BOOLEAN_OPERATION', { name: 'Unión', fills: ink(), children: [] });
+  union.children = [node('VECTOR', { name: 'forma', fills: ink() }), node('VECTOR', { name: 'forma 2', fills: bound() })];
+  for (const kid of union.children) kid.parent = union;
+  place([node('FRAME', { name: 'Pantalla' }, [mask, maskFrame, photo, union])]);
+  const found = (await audit()).findings.filter((f) => f.checkId === 'color' || f.checkId === 'primitive');
+  // La operación entera sí se ve, y lo enmascarado también.
+  assert.deepEqual(found.map((f) => f.nodeName).sort(), ['Unión', 'foto']);
+});
+
+test('un gap negativo no se compara con la escala: solo se avisa si hay una variable con ese valor', async () => {
+  reset();
+  const steps = [float('s4', 'space/4', 'S', { value: 4 }), float('s8', 'space/8', 'S', { value: 8 })];
+  useVariables([collection('S', 'Spacing')], steps);
+  const avatars = () => node('FRAME', { name: 'Avatares', layoutMode: 'HORIZONTAL', itemSpacing: -8 }, pair());
+  const found = async () => ((await spacingCheck.run(avatars(), await context({ snapToScale: true }), page)) ?? []).map((f) => [f.message, fixTarget(f)]);
+  assert.deepEqual(await found(), []);
+  useVariables([collection('S', 'Spacing')], [...steps, float('neg', 'space/-8', 'S', { value: -8 })]);
+  assert.deepEqual(await found(), [['Gap -8 sin token (existe space/-8)', 'space/-8']]);
+});
+
+test('el gap de un contenedor con un solo hijo en el flujo no separa nada: no se avisa', async () => {
+  reset();
+  const gaps = async (kids: any[], props: Record<string, unknown> = {}, type = 'FRAME', overrides: Partial<Settings> = {}) =>
+    ((await spacingCheck.run(node(type, { name: 'Caja', layoutMode: 'VERTICAL', itemSpacing: 10, ...props }, kids), await context(overrides), page)) ?? []).map((f) => f.message);
+  const one = () => node('RECTANGLE');
+  assert.deepEqual(await gaps([]), []);
+  assert.deepEqual(await gaps([one()]), []);
+  assert.deepEqual(await gaps([one(), node('RECTANGLE', { layoutPositioning: 'ABSOLUTE' })]), []);
+  assert.deepEqual(await gaps([one(), node('RECTANGLE', { visible: false })]), []);
+  assert.deepEqual(await gaps([one()], { layoutWrap: 'WRAP', counterAxisSpacing: 6 }), []);
+  assert.deepEqual(await gaps([one()], { layoutMode: 'GRID', gridRowGap: 6, gridColumnGap: 6 }), []);
+  assert.deepEqual(await gaps(pair()), ['Gap 10 sin token']);
+  // Una capa oculta que una propiedad puede mostrar, o que se pide revisar, sí cuenta.
+  assert.deepEqual(await gaps([one(), node('RECTANGLE', { visible: false, componentPropertyReferences: { visible: 'Icon#1:2' } })]), ['Gap 10 sin token']);
+  assert.deepEqual(await gaps([one(), node('RECTANGLE', { visible: false })], {}, 'FRAME', { includeHidden: true }), ['Gap 10 sin token']);
+  // El contenido de un slot lo pone quien usa el componente.
+  assert.deepEqual(await gaps([one()], {}, 'SLOT'), ['Gap 10 sin token']);
+  // El padding no depende de los hijos.
+  assert.deepEqual(await gaps([one()], { paddingLeft: 10 }), ['Padding 10 sin token']);
 });

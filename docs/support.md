@@ -16,11 +16,11 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Check | What it flags |
 |---|---|
 | Auto layout at every level | Frames and groups with two or more children and no auto layout. Top-level artboards, icons and vector art are skipped. |
-| Padding, gap and radius use tokens | Values typed by hand, and values off your spacing and radius scale. A radius that already makes a pill is bound to the scale’s largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer. |
+| Padding, gap and radius use tokens | Values typed by hand, and values off your spacing and radius scale. A radius that already makes a pill is bound to the scale’s largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer. The gap of a container with a single child, and negative gaps that match no variable, aren’t flagged. |
 | Text styles and resizing | Text without a text style or typography variables; fixed-size text boxes without truncation. |
-| Colors use tokens | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn’t checked. |
+| Colors use tokens | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn’t checked, and neither are masks or the shapes inside a boolean operation, which aren’t visible. |
 | Semantic tokens, not primitives | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped. |
-| Complete states | Sets whose State axis is missing states, and interactive components without one. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. States are recognized in English, Spanish, French, German, Portuguese and Italian, with their synonyms (Enabled = Default, Active = Pressed). |
+| Complete states | Sets whose State axis is missing states, combinations that lack a state the rest of the set has (Size=sm with only Default), and interactive components without a State axis. A Disabled=True/False axis counts as having that state. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. States are recognized in English, Spanish, French, German, Portuguese and Italian, with their synonyms (Enabled = Default, Active = Pressed). |
 | Variants don’t overlap | Variants in a set that overlap on the canvas. If one covers half or more of another, they’re stacked and the one below goes unnoticed. |
 | Minimum touch target | Interactive components whose shorter side is below the minimum: 24 px by default, the WCAG 2.2 AA one. With a higher minimum, small sizes (Size=sm, xs, compact…) only need 24 px. |
 | Real content, not placeholders | Generic default text in components ("Text", "Label", "Button"…) and lorem ipsum anywhere. If it’s the default value of a text property, which each instance changes, it’s listed as info. |
@@ -57,7 +57,7 @@ Everything except the language is saved in the file, so everyone who opens it wi
 ## FAQ
 
 **Does DoD Lint change my file?**
-Only when you click Fix or ignore a finding. Audits only read. Saving settings writes the list of primitive collections into the file's plugin data, and ignoring a finding writes it there too.
+Only when you click Fix, ignore a finding or save the settings. Audits only read. Ignored findings and settings go into the file's plugin data, which doesn't change any layer.
 
 **How long does an audit take?**
 Under 1 ms per layer: the 20,000 layers of the Buttons page in Material 3 take about 16 seconds, and a page with 3,000 layers a few seconds. The first audit in a file can take longer while the variables of its libraries load. You can switch to another window while it runs, and it keeps going, except for that first load of library variables, which waits until Figma is back in front. **Cancel** stops it at any point.
@@ -68,11 +68,17 @@ Click the crossed-out eye on its row, left of the fix button: that rule is ignor
 **Where are the info findings?**
 The list starts with errors and warnings. Click **Info** to see the rest: notes that don't break the Definition of Done, such as placeholder text that is a property's default value, or an instance detached from a component that was deleted. If only info findings are left, the list says the Definition of Done is met.
 
+**Why doesn't it say the Definition of Done is met if there are no findings?**
+Because something wasn't checked: the audit was cancelled, there were no layers to audit, a check failed on some layer, or it was cut off at 1,000 findings. The message says which. Ignored findings don't count toward those 1,000.
+
 **Why does a row say "18 of 36 variants"?**
 The same finding on the same layer in several variants of a set is listed once. Clicking the row selects all those layers, so you can fix them together in Figma; its fix button fixes them all and the eye ignores them all.
 
 **I fixed something by hand. Do I have to audit again?**
-No. When the page or a style changes after an audit, also by someone else, a bar above the results offers **Update the list**: it runs the checks again only on the layers that have findings, and on the ones fixed since the audit in case a fix was undone, and updates their rows in place. Changes made by DoD Lint itself (fixing, ignoring, saving settings) don't count. New problems on layers that had no findings only show up with a new audit.
+No. When the page or a style changes after an audit, also by someone else, a bar above the results offers **Update the list**: it runs the checks again only on the layers that have findings, and on the ones fixed since the audit in case a fix was undone, and updates their rows in place. Changes made by DoD Lint itself (fixing, ignoring, saving settings) don't count. New problems on layers that had no findings only show up with a new audit. If the settings changed, the bar offers **Audit again** instead, because a different Definition of Done can apply to any layer.
+
+**Which names count as an interactive control?**
+Button, Input, Tab, Slider, Checkbox and similar names, in six languages, in singular or plural and also written together: `IconButton` and `TextField` are controls, and `ButtonIcon`, an icon. You can change the list in settings.
 
 **Are the layers inside instances checked?**
 Only for what the instance changes in them: fills, strokes, padding, gap, radius, typography and text content overridden on the instance or on any layer inside it, nested instances included. The rest comes from the main component, which is checked where it's defined. The content placed in its slots is checked in full. Turn on "Go inside instances" to check everything.

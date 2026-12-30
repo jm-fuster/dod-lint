@@ -151,7 +151,7 @@ async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
       pause: pauser.pause,
     });
     lastWithoutTokens = Object.keys(result.untokenized) as FloatKind[];
-    post({ type: 'results', scope, ...result });
+    post({ type: 'results', scope, settings, ...result });
     watchChanges();
   } finally {
     busy = false;
@@ -169,7 +169,7 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
   try {
     // Sin volver a leer el archivo: la lista se actualiza con los ajustes que ya enseña la UI.
     const result = await runAudit('page', settings, { lang: lang(), recheck: msg.targets, shouldStop: () => cancelRequested, withoutTokens: lastWithoutTokens, pause: pauser.pause });
-    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled });
+    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled, failed: result.failed, unread: result.unread });
     watchChanges();
   } finally {
     busy = false;
