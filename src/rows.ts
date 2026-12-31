@@ -18,10 +18,11 @@ export interface Row {
 export const rowKeyOf = (f: Finding) =>
   f.variantOf ? `${f.checkId}|set:${f.variantOf.setId}|${f.variantOf.layerPath}|${f.message}` : `${f.checkId}|${f.nodeId}|${f.message}`;
 
-export function rowsOf(findings: Finding[]): Row[] {
+/** `keyOf`: qué hallazgos van en la misma fila, si no son los de siempre. */
+export function rowsOf(findings: Finding[], keyOf: (f: Finding) => string = rowKeyOf): Row[] {
   const rows = new Map<string, { row: Row; nodes: Set<string>; variants: Set<string> }>();
   for (const f of findings) {
-    const key = rowKeyOf(f);
+    const key = keyOf(f);
     let entry = rows.get(key);
     if (!entry) {
       entry = { row: { key, finding: f, findings: [], nodeIds: [], fixes: [], variants: 1 }, nodes: new Set(), variants: new Set() };

@@ -68,6 +68,11 @@ export interface Finding {
   pageId: string;
   pageName: string;
   message: string;
+  /**
+   * El problema, sin lo que cambia de una capa a otra («Faltan estados»), y lo propio de esta («State: Hover, Focus»). La
+   * vista por impacto junta con él los casos de una misma causa. Sin él, el problema es el mensaje.
+   */
+  problem?: { title: string; detail?: string };
   severity: Severity;
   fix?: FixHint;
   /** Con qué se ignora (ver `ignoreKeyOf`). La capa es la original del componente si se revisó donde está colocada su instancia. */

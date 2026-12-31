@@ -11,7 +11,9 @@ import type { ComponentStatus } from '../components';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
 import { neighbours, selectorOf } from './focus';
-import { ANCHORED, SEVERITY_LABEL, splitMessage } from './messages';
+import { detailOf, problemsOf, shareOf } from './impact';
+import type { Problem } from './impact';
+import { ANCHORED, SEVERITY_LABEL, WORST, splitMessage } from './messages';
 import { reportLines } from './report';
 import { isValue, linesOf, valuesOf } from './values';
 import type { Value } from './values';
@@ -43,9 +45,9 @@ interface State {
   libraryLoad: { done: number; total: number } | null;
   results: Extract<CodeToUI, { type: 'results' }> | null;
   findings: Finding[];
-  /** Cómo se agrupa la lista. Se queda como esté de una auditoría a otra. */
-  groupBy: 'rule' | 'component';
-  /** Grupos abiertos: reglas, valores que se repiten, componentes por su id, `OUTSIDE` y `MEETING`. */
+  /** Cómo se ve la lista: por regla, por impacto o por componente. Se queda como esté de una auditoría a otra (ver `viewNow`). */
+  groupBy: 'rule' | 'impact' | 'component';
+  /** Grupos abiertos: reglas, valores que se repiten, problemas, componentes por su id, `OUTSIDE` y `MEETING`. */
   open: Set<string>;
   shown: Map<string, number>;
   view: 'main' | 'settings' | 'report';
@@ -305,6 +307,7 @@ window.onmessage = (event: MessageEvent) => {
       state.open = new Set();
       state.shown = new Map();
       valueSizes.clear();
+      problemSizes.clear();
       state.active = null;
       state.showIgnored = false;
       state.stale = false;
@@ -403,6 +406,7 @@ window.onmessage = (event: MessageEvent) => {
       const before = state.findings.filter((f) => ids.has(f.nodeId) && !f.ignored).length;
       const after = msg.findings.filter((f) => !f.ignored).length;
       state.findings = mergeRechecked(state.findings, msg.targets, msg.findings);
+      problemSizes.clear();
       if (state.results) {
         state.results.failed = mergeFailed(state.results.failed, msg.failed);
         state.results.unread = Math.max(state.results.unread ?? 0, msg.unread ?? 0);
@@ -528,8 +532,18 @@ interface Group {
   hasFixes: boolean;
 }
 let groupsMemo: { key: unknown[]; groups: Map<CheckId, Group> } | null = null;
-/** Lo más que ha llegado a tener cada valor desde la auditoría, que da su sitio en la lista (ver `linesOf`). */
+/** Lo más que ha llegado a tener cada valor y cada problema, que da su sitio en la lista (ver `linesOf` y `problemsOf`). */
 const valueSizes = new Map<string, number>();
+const problemSizes = new Map<string, number>();
+let sizedWith: unknown[] = [];
+/** Con otros filtros, el orden es otro. */
+function forgetSizes() {
+  const filters = [state.severities, state.query, state.fixableOnly, state.showIgnored];
+  if (filters.every((f, i) => f === sizedWith[i])) return;
+  sizedWith = filters;
+  valueSizes.clear();
+  problemSizes.clear();
+}
 
 /**
  * Los hallazgos visibles, por regla y en filas. Con miles, agruparlos costaba más que pintar la lista, así que solo
@@ -561,6 +575,16 @@ function visibleGroups(): Map<CheckId, Group> {
   return groups;
 }
 
+let problemsMemo: { groups: Map<CheckId, Group>; problems: Problem[] } | null = null;
+/** Los problemas visibles, de los que están en más capas a los que están en menos. */
+function visibleProblems(): Problem[] {
+  const groups = visibleGroups();
+  if (problemsMemo?.groups === groups) return problemsMemo.problems;
+  const problems = problemsOf(orderedChecks().flatMap((c) => groups.get(c.id)?.findings ?? []), problemSizes);
+  problemsMemo = { groups, problems };
+  return problems;
+}
+
 /** Un componente en la lista: qué le falta y sus hallazgos visibles, en filas y por regla. */
 interface ComponentGroup {
   component: ComponentInfo;
@@ -582,8 +606,6 @@ interface ComponentView {
   total: number;
 }
 let componentsMemo: { key: unknown[]; view: ComponentView } | null = null;
-
-const WORST: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
 
 function componentView(): ComponentView {
   const r = state.results!;
@@ -628,8 +650,8 @@ function componentView(): ComponentView {
   return view;
 }
 
-/** ¿Se está viendo la lista por componente? Lo ignorado se ve siempre por regla. */
-const byComponentNow = () => state.groupBy === 'component' && !state.showIgnored && !!state.results?.components?.length;
+/** Cómo se está viendo la lista: lo ignorado, siempre por regla, y sin componentes auditados no hay vista por componente. */
+const viewNow = (): State['groupBy'] => (state.showIgnored || (state.groupBy === 'component' && !state.results?.components?.length) ? 'rule' : state.groupBy);
 
 function matches(f: Finding): boolean {
   // Los ignorados solo se ven con su filtro, y entonces solo ellos.
@@ -637,7 +659,7 @@ function matches(f: Finding): boolean {
   if (!state.severities.has(f.severity)) return false;
   if (state.fixableOnly && !state.showIgnored && !f.fix) return false;
   const q = state.query.trim().toLowerCase();
-  return !q || `${f.message} ${f.nodeName} ${f.path}`.toLowerCase().includes(q);
+  return !q || `${f.message} ${f.problem?.title ?? ''} ${f.nodeName} ${f.path}`.toLowerCase().includes(q);
 }
 
 /** Lo que hace una corrección, corto para su botón y entero para su descripción. */
@@ -1008,7 +1030,7 @@ interface Pinned {
 const titleOf = (box: Element) => selectorFor(box.querySelector('.group-toggle, .value-toggle, .finding'));
 /** ¿Asoma por debajo de lo que tiene fijo encima: los filtros o, si es un valor, el título de su grupo? */
 function inSight(box: Element): boolean {
-  const above = box.matches('.value') ? box.closest('.group')!.firstElementChild! : app.querySelector('.filters')!;
+  const above = (box.matches('.value') && box.closest('.group')?.firstElementChild) || app.querySelector('.filters')!;
   return box.getBoundingClientRect().bottom > above.getBoundingClientRect().bottom;
 }
 
@@ -1017,10 +1039,11 @@ function pinnedIn(body: HTMLElement): Pinned | null {
   for (const box of Array.from(body.querySelectorAll<HTMLElement>(OPEN)).reverse()) {
     const { top, height } = box.getBoundingClientRect();
     if (box.firstElementChild!.getBoundingClientRect().top - top < 2 || !inSight(box)) continue;
-    const group = box.closest('.group')!;
+    // En la vista por impacto no hay grupos: sus problemas son la lista.
+    const group = box.closest('.group');
     const lines = Array.from(box.parentElement!.children);
     const groups = Array.from(body.querySelectorAll('.group'));
-    const near = [...(box === group ? [] : [box, ...neighbours(lines, lines.indexOf(box))]), group, ...neighbours(groups, groups.indexOf(group))];
+    const near = [...(box === group ? [] : [box, ...neighbours(lines, lines.indexOf(box))]), ...(group ? [group, ...neighbours(groups, groups.indexOf(group))] : [])];
     return { places: near.flatMap(titleOf), top, height };
   }
   return null;
@@ -1453,53 +1476,76 @@ const renderNote = (notes: string[]) => (notes.length ? `<span class="note" titl
 /** El nombre de un botón de corregir: lleva lo que se lee en él, para quien lo pulsa con la voz, y de qué hallazgo es. */
 const fixName = (label: string, title: string, about: string) => `${title.includes(label) ? '' : `${label}. `}${title}: ${about}`;
 
-/** Un valor que se repite en varias capas: cuántas son y, si se abre, cuáles. */
-function renderValue(value: Value): string {
+/** ¿Se cortó la regla de esta fila en su tope? Entonces sus capas son esas o más. */
+const isCut = (row: Row) => state.results!.truncated.includes(row.finding.checkId);
+const reachText = (row: Row) => `${num(row.nodeIds.length)}${isCut(row) ? '+' : ''}`;
+/** En cuántas capas está un valor o un problema. */
+function renderCount(row: Row, cls: 'pill' | 'reach'): string {
+  const pages = new Set(row.findings.map((x) => x.pageId)).size;
+  const layers = `${layersText(row.nodeIds.length)}${pages > 1 ? tx({ es: ` en ${pages} páginas`, en: ` on ${pages} pages` }) : ''}`;
+  const cut = cls === 'reach' && isCut(row) ? `. ${CUT_OFF()}` : '';
+  return `<span class="${cls}" role="img" aria-label="${layers}${cut}" title="${layers}${cut}">${cls === 'reach' ? reachText(row) : num(row.nodeIds.length)}</span>`;
+}
+
+/**
+ * Un valor que se repite en varias capas: cuántas son y, si se abre, cuáles. Un problema de la vista por impacto es lo mismo,
+ * con el recuento delante, que es lo que da el orden.
+ */
+function renderValue(value: Value | Problem): string {
   rowIndex.set(value.key, value);
   const f = value.finding;
-  const parts = splitMessage(f.message);
+  const problem = 'said' in value ? value : null;
+  const parts = { flags: [], ...(problem?.said ?? splitMessage(f.message)) };
   const open = state.open.has(value.key);
   const shown = state.shown.get(value.key) ?? PAGE_SIZE;
   const n = value.nodeIds.length;
-  const pages = new Set(value.findings.map((x) => x.pageId)).size;
-  const layers = `${layersText(n)}${pages > 1 ? tx({ es: ` en ${pages} páginas`, en: ` on ${pages} pages` }) : ''}`;
   const ignoreLabel = ignoreLabelOf(value);
   const selectLabel = n === 1 ? tx({ es: 'Seleccionar la capa en el lienzo', en: 'Select the layer on canvas' }) : tx({ es: `Seleccionar las ${num(n)} capas en el lienzo`, en: `Select the ${num(n)} layers on canvas` });
   const fixes = state.showIgnored ? 0 : value.fixes.length;
   // El botón dice qué va a poner; en cuántas capas, su descripción y la píldora de al lado. Los lados de un padding
   // cambian de una capa a otra: aquí no se dice cuántos.
   const first = value.fixes[0]?.fix;
-  const fixer = fixes ? fixLabel(first.kind === 'bind-float' ? { ...first, fields: undefined } : first, f.fixTo) : null;
+  const { fixTo } = value.findings.find((x) => x.fix) ?? f;
+  const fixer = fixes ? fixLabel(first.kind === 'bind-float' ? { ...first, fields: undefined } : first, fixTo) : null;
   const fixTitle = fixer ? `${fixes > 1 ? tx({ es: `Corregir las ${num(fixes)}`, en: `Fix all ${num(fixes)}` }) : tx({ es: 'Corregir 1', en: 'Fix 1' })}: ${fixer.title}` : '';
-  const notes = notesOf(parts, fixer, f.fixTo);
+  const notes = notesOf(parts, fixer, fixTo);
   const about = esc(parts.title);
   const key = esc(value.key);
   const left = value.rows.length - shown;
   return `<div class="value" role="listitem" data-open="${open}"><div class="value-head"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
-      ${ICON.chevron}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
-      <span><span class="msg">${about}</span>${renderNote(notes)}</span><span class="pill" role="img" aria-label="${layers}" title="${layers}">${num(n)}</span></button>
+      ${ICON.chevron}${problem ? renderCount(value, 'reach') : ''}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
+      <span><span class="msg">${about}</span>${renderNote(notes)}</span>${problem ? '' : renderCount(value, 'pill')}</button>
       <span class="row-actions"><button class="icon-btn" data-action="select-value" data-key="${key}" title="${selectLabel}" aria-label="${selectLabel}: ${about}">${ICON.locate}</button>
       <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}" aria-label="${ignoreLabel}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
       <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, parts.title))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>
-      ${open ? `<div class="layers">${rowList(value.rows.slice(0, shown).map((row) => renderRow(row, undefined, true)))}${left > 0 ? renderMore(value.key, left) : ''}</div>` : ''}</div>`;
+      ${open ? `<div class="layers">${rowList(value.rows.slice(0, shown).map((row) => renderRow(row, { brief: true, detail: problem?.differ ? detailOf(row.findings) : '' })))}${left > 0 ? renderMore(value.key, left) : ''}</div>` : ''}</div>`;
 }
 
-const renderLine = (line: Value | Row, within?: ComponentInfo) => (isValue(line) ? renderValue(line) : renderRow(line, within));
+const renderLine = (line: Value | Row, within?: ComponentInfo) => (isValue(line) ? renderValue(line) : renderRow(line, { within }));
 const renderMore = (id: string, left: number) =>
-  `<button class="more" data-action="more" data-id="${esc(id)}">${tx({ es: `Mostrar ${Math.min(PAGE_SIZE, left)} más de ${num(left)}`, en: `Show ${Math.min(PAGE_SIZE, left)} more of ${num(left)}` })}</button>`;
+  `<button class="more" data-action="more" data-id="${esc(id)}">${left > PAGE_SIZE ? tx({ es: `Mostrar ${PAGE_SIZE} más de ${num(left)}`, en: `Show ${PAGE_SIZE} more of ${num(left)}` }) : tx({ es: `Mostrar ${left} más`, en: `Show ${left} more` })}</button>`;
 
-/**
- * Una fila de la lista. `within`: el componente bajo el que sale, que no se repite en su sitio. `brief`: bajo su
- * valor, que ya dice lo que pasa: solo la capa y dónde está.
- */
-function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
+interface RowLook {
+  /** El componente bajo el que sale, que no se repite en su sitio. */
+  within?: ComponentInfo;
+  /** Bajo su valor, que ya dice lo que pasa: solo la capa y dónde está. */
+  brief?: boolean;
+  /** Lo propio de esta capa, si las de su problema no dicen todas lo mismo. */
+  detail?: string;
+  /** El problema entero de la vista por impacto, que es solo esta fila: lleva delante en cuántas capas está. */
+  problem?: Problem;
+}
+
+/** Una fila de la lista: un hallazgo, que lleva a su capa. */
+function renderRow(row: Row, { within, brief, detail, problem }: RowLook = {}): string {
   rowIndex.set(row.key, row);
   const f = row.finding;
   const canFix = row.fixes.length > 0 && !state.showIgnored;
   const n = row.fixes.length;
-  const parts = splitMessage(f.message);
-  const fixer = canFix ? fixLabel(row.fixes[0].fix, f.fixTo) : null;
-  const notes = notesOf(parts, fixer, f.fixTo);
+  const parts = { ...splitMessage(f.message), ...problem?.said };
+  const { fixTo } = row.findings.find((x) => x.fix) ?? f;
+  const fixer = canFix ? fixLabel(row.fixes[0].fix, fixTo) : null;
+  const notes = problem?.differ ? [detailOf(row.findings)] : notesOf(parts, fixer, fixTo);
   // La misma capa en varias variantes: en cuántas de sus variantes sale, delante para que no se corte, y
   // el set y la capa. Si no, la capa y dónde está.
   const v = row.variants > 1 ? f.variantOf : undefined;
@@ -1516,7 +1562,8 @@ function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
     place = `<span class="fixed">${count}${within && !v.layerPath ? '' : ' ·'}</span><b class="mid">${within ? shrinkable('', '', v.layerPath) : shrinkable(v.setName.slice(0, cut), v.setName.slice(cut), layer)}</b>`;
     placeText = `${count} · ${v.setName}${layer}`;
   } else {
-    const route = within ? pathInside(f, within) : `${state.results!.scope === 'file' ? `${f.pageName} / ` : ''}${f.path}`;
+    // En la raíz de la página no hay ruta.
+    const route = within ? pathInside(f, within) : [state.results!.scope === 'file' ? f.pageName : '', f.path].filter(Boolean).join(' / ');
     const inWord = tx({ es: 'en', en: 'in' });
     const [head, tail] = lastStep(route);
     // Se distinguen por el tono; el lector los oye con su «en».
@@ -1527,18 +1574,19 @@ function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
   const fixTitle = fixer ? (n > 1 ? tx({ es: `Corregir las ${n} de esta fila: `, en: `Fix the ${n} in this row: ` }) : '') + fixer.title : '';
   const times = !v && row.findings.length > 1 ? `<span class="pill">×${row.findings.length}</span>` : '';
   const ignoreLabel = ignoreLabelOf(row);
-  const selectLabel = `${v ? tx({ es: `Seleccionar las ${row.nodeIds.length} en el lienzo`, en: `Select the ${row.nodeIds.length} on canvas` }) : tx({ es: 'Seleccionar en el lienzo', en: 'Select on canvas' })} · ${tx({ es: '↑ y ↓, otro hallazgo', en: '↑ and ↓, another finding' })}`;
+  const layers = row.nodeIds.length;
+  const selectLabel = `${layers > 1 ? tx({ es: `Seleccionar las ${layers} en el lienzo`, en: `Select the ${layers} on canvas` }) : tx({ es: 'Seleccionar en el lienzo', en: 'Select on canvas' })} · ${tx({ es: '↑ y ↓, otro hallazgo', en: '↑ and ↓, another finding' })}`;
   const current = state.active === row.key;
   // El nombre de cada botón dice de qué fila es: con el mismo en todas, el lector no las distingue.
   const about = `${v ? placeText : f.nodeName}, ${parts.title}`;
   if (brief) {
     return `<div class="finding-row brief${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
-      <span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span><span class="side">${times}</span></button>
+      <span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span>${renderNote(detail ? [detail] : [])}</span><span class="side">${times}</span></button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
       ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}</button>` : ''}</span></div>`;
   }
   return `<div class="finding-row${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
-      ${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
+      ${problem ? renderCount(problem, 'reach') : ''}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
       <span><span class="msg">${esc(parts.title)}${flags}</span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span></span>${renderNote(notes)}</span>
       <span class="side">${times}</span></button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
@@ -1569,9 +1617,10 @@ function columnsOf(list: Tally[]): { shown: Severity[]; attrs: string } {
   return { shown, attrs: `data-columns="${shown.length}" style="${widths}"` };
 }
 
+const CUT_OFF = () => tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' });
 /** Los recuentos de un título. El lector los oye en una frase. */
 function renderTally(tally: Tally, shown: Severity[]): string {
-  const cut = tally.cut ? tx({ es: 'Se cortó a 1.000 hallazgos: corrige estos y vuelve a auditar para ver el resto.', en: 'Cut off at 1,000 findings: fix these and audit again to see the rest.' }) : '';
+  const cut = tally.cut ? CUT_OFF() : '';
   const said = shown.filter((s) => tally.counts[s]).map((s) => countText(s, tally.counts[s])).join(', ');
   const cells = shown.map((s) => `<span class="n ${s}">${tally.counts[s] ? mark(s) + tallyText(tally, s) : ''}</span>`).join('');
   return `<span class="tally" role="img" aria-label="${said}${cut ? `. ${cut}` : ''}"${cut ? ` title="${cut}"` : ''}>${cells}</span>`;
@@ -1695,11 +1744,27 @@ function renderComponents(): string {
   return `<h2 class="summary">${summary}</h2>${listed ? `<div class="groups">${listed}${more('components', view.listed.length)}</div>` : ''}${others ? `<div class="groups" ${outsideColumns.attrs}>${others}</div>` : ''}${none}`;
 }
 
+const TOP = 10;
+/** La lista por impacto: los problemas de todas las reglas, de los que están en más capas a los que están en menos. */
+function renderProblems(): string {
+  const problems = visibleProblems();
+  const n = problems.length;
+  const shown = state.shown.get('impact') ?? PAGE_SIZE;
+  const listed = problems.slice(0, shown);
+  const width = Math.max(...listed.map((p) => reachText(p).length));
+  const lines = listed.map((p) => (p.rows.length > 1 || state.open.has(p.key) ? renderValue(p) : renderRow({ ...p.rows[0], nodeIds: p.nodeIds }, { problem: p })));
+  const summary = n === 1 ? tx({ es: '1 problema', en: '1 problem' }) : tx({ es: `${num(n)} problemas, de más a menos capas`, en: `${num(n)} problems, from most to fewest layers` });
+  const share = n > TOP ? tx({ es: `Los ${TOP} primeros reúnen el ${shareOf(problems, TOP)} % de los hallazgos.`, en: `The first ${TOP} account for ${shareOf(problems, TOP)}% of the findings.` }) : '';
+  return `<div class="summary"><h2>${summary}</h2>${share ? `<p class="muted">${share}</p>` : ''}</div>
+    <div class="groups impact" style="--w-reach:${width}ch">${rowList(lines)}${n > shown ? renderMore('impact', n - shown) : ''}</div>`;
+}
+
 function renderResults(): string {
   const r = state.results!;
   rowIndex = new Map();
   const ignoredTotal = state.findings.filter((f) => f.ignored).length;
   if (!ignoredTotal) state.showIgnored = false;
+  forgetSizes();
   // Lo que se ve: los hallazgos vigentes o, con el filtro de ignorados, solo los ignorados.
   const pool = state.findings.filter((f) => !!f.ignored === state.showIgnored);
   const skipped = [...missingLibraryTexts(r), ...failureTexts(r), skippedContrastText(r), ...untokenizedTexts(r)].filter(Boolean).map((t) => `. ${esc(t)}`).join('');
@@ -1732,20 +1797,21 @@ function renderResults(): string {
   const chip = (sev: Severity, label: string) =>
     `<button class="chip" data-action="sev" data-sev="${sev}" aria-pressed="${state.severities.has(sev)}">${mark(sev)}${label} <b>${num(count(sev))}</b></button>`;
   const ignoredTitle = tx({ es: 'Ver los hallazgos ignorados en este archivo', en: 'Show the findings ignored in this file' });
-  // Solo si hay componentes auditados; lo ignorado se ve siempre por regla.
-  const by = (value: State['groupBy'], label: string) => `<button data-action="group-by" data-view="${value}" aria-pressed="${state.groupBy === value}">${label}</button>`;
-  const groupSwitch =
-    r.components?.length && !state.showIgnored
-      ? `<div class="segmented two" role="group" aria-label="${tx({ es: 'Agrupar', en: 'Group' })}">${by('rule', tx({ es: 'Reglas', en: 'Rules' }))}${by('component', tx({ es: 'Componentes', en: 'Components' }))}</div>`
-      : '';
+  const by = (value: State['groupBy'], label: string) => `<button data-action="group-by" data-view="${value}" aria-pressed="${viewNow() === value}">${label}</button>`;
+  const viewBy = tx({ es: 'Ver por', en: 'View by' });
+  // Se va con la lista al bajar: se usa una vez, y arriba ya se quedan fijos los filtros.
+  const views = state.showIgnored
+    ? ''
+    : `<div class="views"><span class="muted" aria-hidden="true">${viewBy}</span><div class="segmented" role="group" aria-label="${viewBy}">
+        ${by('rule', tx({ es: 'Reglas', en: 'Rules' }))}${by('impact', tx({ es: 'Impacto', en: 'Impact' }))}${r.components?.length ? by('component', tx({ es: 'Componentes', en: 'Components' })) : ''}
+      </div></div>`;
   // Severidad en una fila y, debajo, búsqueda, "Corregibles" e "Ignorados": en inglés no caben todos en una.
   // Los avisos y errores van en la cabecera fija: responden a una fila y se ven aunque se haya bajado hasta ella.
-  const filters = `<div class="filters">${renderNotice()}${renderError()}${renderStale()}
+  const filters = `${views}<div class="filters">${renderNotice()}${renderError()}${renderStale()}
       <div class="sev">
         ${chip('error', tx({ es: 'Errores', en: 'Errors' }))}
         ${chip('warning', tx({ es: 'Avisos', en: 'Warnings' }))}
         ${chip('info', 'Info')}
-        ${groupSwitch}
       </div>
       <div class="find">
         <label class="search">${ICON.search}<input type="text" data-action="query" value="${esc(state.query)}" placeholder="${tx({ es: 'Buscar por capa o mensaje', en: 'Search layers or messages' })}" aria-label="${tx({ es: 'Buscar', en: 'Search' })}"/></label>
@@ -1760,7 +1826,7 @@ function renderResults(): string {
   }
   // Sin errores ni avisos también se cumple: la información, oculta, sigue a un clic.
   const infoLeft = count('info');
-  if (!byComponentNow() && !state.showIgnored && !state.severities.has('info') && infoLeft && !count('error') && !count('warning')) {
+  if (viewNow() !== 'component' && !state.showIgnored && !state.severities.has('info') && infoLeft && !count('error') && !count('warning')) {
     const rest =
       infoLeft === 1
         ? tx({ es: 'queda 1 hallazgo de información: pulsa Info para verlo', en: '1 info finding left: click Info to see it' })
@@ -1774,7 +1840,7 @@ function renderResults(): string {
   if (skippedLayers(r)) notes.push(`${skippedContrastText(r)}.`);
   for (const t of untokenizedTexts(r)) notes.push(`${t}.`);
   const foot = notes.length ? `<div class="notes">${notes.join(' ')}</div>` : '';
-  if (byComponentNow()) return `${filters}${renderComponents()}${foot}`;
+  if (viewNow() === 'component') return `${filters}${renderComponents()}${foot}`;
 
   const visible = visibleGroups();
   const listed = orderedChecks().flatMap((check) => {
@@ -1782,6 +1848,7 @@ function renderResults(): string {
     return group ? [{ check, group, tally: { counts: group.counts, cut: r.truncated.includes(check.id) }, fixable: check.fixable && !state.showIgnored ? group.fixable : 0 }] : [];
   });
   if (!listed.length) return `${filters}<div class="ok"><span class="muted">${tx({ es: 'Ningún hallazgo con estos filtros.', en: 'No findings match these filters.' })}</span></div>${foot}`;
+  if (viewNow() === 'impact') return `${filters}${renderProblems()}${foot}`;
   const columns = columnsOf(listed.map((l) => l.tally));
   const fixColumn = listed.some((l) => l.fixable);
   const groups = listed.map(({ check, group, tally, fixable }) => {
@@ -2120,7 +2187,9 @@ function bindAction(el: HTMLElement) {
       }
       case 'group-by':
         state.groupBy = el.dataset.view as State['groupBy'];
-        // Otra lista: se empieza por el principio.
+        // Otra lista: se empieza por el principio, y en orden aunque se haya corregido algo.
+        problemSizes.clear();
+        problemsMemo = null;
         state.scrollToResults = true;
         render();
         break;

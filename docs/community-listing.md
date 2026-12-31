@@ -23,7 +23,7 @@ Audit hardcoded values, missing states, detached instances and contrast.
 ## Descripción
 
 ```
-DoD Lint checks your design system against a Definition of Done: the things every component has to meet before it ships. It reads variables, modes and slots the way Figma resolves them, lists each problem on the layer that has it, and fixes the ones with a single right answer. A value that repeats across layers is one line, so you can select, fix or ignore all of them at once.
+DoD Lint checks your design system against a Definition of Done: the things every component has to meet before it ships. It reads variables, modes and slots the way Figma resolves them, lists each problem on the layer that has it, and fixes the ones with a single right answer. A value that repeats across layers is one line, so you can select, fix or ignore all of them at once. View the list by rule, by component, or by impact, with the problems on the most layers first.
 
 What it checks (18 rules)
 • Auto layout at every level: frames and groups with several children and no auto layout.
@@ -116,7 +116,7 @@ Medidas: icono 128 × 128 px; miniatura 1920 × 1080 px. El carrusel admite hast
 4. **Modos:** el contraste en todos los modos de un componente ("in Dark", "also in Brand B · Dark").
 5. **Gratis:** todo es gratis, y todo se queda en Figma, con el informe en Markdown.
 
-Rehechas el 30-12-2026 con el panel actual y la marca de la pelusa (`docs/brand.md`).
+Rehechas el 31-12-2026 con el panel actual y la marca de la pelusa (`docs/brand.md`).
 
 Las capturas de la UI salen del banco de pruebas (la UI compilada con datos simulados de un "Acme Design System" ficticio), en inglés.
 
@@ -140,4 +140,5 @@ Con los ajustes por defecto y el código del 31-12-2026, auditar la página da 6
 - [ ] Cuenta: doble factor activado.
 - [x] Página de soporte publicada en https://jm-fuster.github.io/dod-lint/. La publica `.github/workflows/pages.yml`, que la regenera desde `docs/support.md`, en cuanto el repositorio sea público y Pages esté activado: ver «Abrir el repositorio» en `docs/desarrollo.md`. El contacto son los issues del repositorio.
 - [x] Icono, miniatura e imágenes del carrusel con la pelusa: subidos el 30-12-2026 con la tercera versión. Con la sexta se volvieron a subir las cinco imágenes, ya con la lista por secciones. El icono, `docs/listing/icon-128.png`.
+- [ ] Con la octava versión: pegar la descripción, que ya cuenta la vista por impacto, y volver a subir las imágenes 1 a 4, porque la cabecera de la lista ha cambiado. La 5 es la misma.
 - [x] Formulario de seguridad de datos, con las respuestas de [su sección](#formulario-de-seguridad-de-datos), rellenado al publicar.

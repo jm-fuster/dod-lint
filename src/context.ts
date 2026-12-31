@@ -1669,9 +1669,9 @@ export class AuditContext {
 
   /**
    * `what`: qué dice este hallazgo, si la regla puede dar varios en una capa, para ignorarlo sin los demás. Sin idioma:
-   * se guarda en el archivo, y cada persona puede tener el plugin en el suyo.
+   * se guarda en el archivo, y cada persona puede tener el plugin en el suyo. `problem` y `detail`: ver `Finding.problem`.
    */
-  finding(node: SceneNode | PageNode, page: PageNode, meta: CheckMeta, message: string, opts: { severity?: Severity; fix?: FixHint; what?: string } = {}): Finding {
+  finding(node: SceneNode | PageNode, page: PageNode, meta: CheckMeta, message: string, opts: { severity?: Severity; fix?: FixHint; what?: string; problem?: Text; detail?: string } = {}): Finding {
     return {
       checkId: meta.id,
       nodeId: node.id,
@@ -1681,6 +1681,7 @@ export class AuditContext {
       pageId: page.id,
       pageName: page.name,
       message,
+      ...(opts.problem ? { problem: { title: this.tx(opts.problem), detail: opts.detail } } : {}),
       severity: opts.severity ?? meta.severity,
       fix: opts.fix,
       ignoreKey: ignoreKeyOf(meta.id, node.id, opts.what),

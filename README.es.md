@@ -39,6 +39,10 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 </p>
 
 <p align="center">
+  <img src="docs/readme/es/impact.png" alt="Por dónde empezar: los problemas de todas las reglas en una lista, de los que están en más capas a los que están en menos" width="100%">
+</p>
+
+<p align="center">
   <img src="docs/readme/es/contrast.png" alt="El contraste, en cada modo: los avisos dicen en qué modo falla cada texto" width="50%"><img src="docs/readme/es/slots.png" alt="Slots, por los dos lados: límites, contenido no preferido y slots vacíos" width="50%">
 </p>
 
@@ -91,7 +95,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 3. Pulsa **Auditar**. Las reglas que se pasan están en **Ajustes** (el icono de los deslizadores) y se guardan en el archivo, así que quien lo abra con DoD Lint audita con la misma Definición de hecho. Al final de los ajustes puedes copiarlos a otro archivo.
 4. Pulsa un hallazgo para seleccionar su capa en el lienzo.
 5. Corrige con «Corregir las N» o con la llave inglesa de una fila, o ignora el hallazgo con el ojo tachado. Lo que se repite en tres filas o más va en una línea, que se abre para ver sus capas.
-6. Cambia la lista de **Reglas** a **Componentes** para ver cuántos cumplen la Definición de hecho y qué le falta a cada uno.
+6. Cambia la lista de **Reglas** a **Impacto** para empezar por los problemas que están en más capas, o a **Componentes** para ver cuántos cumplen la Definición de hecho y qué le falta a cada uno.
 7. **Informe** te da la auditoría en Markdown, para copiarla o descargarla.
 
 ## Privacidad

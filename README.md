@@ -39,6 +39,10 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 </p>
 
 <p align="center">
+  <img src="docs/readme/en/impact.png" alt="Where to start: the problems of every check in one list, from the ones on the most layers to the ones on the fewest" width="100%">
+</p>
+
+<p align="center">
   <img src="docs/readme/en/contrast.png" alt="Contrast in every mode: each finding says which mode fails" width="50%"><img src="docs/readme/en/slots.png" alt="Slots, audited both ways: limits, content that isn’t preferred and empty slots" width="50%">
 </p>
 
@@ -91,7 +95,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 3. Click **Audit**. The checks that run are in **Settings** (the sliders icon), and they're saved in the file, so everyone who opens it with DoD Lint audits against the same Definition of Done. At the end of the settings you can copy them to another file.
 4. Click a finding to select its layer on the canvas.
 5. Fix it with **Fix all** or the wrench on its row, or ignore it with the crossed-out eye. Anything that repeats on three or more rows is one line; open it to see its layers.
-6. Switch the list from **Rules** to **Components** to see how many meet the Definition of Done and what each one is missing.
+6. Switch the list from **Rules** to **Impact** to start with the problems on the most layers, or to **Components** to see how many meet the Definition of Done and what each one is missing.
 7. **Report** gives you the audit in Markdown, to copy or download.
 
 ## Privacy

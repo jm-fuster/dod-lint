@@ -333,15 +333,18 @@ export const graphicsCheck: Check = {
     if (!failing.length || exempt()) return null;
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { fg, bg, part } = worst;
+    const on = ctx.tx({ es: `sobre ${bg.source}`, en: `on ${bg.source}` });
     // Un icono que no se ve no es un matiz: suele ser un color escrito a mano que no cambia con el modo.
     if (part === 'icon' && colorEq(fg, bg.color)) {
       const message = ctx.tx({ es: `Icono del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Icon is the same color as its background${inMode} (on ${bg.source})` });
-      return [ctx.finding(node, page, this.meta, message + also, { severity: 'error' })];
+      const problem = { es: `Icono del mismo color que el fondo${inMode}`, en: `Icon is the same color as its background${inMode}` };
+      return [ctx.finding(node, page, this.meta, message + also, { severity: 'error', problem, detail: on + also })];
     }
     const what = ctx.tx(PART[part]);
     const ratio = ratioText(worst.ratio, MIN);
-    const on = `${bg.source} (${toHex(bg.color)})`;
-    const finding = ctx.finding(node, page, this.meta, ctx.tx({ es: `${what} ${ratio}:1${inMode}, mínimo ${MIN}:1 sobre ${on}`, en: `${what} ${ratio}:1${inMode}, minimum ${MIN}:1 on ${on}` }) + also);
+    const hex = toHex(bg.color);
+    const says = (mode: string, layer: string): Text => ({ es: `${what} ${ratio}:1${mode}, mínimo ${MIN}:1 sobre ${layer}`, en: `${what} ${ratio}:1${mode}, minimum ${MIN}:1 on ${layer}` });
+    const finding = ctx.finding(node, page, this.meta, ctx.tx(says(inMode, `${bg.source} (${hex})`)) + also, { problem: says('', hex), detail: on + inMode + also });
     // Un campo cuyo recuadro es el propio componente sale una vez con todas sus instancias, como lo de dentro de ellas.
     const main = control && node.type === 'INSTANCE' ? await ctx.mainComponent(node) : null;
     if (main) finding.ignoreKey = placedKeyOf(this.meta.id, main.id);

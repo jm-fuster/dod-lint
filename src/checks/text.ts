@@ -113,8 +113,15 @@ export const placeholderCheck: Check = {
     const prop = refs?.characters ? propertyName(refs.characters) : '';
     const filler = () =>
       prop
-        ? ctx.finding(node, page, this.meta, ctx.tx({ es: `Contenido de relleno: "${shown}" (valor por defecto de la propiedad ${prop})`, en: `Placeholder content: "${shown}" (default value of the ${prop} property)` }), { severity: 'info' })
-        : ctx.finding(node, page, this.meta, ctx.tx({ es: `Contenido de relleno: "${shown}"${suffix}`, en: `Placeholder content: "${shown}"${suffix}` }));
+        ? ctx.finding(node, page, this.meta, ctx.tx({ es: `Contenido de relleno: "${shown}" (valor por defecto de la propiedad ${prop})`, en: `Placeholder content: "${shown}" (default value of the ${prop} property)` }), {
+            severity: 'info',
+            problem: { es: 'Contenido de relleno como valor por defecto de una propiedad', en: 'Placeholder content as the default value of a property' },
+            detail: `"${shown}"`,
+          })
+        : ctx.finding(node, page, this.meta, ctx.tx({ es: `Contenido de relleno: "${shown}"${suffix}`, en: `Placeholder content: "${shown}"${suffix}` }), {
+            problem: { es: 'Contenido de relleno', en: 'Placeholder content' },
+            detail: `"${shown}"`,
+          });
     if (t.startsWith('lorem ipsum')) return [filler()];
     // El punto 7 habla del contenido por defecto de los componentes; fuera de ellos un "Button" puede ser un título legítimo.
     if (!inside) return null;

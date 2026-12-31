@@ -114,7 +114,7 @@ export const colorCheck: Check = {
           es: `Texto con ${literal} ${one ? 'segmento' : 'segmentos'} de color literal${scope.suffix}`,
           en: `Text with ${literal} hard-coded color ${one ? 'segment' : 'segments'}${scope.suffix}`,
         });
-        out.push(ctx.finding(node, page, this.meta, message, { what: 'fills=segments' }));
+        out.push(ctx.finding(node, page, this.meta, message, { what: 'fills=segments', problem: { es: 'Texto con segmentos de color literal', en: 'Text with hard-coded color segments' } }));
       }
       scope.targets = scope.targets.filter((t) => t !== 'fills');
     }
@@ -157,7 +157,8 @@ export const colorCheck: Check = {
             es: `${LABEL[target].es} degradado con ${unbound} ${unbound === 1 ? 'parada' : 'paradas'} sin token${scope.suffix}`,
             en: `Gradient ${LABEL[target].en.toLowerCase()} with ${unbound} hard-coded ${unbound === 1 ? 'stop' : 'stops'}${scope.suffix}`,
           });
-          out.push(ctx.finding(node, page, this.meta, message, { severity: 'info', what: `${target}=gradient` }));
+          const problem = { es: `${LABEL[target].es} degradado con paradas sin token`, en: `Gradient ${LABEL[target].en.toLowerCase()} with hard-coded stops` };
+          out.push(ctx.finding(node, page, this.meta, message, { severity: 'info', what: `${target}=gradient`, problem }));
         }
       });
     }

@@ -101,6 +101,8 @@ function incompleteCombos(set: ComponentSetNode, stateKey: string, axes: string[
   return { groups: groups.size, incomplete };
 }
 
+const MISSING_STATES: Text = { es: 'Faltan estados', en: 'Missing states' };
+
 /** Los componentes interactivos tienen todos los estados. */
 export const statesCheck: Check = {
   meta: {
@@ -148,7 +150,7 @@ export const statesCheck: Check = {
         const missing = required.filter((req) => !byAxis.includes(req) && !synonymsOf(req).includes('default'));
         if (!missing.length) return null;
         const list = missing.join(', ');
-        return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados: ${list}`, en: `Missing states: ${list}` }), { what: `missing=${list}` })];
+        return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados: ${list}`, en: `Missing states: ${list}` }), { what: `missing=${list}`, problem: MISSING_STATES, detail: list })];
       }
       const message = ctx.tx({ es: 'Componente interactivo sin eje de estado (State)', en: 'Interactive component without a State axis' });
       return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'axis' })];
@@ -159,7 +161,7 @@ export const statesCheck: Check = {
     const missing = required.filter((req) => !inAxis(req) && !ownAxis(req));
     if (missing.length) {
       const list = missing.join(', ');
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` }), { what: `missing=${list}` }));
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` }), { what: `missing=${list}`, problem: MISSING_STATES, detail: `${stateKey}: ${list}` }));
     }
     const { groups, incomplete } = incompleteCombos(node, stateKey, variantAxes, required.filter((req) => inAxis(req) && !ownAxis(req)), ctx);
     if (incomplete.length) {
@@ -175,7 +177,11 @@ export const statesCheck: Check = {
             es: `A ${n} de ${groups} combinaciones ${n === 1 ? 'le' : 'les'} faltan estados (${n === 1 ? '' : 'por ejemplo, '}${label}: ${list})`,
             en: `${n} of ${groups} combinations ${n === 1 ? 'is' : 'are'} missing states (${n === 1 ? '' : 'for example, '}${label}: ${list})`,
           }),
-          { what: 'combinations' },
+          {
+            what: 'combinations',
+            problem: { es: 'Faltan estados en algunas combinaciones', en: 'Some combinations are missing states' },
+            detail: ctx.tx({ es: `${n} de ${groups}: ${label}: ${list}`, en: `${n} of ${groups}: ${label}: ${list}` }),
+          },
         ),
       );
     }
@@ -223,12 +229,19 @@ export const stackedCheck: Check = {
     const [a, b] = example.pair.map((k) => variants[k].name);
     if (stacked.size) {
       const n = stacked.size;
-      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `${n} variantes apiladas sobre otras (p. ej. «${a}» y «${b}»)`, en: `${n} variants stacked on top of others (e.g. "${a}" and "${b}")` }), { what: 'stacked' })];
+      return [
+        ctx.finding(node, page, this.meta, ctx.tx({ es: `${n} variantes apiladas sobre otras (p. ej. «${a}» y «${b}»)`, en: `${n} variants stacked on top of others (e.g. "${a}" and "${b}")` }), {
+          what: 'stacked',
+          problem: { es: 'Variantes apiladas sobre otras', en: 'Variants stacked on top of others' },
+          detail: ctx.tx({ es: `${n}, por ejemplo «${a}» y «${b}»`, en: `${n}, for example "${a}" and "${b}"` }),
+        }),
+      ];
     }
     const n = overlapping.size;
     const px = round2(depth);
     const message = ctx.tx({ es: `${n} variantes se solapan con otras hasta ${px} px (p. ej. «${a}» y «${b}»)`, en: `${n} variants overlap others by up to ${px} px (e.g. "${a}" and "${b}")` });
-    return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'overlapping' })];
+    const problem = { es: 'Variantes que se solapan con otras', en: 'Variants that overlap others' };
+    return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'overlapping', problem, detail: ctx.tx({ es: `${n}, hasta ${px} px`, en: `${n}, by up to ${px} px` }) })];
   },
 };
 
@@ -256,6 +269,7 @@ export const touchCheck: Check = {
     const min = ctx.settings.touchMin;
     // Un mínimo de 44 es para los controles principales: los pequeños existen para no llegar a él.
     const minFor = (name: string) => (SMALL_SIZE.test(fold(name)) ? Math.min(min, AA_TARGET) : min);
+    const problem = min > AA_TARGET ? { es: 'Control por debajo de su tamaño mínimo', en: 'Control below its minimum size' } : { es: `Control por debajo de ${min} px`, en: `Control below ${min} px` };
     if (node.type === 'COMPONENT_SET') {
       if (!ctx.isInteractiveName(node.name) || isIcon(node)) return null;
       const variants = node.children.filter((c): c is ComponentNode => c.type === 'COMPONENT');
@@ -272,14 +286,14 @@ export const touchCheck: Check = {
         ctx.finding(node, page, this.meta, ctx.tx({
           es: `${s} de ${n} variantes por debajo de ${below.es} (la más pequeña, ${dims(smallest)})`,
           en: `${s} of ${n} variants below ${below.en} (smallest: ${dims(smallest)})`,
-        })),
+        }), { problem, detail: ctx.tx({ es: `${s} de ${n} variantes; la más pequeña, ${dims(smallest)}`, en: `${s} of ${n} variants; smallest: ${dims(smallest)}` }) }),
       ];
     }
     if (node.type !== 'COMPONENT' || ctx.parentOf(node)?.type === 'COMPONENT_SET') return null;
     if (!ctx.isInteractiveName(node.name) || isIcon(node)) return null;
     const limit = minFor(node.name);
     if (shortSide(node) + 0.01 >= limit) return null;
-    return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Mide ${dims(node)}, por debajo de ${limit} px`, en: `${dims(node)}, below ${limit} px` }))];
+    return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Mide ${dims(node)}, por debajo de ${limit} px`, en: `${dims(node)}, below ${limit} px` }), { problem, detail: dims(node) })];
   },
 };
 
@@ -320,7 +334,7 @@ export const propsCheck: Check = {
         es: `Tiene ${n} ${n === 1 ? 'texto' : 'textos'} pero no expone ninguna propiedad de texto`,
         en: `Has ${n} text ${n === 1 ? 'layer' : 'layers'} but exposes no text property`,
       });
-      out.push(ctx.finding(node, page, this.meta, message, { what: 'text' }));
+      out.push(ctx.finding(node, page, this.meta, message, { what: 'text', problem: { es: 'Tiene textos pero no expone ninguna propiedad de texto', en: 'Has text but exposes no text property' } }));
     }
 
     const icons = target
@@ -381,7 +395,7 @@ export const namesCheck: Check = {
       out.push(
         ctx.finding(node, page, this.meta, props.length === 1
           ? ctx.tx({ es: `Propiedad con un nombre genérico: ${list}`, en: `Property with a generic name: ${list}` })
-          : ctx.tx({ es: `Propiedades con un nombre genérico: ${list}`, en: `Properties with a generic name: ${list}` }), { what: `properties=${list}` }),
+          : ctx.tx({ es: `Propiedades con un nombre genérico: ${list}`, en: `Properties with a generic name: ${list}` }), { what: `properties=${list}`, problem: { es: 'Propiedad con un nombre genérico', en: 'Property with a generic name' }, detail: list }),
       );
     }
     for (const { prop, values: options } of defs) {
@@ -391,7 +405,7 @@ export const namesCheck: Check = {
       out.push(
         ctx.finding(node, page, this.meta, values.length === 1
           ? ctx.tx({ es: `Valor con un nombre genérico en ${prop}: ${list}`, en: `Value with a generic name in ${prop}: ${list}` })
-          : ctx.tx({ es: `${values.length} valores con un nombre genérico en ${prop}: ${list}`, en: `${values.length} values with a generic name in ${prop}: ${list}` }), { what: `values=${prop}` }),
+          : ctx.tx({ es: `${values.length} valores con un nombre genérico en ${prop}: ${list}`, en: `${values.length} values with a generic name in ${prop}: ${list}` }), { what: `values=${prop}`, problem: { es: 'Valor de variante con un nombre genérico', en: 'Variant value with a generic name' }, detail: `${prop}: ${list}` }),
       );
     }
     return out.length ? out : null;
@@ -421,7 +435,7 @@ export const descriptionCheck: Check = {
       const message = desc
         ? ctx.tx({ es: `Descripción demasiado corta (${n} caracteres)`, en: `Description too short (${n} characters)` })
         : ctx.tx({ es: 'Sin descripción', en: 'No description' });
-      out.push(ctx.finding(node, page, this.meta, message, { what: 'text' }));
+      out.push(ctx.finding(node, page, this.meta, message, { what: 'text', ...(desc ? { problem: { es: 'Descripción demasiado corta', en: 'Description too short' } } : {}) }));
     }
     // Muchos equipos no usan los enlaces de documentación (Simple Design System, ninguno): se piden si se activa.
     if (ctx.settings.requireDocLinks && (!target.documentationLinks || target.documentationLinks.length === 0)) {
@@ -435,11 +449,6 @@ export const descriptionCheck: Check = {
 function offCanvas(node: BaseNode): boolean {
   for (let p = node.parent; p; p = p.parent) if (p.type === 'PAGE') return false;
   return true;
-}
-
-/** Nombre con el que se reconoce un componente: el del set y el de la variante, si es una. */
-function componentLabel(component: BaseNode): string {
-  return component.parent?.type === 'COMPONENT_SET' ? `${component.parent.name} (${component.name})` : component.name;
 }
 
 /** Los frames que eran instancias siguen vinculados a su componente. */
@@ -468,19 +477,27 @@ export const detachedCheck: Check = {
     // De un componente que ya no está no hay cambios que perderse ni nada que volver a enlazar: se informa. En
     // Simple Design System eran 71 de 74.
     let severity: Severity | undefined;
+    let cause: { problem?: Text; detail?: string } = {};
     if (info.type === 'library') {
       message = ctx.tx({ es: 'Instancia desvinculada de un componente de biblioteca: ya no recibe sus cambios', en: 'Detached from a library component: it no longer gets its changes' });
     } else {
       const component = await ctx.nodeById(info.componentId);
-      const name = component ? componentLabel(component) : '';
       if (!component) {
         message = ctx.tx({ es: 'Instancia desvinculada de un componente que ya no existe', en: 'Detached from a component that no longer exists' });
         severity = 'info';
-      } else if (offCanvas(component)) {
-        message = ctx.tx({ es: `Instancia desvinculada de «${name}», un componente eliminado`, en: `Detached from "${name}", a deleted component` });
-        severity = 'info';
-      } else message = ctx.tx({ es: `Instancia desvinculada de «${name}»: ya no recibe los cambios del componente`, en: `Detached from "${name}": it no longer gets the component’s changes` });
+      } else {
+        const deleted = offCanvas(component);
+        const from = (name: string): Text =>
+          deleted
+            ? { es: `Instancia desvinculada de «${name}», un componente eliminado`, en: `Detached from "${name}", a deleted component` }
+            : { es: `Instancia desvinculada de «${name}»: ya no recibe los cambios del componente`, en: `Detached from "${name}": it no longer gets the component’s changes` };
+        // Se reconoce por el set y la variante; el problema es del set entero.
+        const set = component.parent?.type === 'COMPONENT_SET' ? component.parent : null;
+        message = ctx.tx(from(set ? `${set.name} (${component.name})` : component.name));
+        if (set) cause = { problem: from(set.name), detail: component.name };
+        if (deleted) severity = 'info';
+      }
     }
-    return [ctx.finding(node, page, this.meta, message, severity ? { severity } : {})];
+    return [ctx.finding(node, page, this.meta, message, { severity, ...cause })];
   },
 };

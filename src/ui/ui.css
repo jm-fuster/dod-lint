@@ -183,6 +183,10 @@ button { cursor: pointer; }
 .stale { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: var(--radius); background: var(--bg-selected); color: var(--brand-fg); }
 .stale > span:not(.ico) { flex: 1; color: var(--text); }
 .filters .sev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* Cómo se ve la lista, encima de los filtros. */
+.views { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 0; }
+.views .segmented { flex: none; grid-template-columns: none; grid-auto-flow: column; }
+.views .segmented button { padding: 0 10px; }
 .filters .find { display: flex; align-items: center; gap: 6px; }
 .filters .find .chip { height: 26px; border-radius: 13px; flex: none; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text-2); }
@@ -262,9 +266,10 @@ button { cursor: pointer; }
 .row-actions .icon-btn { width: 24px; height: 24px; }
 .row-fix { max-width: 112px; }
 .row-fix > span:not(.ico) { overflow: hidden; text-overflow: ellipsis; }
-/* El hueco del botón de fila: en una regla con correcciones, del mismo ancho en todas sus filas. */
-.fix-slot { display: flex; justify-content: flex-end; }
-.with-fixes .fix-slot { width: 112px; }
+/* El sitio del botón de fila, siempre del mismo ancho. En una regla con correcciones lo guardan también las filas sin él. */
+.fix-slot { display: flex; justify-content: flex-end; width: 112px; }
+.fix-slot:empty { display: none; }
+.with-fixes .fix-slot:empty { display: flex; }
 
 /* Las capas de un valor: solo su nombre y dónde están, colgadas de una línea. */
 .layers { position: relative; padding-bottom: 6px; }
@@ -297,11 +302,22 @@ button { cursor: pointer; }
 .finding:hover .where, .finding:focus-visible .where { color: var(--brand-fg); }
 .current .finding:hover .where, .current .finding:focus-visible .where { color: var(--on-selected); }
 
-/* Vista por componente: el título lleva debajo lo que le falta y, al lado, cuántas reglas cumple. */
-.segmented.two { flex: none; grid-template-columns: auto auto; margin-left: auto; }
-.segmented.two button { padding: 0 8px; }
 .summary { padding: 10px 12px; font-weight: 600; }
+.summary p { margin: 0; font-weight: 400; }
 .summary + .groups { border-top: 1px solid var(--border); }
+
+/*
+ * Vista por impacto: una sola lista, sin franjas. Cada problema lleva delante en cuántas capas está, con los números en columna
+ * (--w-reach, desde ui.ts, es lo que mide el más largo).
+ */
+.impact { --title: 1px; --reach: max(16px, var(--w-reach)); padding: 6px 0; }
+.impact .value-toggle { grid-template-columns: 16px var(--reach) 10px minmax(0, 1fr); padding-left: 10px; }
+.impact .finding-row:not(.brief) .finding { grid-template-columns: var(--reach) 10px minmax(0, 1fr) auto; padding-left: 31px; }
+.reach { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.impact .layers::before { left: 18px; }
+.impact .brief .finding { padding-left: calc(51px + var(--reach)); }
+
+/* Vista por componente: el título lleva debajo lo que le falta y, al lado, cuántas reglas cumple. */
 .component .group-toggle { padding: 6px 0; }
 .component .group-toggle:disabled { cursor: default; }
 .component .group-toggle:disabled .ico { visibility: hidden; }
@@ -335,7 +351,8 @@ button { cursor: pointer; }
   .group-toggle > .title, .rule-head .title { white-space: normal; }
   .tally .n, .fix-col { width: auto; }
   .row-fix { max-width: 84px; }
-  .with-fixes .fix-slot { width: auto; }
+  .fix-slot { width: auto; }
+  .with-fixes .fix-slot:empty { display: none; }
 }
 
 /* Pie */

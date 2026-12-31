@@ -1,6 +1,7 @@
 import type { Check } from './index';
 import type { CheckMeta, Finding } from '../types';
 import type { AuditContext, PropertyDefinition } from '../context';
+import type { Text } from '../i18n';
 import { propertyName, slotKeyOf } from '../context';
 import { definable, definitions, nestedIn } from './components';
 import type { Definable } from './components';
@@ -101,7 +102,8 @@ async function definitionFindings(target: Definable, ctx: AuditContext, page: Pa
       const message = key
         ? ctx.tx({ es: `Slot enlazado a una propiedad que ya no existe (${propertyName(key)})`, en: `Slot bound to a property that no longer exists (${propertyName(key)})` })
         : ctx.tx({ es: 'Capa de slot sin propiedad enlazada', en: 'Slot layer without a bound property' });
-      out.push(ctx.finding(layer, page, meta, message, { severity: 'error', what: 'property' }));
+      const cause = key ? { problem: { es: 'Slot enlazado a una propiedad que ya no existe', en: 'Slot bound to a property that no longer exists' }, detail: propertyName(key) } : {};
+      out.push(ctx.finding(layer, page, meta, message, { severity: 'error', what: 'property', ...cause }));
       continue;
     }
     const list = byKey.get(key) ?? [];
@@ -120,7 +122,8 @@ async function definitionFindings(target: Definable, ctx: AuditContext, page: Pa
         es: `Propiedad de slot "${name}" sin capa: no hace nada${variants > 1 ? ' en ninguna variante' : ''}`,
         en: `Slot property "${name}" has no layer: it does nothing${variants > 1 ? ' in any variant' : ''}`,
       });
-      out.push(ctx.finding(target, page, meta, message, { what: `layer=${key}` }));
+      const problem = { es: 'Propiedad de slot sin capa: no hace nada', en: 'Slot property with no layer: it does nothing' };
+      out.push(ctx.finding(target, page, meta, message, { what: `layer=${key}`, problem, detail: name }));
       continue;
     }
     if (def.slotSettings?.allowPreferredValuesOnly && !(def.preferredValues ?? []).length) {
@@ -128,7 +131,8 @@ async function definitionFindings(target: Definable, ctx: AuditContext, page: Pa
         es: `Slot "${name}" solo admite instancias preferidas, pero la lista está vacía`,
         en: `Slot "${name}" only allows preferred instances, but the list is empty`,
       });
-      out.push(ctx.finding(target, page, meta, message, { what: `preferred=${key}` }));
+      const problem = { es: 'Slot que solo admite instancias preferidas, con la lista vacía', en: 'Slot that only allows preferred instances, with an empty list' };
+      out.push(ctx.finding(target, page, meta, message, { what: `preferred=${key}`, problem, detail: name }));
     }
     const loose = own.filter((l) => l.layoutMode === 'NONE');
     if (loose.length) {
@@ -136,7 +140,8 @@ async function definitionFindings(target: Definable, ctx: AuditContext, page: Pa
         es: `Slot "${name}" sin auto layout: lo que se inserte no se ordena solo${where(loose.length)}`,
         en: `Slot "${name}" has no auto layout: inserted content won’t arrange itself${where(loose.length)}`,
       });
-      out.push(ctx.finding(loose[0], page, meta, message, { what: 'layout' }));
+      const problem = { es: 'Slot sin auto layout: lo que se inserte no se ordena solo', en: 'Slot without auto layout: inserted content won’t arrange itself' };
+      out.push(ctx.finding(loose[0], page, meta, message, { what: 'layout', problem, detail: `${name}${where(loose.length)}` }));
     }
     let failing = 0;
     let first: { layer: SlotNode; issues: string[] } | null = null;
@@ -152,14 +157,16 @@ async function definitionFindings(target: Definable, ctx: AuditContext, page: Pa
         es: `El contenido por defecto de "${name}" incumple sus límites: ${issues}${where(failing)}`,
         en: `The default content of "${name}" breaks its limits: ${issues}${where(failing)}`,
       });
-      out.push(ctx.finding(first.layer, page, meta, message, { what: 'default' }));
+      const problem = { es: 'El contenido por defecto de un slot incumple sus límites', en: 'A slot’s default content breaks its limits' };
+      out.push(ctx.finding(first.layer, page, meta, message, { what: 'default', problem, detail: `${name}: ${issues}${where(failing)}` }));
     }
     if (!(def.description ?? '').trim()) {
       const message = ctx.tx({
         es: `Slot "${name}" sin descripción: explica qué contenido admite`,
         en: `Slot "${name}" has no description: explain what content it takes`,
       });
-      out.push(ctx.finding(target, page, meta, message, { severity: 'info', what: `description=${key}` }));
+      const problem = { es: 'Slot sin descripción: explica qué contenido admite', en: 'Slot without a description: explain what content it takes' };
+      out.push(ctx.finding(target, page, meta, message, { severity: 'info', what: `description=${key}`, problem, detail: name }));
     }
   }
   return out;
@@ -183,24 +190,34 @@ async function usageFindings(slot: SlotNode, ctx: AuditContext, page: PageNode, 
   const name = key ? propertyName(key) : slot.name;
   const { min, max } = limitsOf(def);
   const items = count(n, ctx);
+  const limit = (what: Text, value: number | null) => (value === null ? '' : ` (${ctx.tx(what)} ${value})`);
+  const least = limit({ es: 'mínimo', en: 'minimum' }, min);
   const out: Finding[] = [];
   for (const v of violations) {
     let message: string;
+    let problem: Text;
+    let detail = `${name}: ${items}`;
     if (v === 'BELOW_MIN' && n === 0) {
       message = ctx.tx({
         es: `Slot "${name}" vacío${min !== null ? `: pide al menos ${count(min, ctx)}` : ' y tiene un mínimo de elementos'}`,
         en: `Slot "${name}" is empty${min !== null ? `: it needs at least ${count(min, ctx)}` : ' and has a minimum item count'}`,
       });
+      problem = { es: 'Slot vacío que pide contenido', en: 'Empty slot that needs content' };
+      detail = `${name}${least}`;
     } else if (v === 'BELOW_MIN') {
       message = ctx.tx({
         es: `Slot "${name}" con ${items}${min !== null ? `: pide al menos ${min}` : ', por debajo del mínimo'}`,
         en: `Slot "${name}" has ${items}${min !== null ? `: it needs at least ${min}` : ', below the minimum'}`,
       });
+      problem = { es: 'Slot con menos contenido del que pide', en: 'Slot with less content than it needs' };
+      detail += least;
     } else if (v === 'ABOVE_MAX') {
       message = ctx.tx({
         es: `Slot "${name}" con ${items}${max !== null ? `: admite como máximo ${max}` : ', por encima del máximo'}`,
         en: `Slot "${name}" has ${items}${max !== null ? `: it takes at most ${max}` : ', above the maximum'}`,
       });
+      problem = { es: 'Slot con más contenido del que admite', en: 'Slot with more content than it takes' };
+      detail += limit({ es: 'máximo', en: 'maximum' }, max);
     } else {
       const names = counted?.offenders ?? (await nonPreferred(slot, def, ctx));
       const list = names.length ? `: ${quoteList(names, ctx)}` : '';
@@ -208,8 +225,10 @@ async function usageFindings(slot: SlotNode, ctx: AuditContext, page: PageNode, 
         es: `Slot "${name}" con contenido fuera de sus instancias preferidas${list}`,
         en: `Slot "${name}" has content outside its preferred instances${list}`,
       });
+      problem = { es: 'Slot con contenido fuera de sus instancias preferidas', en: 'Slot with content outside its preferred instances' };
+      detail = `${name}${list}`;
     }
-    out.push(ctx.finding(slot, page, meta, message, { what: v }));
+    out.push(ctx.finding(slot, page, meta, message, { what: v, problem, detail }));
   }
   return out;
 }

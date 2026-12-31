@@ -1,5 +1,5 @@
 // Datos simulados para ver la UI de DoD Lint fuera de Figma (revisión y capturas de la ficha).
-// Parámetros: ?lang=en|es&view=main|results|settings|report|done&open=slots,color&by=component
+// Parámetros: ?lang=en|es&view=main|results|settings|report|done&open=slots,color&by=impact|component
 (() => {
   const q = new URLSearchParams(location.search);
   const lang = q.get('lang') === 'es' ? 'es' : 'en';
@@ -28,7 +28,7 @@
   };
 
   let seq = 0;
-  /** Un hallazgo. `extra`: fix, fixTo (lo que enseña la llave inglesa), variantOf, overridden. */
+  /** Un hallazgo. `extra`: fix, fixTo (lo que enseña la llave inglesa), variantOf, overridden y problem (ver `P`). */
   const F = (checkId, nodeName, nodeType, path, severity, en, es, extra = {}) => {
     const nodeId = '1:' + ++seq;
     return { checkId, nodeId, nodeName, nodeType, path, pageId: '0:1', pageName: 'Components', message: lang === 'es' ? es : en, severity, ignoreKey: `${checkId}|${nodeId}`, ...extra };
@@ -47,6 +47,8 @@
       const [nodeName, path] = place.split(' · ');
       return F(checkId, nodeName, nodeType, path, severity, en, es, extra);
     });
+  /** Lo que tienen en común los casos de un problema, y lo propio de este: para la vista por impacto. */
+  const P = (en, es, enDetail = '', esDetail = enDetail) => ({ problem: lang === 'es' ? { title: es, detail: esDetail } : { title: en, detail: enDetail } });
   const bindColor = (target = 'fills') => ({ kind: 'bind-color', target, index: 0, variableId: 'VariableID:1:1' });
   const applyStyle = { kind: 'apply-style', field: 'effectStyleId', styleId: 'S:1' };
   const bindFloat = (field) => ({ kind: 'bind-float', field, fields: [field], variableId: 'VariableID:1:2' });
@@ -67,20 +69,32 @@
     F('spacing', 'Variant=Elevated', 'COMPONENT', 'Card', 'error', 'Padding 10 is off the scale (nearest step: 12, space/3)', 'Padding 10 fuera de escala (paso más cercano: 12, space/3)'),
     F('text', 'Price', 'TEXT', 'Checkout / Order summary / Card / Content', 'warning', 'Inter Semi Bold 16 has no style (closest is Heading/Small: size 18, line height 24)', 'Inter Semi Bold 16 sin estilo (el más cercano es Heading/Small: tamaño 18, interlineado 24)'),
     // Contraste: dentro de un componente, en cada modo del que dependen sus colores.
-    F('contrast', 'Label', 'TEXT', 'Tag / Tone=Brand', 'error', 'Contrast 2.91:1 in Dark, minimum 4.5:1 for 14 px text on Tag (#2A2A3A) (also in Brand B · Dark)', 'Contraste 2.91:1 en Oscuro, mínimo 4.5:1 para 14 px sobre Tag (#2A2A3A) (también en Marca B · Oscuro)'),
-    F('contrast', 'Helper text', 'TEXT', 'Input / State=Default', 'warning', 'Contrast 3.92:1 in Light, minimum 4.5:1 for 12 px text on Field (#FFFFFF)', 'Contraste 3.92:1 en Claro, mínimo 4.5:1 para 12 px sobre Field (#FFFFFF)'),
-    F('contrast', 'Caption', 'TEXT', 'Card / Variant=Outlined', 'warning', 'Contrast 4.12:1 in Brand B · Light, minimum 4.5:1 for 12 px text on Card (#F4F1FA)', 'Contraste 4.12:1 en Marca B · Claro, mínimo 4.5:1 para 12 px sobre Card (#F4F1FA)'),
-    ...V(12, 24, 'Input', 'Field', 'graphics', 'Field', 'FRAME', 'warning', 'Border contrast 1.42:1 in Light, minimum 3:1 on Field (#FFFFFF) (also in Dark)', 'Contraste del borde 1.42:1 en Claro, mínimo 3:1 sobre Field (#FFFFFF) (también en Oscuro)'),
-    F('graphics', 'Icon', 'INSTANCE', 'Toolbar / Size=md', 'warning', 'Icon contrast 2.91:1 in Dark, minimum 3:1 on Toolbar (#242424)', 'Contraste del icono 2.91:1 en Oscuro, mínimo 3:1 sobre Toolbar (#242424)'),
+    F('contrast', 'Label', 'TEXT', 'Tag / Tone=Brand', 'error', 'Contrast 2.91:1 in Dark, minimum 4.5:1 for 14 px text on Tag (#2A2A3A) (also in Brand B · Dark)', 'Contraste 2.91:1 en Oscuro, mínimo 4.5:1 para 14 px sobre Tag (#2A2A3A) (también en Marca B · Oscuro)',
+      P('Contrast 2.91:1, minimum 4.5:1 on #2A2A3A', 'Contraste 2.91:1, mínimo 4.5:1 sobre #2A2A3A', '14 px on Tag in Dark (also in Brand B · Dark)', '14 px sobre Tag en Oscuro (también en Marca B · Oscuro)')),
+    F('contrast', 'Helper text', 'TEXT', 'Input / State=Default', 'warning', 'Contrast 3.92:1 in Light, minimum 4.5:1 for 12 px text on Field (#FFFFFF)', 'Contraste 3.92:1 en Claro, mínimo 4.5:1 para 12 px sobre Field (#FFFFFF)',
+      P('Contrast 3.92:1, minimum 4.5:1 on #FFFFFF', 'Contraste 3.92:1, mínimo 4.5:1 sobre #FFFFFF', '12 px on Field in Light', '12 px sobre Field en Claro')),
+    F('contrast', 'Caption', 'TEXT', 'Card / Variant=Outlined', 'warning', 'Contrast 4.12:1 in Brand B · Light, minimum 4.5:1 for 12 px text on Card (#F4F1FA)', 'Contraste 4.12:1 en Marca B · Claro, mínimo 4.5:1 para 12 px sobre Card (#F4F1FA)',
+      P('Contrast 4.12:1, minimum 4.5:1 on #F4F1FA', 'Contraste 4.12:1, mínimo 4.5:1 sobre #F4F1FA', '12 px on Card in Brand B · Light', '12 px sobre Card en Marca B · Claro')),
+    ...V(12, 24, 'Input', 'Field', 'graphics', 'Field', 'FRAME', 'warning', 'Border contrast 1.42:1 in Light, minimum 3:1 on Field (#FFFFFF) (also in Dark)', 'Contraste del borde 1.42:1 en Claro, mínimo 3:1 sobre Field (#FFFFFF) (también en Oscuro)',
+      P('Border contrast 1.42:1, minimum 3:1 on #FFFFFF', 'Contraste del borde 1.42:1, mínimo 3:1 sobre #FFFFFF', 'on Field in Light (also in Dark)', 'sobre Field en Claro (también en Oscuro)')),
+    F('graphics', 'Icon', 'INSTANCE', 'Toolbar / Size=md', 'warning', 'Icon contrast 2.91:1 in Dark, minimum 3:1 on Toolbar (#242424)', 'Contraste del icono 2.91:1 en Oscuro, mínimo 3:1 sobre Toolbar (#242424)',
+      P('Icon contrast 2.91:1, minimum 3:1 on #242424', 'Contraste del icono 2.91:1, mínimo 3:1 sobre #242424', 'on Toolbar in Dark', 'sobre Toolbar en Oscuro')),
     // Componentes y slots.
-    F('states', 'Button', 'COMPONENT_SET', '', 'warning', 'Missing states in State: Focus', 'Faltan estados en State: Focus'),
-    F('touch', 'Chip', 'COMPONENT_SET', '', 'warning', '1 of 6 variants below 24 px (smallest: 64 × 20 px)', '1 de 6 variantes por debajo de 24 px (la más pequeña, 64 × 20 px)'),
-    F('slots', 'Content', 'SLOT', 'Checkout / Order summary / Card', 'warning', 'Slot "Content" has 4 items: it takes at most 2', 'Slot "Content" con 4 elementos: admite como máximo 2'),
-    F('slots', 'Content', 'SLOT', 'Checkout / Order summary / Card', 'warning', 'Slot "Content" has content outside its preferred instances: "Promo banner"', 'Slot "Content" con contenido fuera de sus instancias preferidas: "Promo banner"'),
-    F('slots', 'Actions', 'SLOT', 'Checkout / Header', 'warning', 'Slot "Actions" is empty: it needs at least 1 item', 'Slot "Actions" vacío: pide al menos 1 elemento'),
-    F('slots', 'Actions', 'SLOT', 'Toolbar / Size=md', 'warning', 'Slot "Actions" has no auto layout: inserted content won’t arrange itself (in 2 of 2 variants)', 'Slot "Actions" sin auto layout: lo que se inserte no se ordena solo (en 2 de 2 variantes)'),
-    F('slots', 'Card', 'COMPONENT_SET', '', 'info', 'Slot "Content" has no description: explain what content it takes', 'Slot "Content" sin descripción: explica qué contenido admite'),
-    F('names', 'Card', 'COMPONENT_SET', '', 'warning', 'Property with a generic name: Property 1', 'Propiedad con un nombre genérico: Property 1'),
+    F('states', 'Button', 'COMPONENT_SET', '', 'warning', 'Missing states in State: Focus', 'Faltan estados en State: Focus', P('Missing states', 'Faltan estados', 'State: Focus')),
+    F('touch', 'Chip', 'COMPONENT_SET', '', 'warning', '1 of 6 variants below 24 px (smallest: 64 × 20 px)', '1 de 6 variantes por debajo de 24 px (la más pequeña, 64 × 20 px)',
+      P('Control below 24 px', 'Control por debajo de 24 px', '1 of 6 variants; smallest: 64 × 20 px', '1 de 6 variantes; la más pequeña, 64 × 20 px')),
+    F('slots', 'Content', 'SLOT', 'Checkout / Order summary / Card', 'warning', 'Slot "Content" has 4 items: it takes at most 2', 'Slot "Content" con 4 elementos: admite como máximo 2',
+      P('Slot with more content than it takes', 'Slot con más contenido del que admite', 'Content: 4 items (maximum 2)', 'Content: 4 elementos (máximo 2)')),
+    F('slots', 'Content', 'SLOT', 'Checkout / Order summary / Card', 'warning', 'Slot "Content" has content outside its preferred instances: "Promo banner"', 'Slot "Content" con contenido fuera de sus instancias preferidas: "Promo banner"',
+      P('Slot with content outside its preferred instances', 'Slot con contenido fuera de sus instancias preferidas', 'Content: "Promo banner"')),
+    F('slots', 'Actions', 'SLOT', 'Checkout / Header', 'warning', 'Slot "Actions" is empty: it needs at least 1 item', 'Slot "Actions" vacío: pide al menos 1 elemento',
+      P('Empty slot that needs content', 'Slot vacío que pide contenido', 'Actions (minimum 1)', 'Actions (mínimo 1)')),
+    F('slots', 'Actions', 'SLOT', 'Toolbar / Size=md', 'warning', 'Slot "Actions" has no auto layout: inserted content won’t arrange itself (in 2 of 2 variants)', 'Slot "Actions" sin auto layout: lo que se inserte no se ordena solo (en 2 de 2 variantes)',
+      P('Slot without auto layout: inserted content won’t arrange itself', 'Slot sin auto layout: lo que se inserte no se ordena solo', 'Actions (in 2 of 2 variants)', 'Actions (en 2 de 2 variantes)')),
+    F('slots', 'Card', 'COMPONENT_SET', '', 'info', 'Slot "Content" has no description: explain what content it takes', 'Slot "Content" sin descripción: explica qué contenido admite',
+      P('Slot without a description: explain what content it takes', 'Slot sin descripción: explica qué contenido admite', 'Content')),
+    F('names', 'Card', 'COMPONENT_SET', '', 'warning', 'Property with a generic name: Property 1', 'Propiedad con un nombre genérico: Property 1',
+      P('Property with a generic name', 'Propiedad con un nombre genérico', 'Property 1')),
     ...V(4, 4, 'Card', 'Frame', 'names', 'Frame 12', 'FRAME', 'info', 'Layer with a generic name', 'Capa con un nombre genérico'),
     F('description', 'Toolbar', 'COMPONENT_SET', '', 'warning', 'No description', 'Sin descripción'),
     F('detached', 'Header', 'FRAME', 'Checkout', 'warning', 'Detached from "Top bar": it no longer gets the component’s changes', 'Desvinculado de «Top bar»: ya no recibe los cambios del componente'),
@@ -114,7 +128,7 @@
   // Sin hallazgos: el veredicto «Cumple la Definición de hecho».
   if (view === 'done') send({ type: 'results', findings: [], scope: 'page', scanned: 1284, pages: 1, durationMs: 1400, truncated: [], skippedContrast: 0, skippedGraphics: 0, untokenized: {}, failed: {}, unread: 0, settings });
   setTimeout(() => {
-    if (q.get('by') === 'component') document.querySelector('[data-action="group-by"][data-view="component"]')?.click();
+    if (q.get('by')) document.querySelector(`[data-action="group-by"][data-view="${q.get('by')}"]`)?.click();
     for (const id of open) {
       const head = document.querySelector(`[data-action="toggle-group"][data-id="${id}"]`);
       const expanded = head && head.getAttribute('aria-expanded') === 'true';

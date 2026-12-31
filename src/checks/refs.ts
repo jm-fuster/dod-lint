@@ -40,7 +40,8 @@ async function orphanModes(target: SceneNode | PageNode, ctx: AuditContext, page
     const message = mode
       ? ctx.tx({ es: `Modo «${mode}» de «${c.name}», una colección que ya no existe`, en: `Mode "${mode}" of "${c.name}", a collection that no longer exists` })
       : ctx.tx({ es: `Modo de «${c.name}», una colección que ya no existe`, en: `Mode of "${c.name}", a collection that no longer exists` });
-    out.push(ctx.finding(target, page, meta, message, { severity: 'warning', fix: { kind: 'clear-mode', collectionId, modeId }, what: `mode=${collectionId}` }));
+    const problem = { es: `Modo de «${c.name}», una colección que ya no existe`, en: `Mode of "${c.name}", a collection that no longer exists` };
+    out.push(ctx.finding(target, page, meta, message, { severity: 'warning', fix: { kind: 'clear-mode', collectionId, modeId }, what: `mode=${collectionId}`, problem, detail: mode }));
   }
   return out;
 }
@@ -51,6 +52,9 @@ const variableMessage = (ctx: AuditContext, broken: { name?: string }, where: Te
     ? ctx.tx({ es: `Variable no disponible en ${where.es}`, en: `Unavailable variable in ${where.en}` })
     : ctx.tx({ es: `Variable borrada en ${where.es} (${broken.name})`, en: `Deleted variable in ${where.en} (${broken.name})` });
 const same = (where: string): Text => ({ es: where, en: where });
+/** El problema es la variable, esté en el campo que esté. */
+const brokenLink = (broken: { name?: string }): Text =>
+  broken.name === undefined ? { es: 'Variable no disponible', en: 'Unavailable variable' } : { es: `Variable borrada: ${broken.name}`, en: `Deleted variable: ${broken.name}` };
 
 /** Transversal: cero referencias rotas a variables, estilos o componentes principales. */
 export const brokenCheck: Check = {
@@ -90,6 +94,8 @@ export const brokenCheck: Check = {
     const out: Finding[] = counts('explicitVariableModes') ? await orphanModes(node, ctx, page, this.meta) : [];
     if (inner) for (const f of out) f.message += ctx.tx(OVERRIDE_NOTE);
     const fields: Finding[] = [];
+    const variable = (gone: { name?: string }, where: Text, what: string, fix?: FixHint) =>
+      fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, where), { fix, what, problem: brokenLink(gone), detail: ctx.tx(where) }));
 
     // Variables enlazadas en campos simples y en propiedades de componente. Si solo cuenta lo sobrescrito y no se
     // sobrescribe nada, no hay variable que mirar.
@@ -111,7 +117,7 @@ export const brokenCheck: Check = {
           const gone = await ctx.brokenVariable(alias.id);
           if (!gone) continue;
           const fix: FixHint | undefined = NO_UNBIND.has(field) || Array.isArray(value) ? undefined : { kind: 'unbind', field, variableId: alias.id };
-          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, same(field)), { fix, what: `${field}=${alias.id}` }));
+          variable(gone, same(field), `${field}=${alias.id}`, fix);
         }
       }
     }
@@ -128,7 +134,7 @@ export const brokenCheck: Check = {
           const gone = await ctx.brokenVariable(alias.id);
           if (gone) {
             const where = `${target}[${index}]`;
-            fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, same(where)), { fix: { kind: 'unbind-paint', target, index, variableId: alias.id }, what: `${where}=${alias.id}` }));
+            variable(gone, same(where), `${where}=${alias.id}`, { kind: 'unbind-paint', target, index, variableId: alias.id });
           }
         } else if (p.type.startsWith('GRADIENT')) {
           const stops = (p as GradientPaint).gradientStops;
@@ -138,8 +144,7 @@ export const brokenCheck: Check = {
             const gone = await ctx.brokenVariable(alias.id);
             if (!gone) continue;
             const where = `${target}[${index}]`;
-            const message = variableMessage(ctx, gone, { es: `la parada ${s + 1} del degradado (${where})`, en: `gradient stop ${s + 1} (${where})` });
-            fields.push(ctx.finding(node, page, this.meta, message, { what: `${where}.${s}=${alias.id}` }));
+            variable(gone, { es: `la parada ${s + 1} del degradado (${where})`, en: `gradient stop ${s + 1} (${where})` }, `${where}.${s}=${alias.id}`);
           }
         }
       }
@@ -153,7 +158,7 @@ export const brokenCheck: Check = {
           seen.add(alias.id);
           const gone = await ctx.brokenVariable(alias.id);
           if (!gone) continue;
-          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, { es: 'un segmento de texto', en: 'a text segment' }), { what: `segment=${alias.id}` }));
+          variable(gone, { es: 'un segmento de texto', en: 'a text segment' }, `segment=${alias.id}`);
         }
       }
     }
@@ -175,7 +180,8 @@ export const brokenCheck: Check = {
         const ids = new Set(segments.map((s) => s[field]).filter((x): x is string => typeof x === 'string' && !!x));
         for (const sid of ids) {
           const s = await ctx.getStyle(sid);
-          if (!s) fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Estilo no disponible en un segmento (${field})`, en: `Unavailable style in a segment (${field})` }), { what: `segment.${field}=${sid}` }));
+          const problem = { es: `Estilo no disponible en ${field}`, en: `Unavailable style in ${field}` };
+          if (!s) fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Estilo no disponible en un segmento (${field})`, en: `Unavailable style in a segment (${field})` }), { what: `segment.${field}=${sid}`, problem }));
         }
       }
     }

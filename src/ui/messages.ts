@@ -8,6 +8,9 @@ export const SEVERITY_LABEL: Record<Severity, Text> = {
   info: { es: 'Info', en: 'Info' },
 };
 
+/** Para ordenar: lo más grave, primero. */
+export const WORST: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
+
 export interface Flag {
   label: Text;
   title: Text;

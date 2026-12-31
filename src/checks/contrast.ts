@@ -4,6 +4,7 @@ import type { ModeAxis, RGBA } from '../context';
 import { hasFills, paintAlias, solidRGBA } from './color';
 import type { PaintTarget } from './color';
 import { listOf } from '../i18n';
+import type { Text } from '../i18n';
 
 /** Modos con los que resolver las variables, por colección. Null: los que tiene cada capa. */
 export type ModeOverride = Readonly<Record<string, string>> | null;
@@ -432,7 +433,12 @@ export const contrastCheck: Check = {
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { bg, ratio } = worst;
     if (colorEq(worst.fg, bg.color)) {
-      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Text is the same color as its background${inMode} (on ${bg.source})` }) + also)];
+      return [
+        ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Text is the same color as its background${inMode} (on ${bg.source})` }) + also, {
+          problem: { es: `Texto del mismo color que el fondo${inMode}`, en: `Text is the same color as its background${inMode}` },
+          detail: ctx.tx({ es: `sobre ${bg.source}`, en: `on ${bg.source}` }) + also,
+        }),
+      ];
     }
     // WCAG 1.4.3 exime al texto de componentes inactivos; se informa sin penalizar.
     const disabled = ctx.inDisabledState(node);
@@ -443,10 +449,13 @@ export const contrastCheck: Check = {
       es: `Contraste ${r}:1${inMode}, mínimo ${min}:1 para ${px} px${bold ? ' negrita' : ''} sobre ${bg.source} (${hex})`,
       en: `Contrast ${r}:1${inMode}, minimum ${min}:1 for ${px} px${bold ? ' bold' : ''} text on ${bg.source} (${hex})`,
     });
-    const waived = ctx.tx({ es: '. Estado deshabilitado: WCAG lo exime', en: '. Disabled state: exempt under WCAG' });
+    const waived: Text = disabled ? { es: '. Estado deshabilitado: WCAG lo exime', en: '. Disabled state: exempt under WCAG' } : { es: '', en: '' };
     return [
-      ctx.finding(node, page, this.meta, (disabled ? detail + waived : detail) + also, {
+      ctx.finding(node, page, this.meta, detail + ctx.tx(waived) + also, {
         severity: disabled ? 'info' : ratio < min * 0.75 ? 'error' : 'warning',
+        // Los mismos dos colores son un solo problema, sea cual sea el modo, el tamaño del texto y la capa del fondo.
+        problem: { es: `Contraste ${r}:1, mínimo ${min}:1 sobre ${hex}${waived.es}`, en: `Contrast ${r}:1, minimum ${min}:1 on ${hex}${waived.en}` },
+        detail: ctx.tx({ es: `${px} px${bold ? ' negrita' : ''} sobre ${bg.source}`, en: `${px} px${bold ? ' bold' : ''} on ${bg.source}` }) + inMode + also,
       }),
     ];
   },

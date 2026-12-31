@@ -56,6 +56,7 @@ const PANEL = [880, 1400]; // El doble de 440 × 700, con el zoom de frame.html.
 const README = {
   findings: 'view=results',
   components: 'view=results&by=component',
+  impact: 'view=results&by=impact',
   contrast: 'view=results&open=contrast&focus=contrast',
   slots: 'view=results&open=slots&focus=slots',
   settings: 'view=settings',
@@ -75,7 +76,7 @@ const panels = [
 ];
 const images = [
   ...['en', 'es'].flatMap((lang) => [
-    ...Object.keys(README).map((name) => ({ name: `${lang}-${name}`, size: [612, 720], scale: 1.5, url: `readme.html?piece=${name}&lang=${lang}`, to: `docs/readme/${lang}/${name}.png` })),
+    ...Object.keys(README).map((name) => ({ name: `${lang}-${name}`, size: name === 'impact' ? [1224, 560] : [612, 720], scale: 1.5, url: `readme.html?piece=${name}&lang=${lang}`, to: `docs/readme/${lang}/${name}.png` })),
     { name: `${lang}-fixes`, size: [1280, 400], scale: 2, url: `readme.html?piece=fixes&lang=${lang}`, to: `docs/readme/${lang}/fixes.png` },
     { name: `${lang}-banner`, size: [1280, 640], scale: 2, url: `banner.html?lang=${lang}`, to: `docs/readme/${lang}/banner.png` },
     { name: `${lang}-button`, size: [BUTTON[lang], 128], url: `button.html?lang=${lang}`, to: `docs/readme/${lang}/button.png` },

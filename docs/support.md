@@ -9,8 +9,8 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 3. Click **Audit**. To choose which checks run, open **Settings** (the sliders icon): the rules are at the top. Settings are saved in the file, so everyone who opens it with DoD Lint audits with them; only the language is yours alone.
 4. Click a finding to select that layer on the canvas.
 5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable or style it uses, fixes just that row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
-6. To see what each component is missing, switch the list from **Rules** to **Components**. See [Component by component](#component-by-component).
-7. **Report** gives you the audit in Markdown, grouped like the list, to copy or download.
+6. To see where to start, switch the list from **Rules** to **Impact**; to see what each component is missing, to **Components**. See [By impact](#by-impact) and [Component by component](#component-by-component).
+7. **Report** gives you the audit in Markdown, by check and with repeated values on one line, to copy or download.
 
 ## The checks
 
@@ -46,6 +46,16 @@ A component with a transparent background doesn't say what will be behind it. Th
 
 Disabled states, logos, avatars, illustrations and layers at 0% opacity don't count. Buttons, cards and toggles with text inside aren't asked for a border, because their text already identifies them. Sliders aren't checked. The check can't tell whether an icon carries meaning or only decorates the text next to it: if it's decorative, WCAG exempts it and you can ignore the finding.
 
+## By impact
+
+With thousands of findings, it's hard to tell what to fix first. **Impact**, above the list, puts the problems of every check in a single list, from the ones on the most layers to the ones on the fewest. The number in front is how many layers have it, and the line at the top says how much of the findings the first 10 account for.
+
+- A problem is every case with the same cause: the same value typed by hand, the same deleted variable, components without a description. Open it to see its layers and what's different in each one, like which states are missing.
+- The buttons act on all the layers of a problem: the target icon selects them on the canvas (only the ones on one page), the wrench fixes them and the crossed-out eye ignores them.
+- If two problems are on the same number of layers, errors come before warnings, and what DoD Lint can fix comes first.
+- A problem keeps its place while you fix its layers one by one. The list is sorted again when you change the filters, switch views or update it.
+- A plus sign after the number means the check was cut off at 1,000 findings, so there can be more layers.
+
 ## Component by component
 
 A Definition of Done applies to each component, so the list can be grouped that way too. **Components**, above the list, shows how many components meet it and, for each one that doesn't, how many of the active rules it meets and which ones are left. Open it to see its findings by rule, fix them or ignore them, or click the target icon to select the component on the canvas.
@@ -57,7 +67,7 @@ A Definition of Done applies to each component, so the list can be grouped that 
 - Text that repeats inside instances is listed once under Rules, but under every component that has it here.
 - Findings on screens, or on layers you selected inside a component without selecting the component, are under "Outside components".
 
-The switch appears when the audit covers at least one whole component. Ignored findings are always listed by rule.
+**Components** appears when the audit covers at least one whole component. Ignored findings are always listed by rule.
 
 ## Slots
 

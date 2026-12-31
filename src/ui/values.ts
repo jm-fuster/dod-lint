@@ -1,6 +1,6 @@
 // El mismo valor en muchas capas («Radio 6 fuera de escala» en 392) va en una sola línea de la lista, que se
 // despliega en sus capas. En FlySplit, las 1.776 filas de espaciado eran 72 valores distintos (30-12-2026).
-import type { CheckId } from '../types';
+import type { CheckId, Finding } from '../types';
 import type { Row } from '../rows';
 import { splitMessage } from './messages';
 
@@ -19,10 +19,11 @@ export const MIN_ROWS = 3;
 const BY_VALUE: ReadonlySet<CheckId> = new Set<CheckId>(['color', 'primitive', 'spacing', 'effects', 'text', 'placeholder', 'contrast', 'graphics', 'broken', 'detached']);
 
 /** Lo que dice el mensaje, sin las etiquetas de cada capa («override», «en 3 instancias»). */
-function valueKeyOf({ finding: f }: Row): string {
+export function saidBy(f: Finding): string {
   const { title, notes, arrow } = splitMessage(f.message);
-  return ['value', f.checkId, f.severity, title, ...notes, arrow ?? ''].join('|');
+  return [title, ...notes, ...(arrow ? [`→ ${arrow}`] : [])].join('|');
 }
+const valueKeyOf = ({ finding: f }: Row) => `value|${f.checkId}|${f.severity}|${saidBy(f)}`;
 
 /** Los valores de una regla, con sus filas en el orden de la lista. `prefix` distingue el mismo valor en dos listas. */
 export function valuesOf(rows: Row[], prefix = ''): Value[] {

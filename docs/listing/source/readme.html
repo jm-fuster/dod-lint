@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <title>DoD Lint · imágenes del README</title>
     <style>
-      /* Tarjetas de los README (?piece=findings|components|contrast|slots|settings|report, 600 × 720, más 12 px de hueco) y el
-         antes y después de las correcciones (?piece=fixes, 1280 × 400), con ?lang=en|es. Se renderizan con `npm run images`.
-         Marca en docs/brand.md. */
+      /* Tarjetas de los README (?piece=findings|components|contrast|slots|settings|report, 600 × 720, más 12 px de hueco), la que
+         ocupa las dos columnas (?piece=impact, 1224 × 560) y el antes y después de las correcciones (?piece=fixes, 1280 × 400),
+         con ?lang=en|es. Se renderizan con `npm run images`. Marca en docs/brand.md. */
       @font-face { font-family: 'Bricolage Grotesque'; src: url('BricolageGrotesque-Variable.woff2') format('woff2'); font-weight: 200 800; }
       @font-face { font-family: 'Geist'; src: url('Geist-Variable.woff2') format('woff2'); font-weight: 100 900; }
       html, body { margin: 0; background: transparent; overflow: hidden; }
@@ -16,6 +16,10 @@
       /* Van por parejas y sin tabla: la de la derecha deja el hueco a su izquierda, y la otra, a su derecha. */
       .card.right { margin-left: 12px; }
       .card.wine { background: #7a0b2e; color: #ffe9f3; --edge: #ffa3cf; }
+      .card.wide { width: 1224px; height: 560px; padding: 0 0 0 64px; display: grid; align-content: center; }
+      .card.wide h2 { font-size: 60px; width: 480px; }
+      .card.wide p { font-size: 24px; width: 450px; margin-top: 20px; }
+      .card.wide .shot { left: 624px; top: 64px; }
       h2 { margin: 0; font: 700 44px/1.02 'Bricolage Grotesque', sans-serif; letter-spacing: -0.02em; text-wrap: balance; }
       p { margin: 12px 0 0; font-size: 21px; line-height: 1.35; text-wrap: pretty; }
       .shot { position: absolute; left: 40px; top: 226px; width: 520px; border-radius: 18px; box-shadow: 0 0 0 5px var(--edge); display: block; }
@@ -36,6 +40,7 @@
       const CARDS = {
         findings: { es: ['Cada hallazgo, en su capa', 'Pulsa uno y Figma te lleva a ella. La llave inglesa dice qué token enlaza.'], en: ['Every finding, on its layer', 'Click one and Figma takes you there. The wrench says which token it binds.'] },
         components: { wine: true, right: true, es: ['Qué le falta a cada componente', 'Cuántos cumplen, y las reglas que les quedan a los demás.'], en: ['What each component is missing', 'How many are done, and the checks the others have left.'] },
+        impact: { wide: true, pelusa: `<svg class="pelusa" style="left: 486px; top: 404px" width="150" viewBox="0 0 400 400">${Brand.pelusa({ mood: 'searching', seed: 3, look: [0.9, -0.6] })}</svg>`, es: ['Por dónde empezar', 'Los problemas de todas las reglas en una lista, de los que están en más capas a los que están en menos.'], en: ['Where to start', 'The problems of every check in one list, from the ones on the most layers to the ones on the fewest.'] },
         contrast: { wine: true, es: ['El contraste, en cada modo', 'Claro, oscuro, roles y marcas. El aviso dice cuál falla.'], en: ['Contrast in every mode', 'Light, dark, roles and brands. The finding says which one fails.'] },
         slots: { right: true, es: ['Slots, por los dos lados', 'En el componente que los define y en las instancias que los llenan.'], en: ['Slots, audited both ways', 'In the component that defines them and the instances that fill them.'] },
         settings: { es: ['Tu Definición de hecho', 'Tú eliges las reglas y los umbrales, y se guardan en el archivo.'], en: ['Your Definition of Done', 'You choose the checks and thresholds, and they’re saved in the file.'] },
@@ -55,7 +60,7 @@
       } else {
         const card = CARDS[piece];
         const [title, text] = card[lang];
-        document.body.innerHTML = `<div class="card${card.wine ? ' wine' : ''}${card.right ? ' right' : ''}"><h2>${title}</h2><p>${text}</p><img class="shot" src="raw-${lang}-${piece}.png" alt="" /></div>`;
+        document.body.innerHTML = `<div class="card${card.wine ? ' wine' : ''}${card.right ? ' right' : ''}${card.wide ? ' wide' : ''}"><h2>${title}</h2><p>${text}</p><img class="shot" src="raw-${lang}-${piece}.png" alt="" />${card.pelusa ?? ''}</div>`;
       }
     </script>
   </body>

@@ -95,7 +95,9 @@ Para llevarlos a otro archivo, «Copiar ajustes» deja en el portapapeles un JSO
 
 ### La lista
 
-La lista tiene tres niveles, cada uno con su forma (30-12-2026):
+Se ve de tres maneras, que se eligen en «Ver por», encima de los filtros: por reglas, que es como empieza, [por impacto](#por-impacto) o [por componentes](#por-componente). Lo ignorado se ve siempre por reglas.
+
+La lista por reglas tiene tres niveles, cada uno con su forma (30-12-2026):
 
 - **La regla** es una franja: su nombre, cuántos hallazgos tiene de cada gravedad y «Corregir las N». Los recuentos van en columnas que casan de una franja a otra. Las categorías dan el orden, pero su rótulo solo sale en los ajustes y en el informe.
 - **El problema** es la única línea con marca de gravedad. Arriba dice lo que pasa («Padding 10 fuera de escala») y debajo, la capa y dónde está. Si se puede corregir, el botón dice qué variable o estilo pone. Lo que explica por qué no («3 variables coinciden») va en una línea aparte. «override», «en N instancias» y «en su instancia» son etiquetas, con la explicación al pasar el ratón. El mensaje entero sigue en el informe y en la búsqueda.
@@ -115,7 +117,7 @@ El mismo valor en tres filas o más va en una línea, con cuántas capas son al 
 
 - Se juntan por lo que dice el mensaje, sin las etiquetas de cada capa. En los hallazgos medidos en FlySplit, las capas de un mismo valor tienen todas la misma gravedad y la misma corrección.
 - Solo en las reglas en las que el mismo mensaje pide el mismo arreglo: colores, primitivas, espaciado, sombras, texto, relleno, contraste, referencias rotas y desvinculadas. «Sin descripción» o «Frame con 2 hijos sin auto layout» se resuelven capa a capa.
-- Primero los que más se repiten, y después las filas sueltas. Un valor conserva su sitio, y si está abierto sigue siendo una línea, aunque se corrijan sus capas de una en una.
+- Primero los que más se repiten, y después las filas sueltas. Un valor conserva su sitio, y si está abierto sigue siendo una línea, aunque se corrijan sus capas de una en una. Con otros filtros se vuelve a ordenar.
 - Ignorar un valor se lleva solo ese valor: en FlySplit, «Padding 16» son 81 hallazgos, y otros 87 de las mismas capas siguen en la lista (ver [Ignorar un hallazgo](#ignorar-un-hallazgo)).
 - Figma solo deja seleccionar en una página: la que se ve si tiene alguna de las capas y, si no, la de la primera. El aviso dice cuántas hay en otras.
 - En la vista por componente solo se juntan las capas de fuera de los componentes. Dentro de uno interesa qué capas son.
@@ -124,7 +126,24 @@ Las reglas activas se eligen en ajustes, arriba del todo. Antes de la primera au
 
 ### El informe
 
-El detalle agrupa como la lista (`src/ui/report.ts`): un valor en tres filas o más es una línea, con cuántas capas son y en qué páginas, y las filas sueltas van por página. De cada valor se nombran cinco sitios como mucho: sus primeras capas o, si sale en varias páginas, las que más tienen, con cuántas y un ejemplo. El de FlySplit pasa de 455 kB y 3.211 líneas a 85 kB y 874, con los mismos 3.224 hallazgos (31-12-2026). Los ignorados van al final, agrupados igual.
+El detalle agrupa como la lista por reglas (`src/ui/report.ts`): un valor en tres filas o más es una línea, con cuántas capas son y en qué páginas, y las filas sueltas van por página. De cada valor se nombran cinco sitios como mucho: sus primeras capas o, si sale en varias páginas, las que más tienen, con cuántas y un ejemplo. El de FlySplit pasa de 455 kB y 3.211 líneas a 85 kB y 874, con los mismos 3.224 hallazgos (31-12-2026). Los ignorados van al final, agrupados igual.
+
+### Por impacto
+
+Con miles de hallazgos, la lista por reglas no dice por dónde empezar: para comparar un radio que está en 392 capas con un relleno que está en 151 hay que abrir las dos reglas. Esta vista pone los problemas de todas en una sola lista, de los que están en más capas a los que están en menos, con el recuento delante. Arriba dice cuántos son y qué parte de los hallazgos reúnen los 10 primeros. Las cuentas están en `src/ui/impact.ts`.
+
+- **Un problema** reúne los casos de una misma causa, con la misma gravedad: el mismo valor, la misma variable borrada, los componentes sin descripción. Si el mensaje cambia de una capa a otra, la regla da aparte lo que tienen en común («Faltan estados») y lo propio de cada una («State: Hover, Focus»), que va en su fila (`Finding.problem`). El contraste junta los mismos dos colores aunque cambien el modo o la capa del fondo.
+- **El recuento es de capas**, no de hallazgos: las cuatro esquinas de un marco enlazadas a la misma variable borrada son una. Cuenta también las capas de otras instancias con el mismo resultado. Si la regla se cortó en su tope, lleva un «+».
+- **El orden.** Con las mismas capas, primero lo más grave y, después, lo que se corrige solo. Un problema conserva su sitio aunque se corrijan sus capas de una en una, hasta que cambian los filtros o la vista, o se actualiza la lista.
+- **Un problema de una sola fila** es un hallazgo como los demás, con su recuento delante: se pulsa y lleva a su capa.
+
+| Archivo entero (31-12-2026) | Errores y avisos | Problemas | Los 10 primeros reúnen |
+|---|--:|--:|--:|
+| FlySplit | 3.258 | 177 | 44 % |
+| Simple Design System | 639 | 79 | 62 % |
+| Material 3 | 9.722 | 142 | 72 % |
+
+Juntarlos cuesta 14, 3 y 33 ms, y cambiar a esta vista con los hallazgos de Material 3, 55 ms. La auditoría da los mismos hallazgos que antes en los tres.
 
 ### Por componente
 
@@ -139,7 +158,7 @@ La Definición de hecho es de cada componente, así que la lista también se pue
 
 ### Accesibilidad
 
-El panel tiene que pasar lo que el plugin pide: 4,5:1 en texto, 3:1 en marcas y bordes, y 24 px en lo que se pulsa. Revisado el 31-12-2026 en Chrome, con los colores del tema de Figma, en 80 estados del panel, en los dos idiomas y en claro y oscuro: axe-core (WCAG 2.2 A y AA, y buenas prácticas) solo señala el tamaño de los botones que un título fijo tapa a medias mientras se baja por la lista. Dentro de Figma, en oscuro, no encuentra nada. Falta probarlo con un lector de pantalla.
+El panel tiene que pasar lo que el plugin pide: 4,5:1 en texto, 3:1 en marcas y bordes, y 24 px en lo que se pulsa. Revisado el 31-12-2026 en Chrome, con los colores del tema de Figma, en 80 estados del panel, en los dos idiomas y en claro y oscuro: axe-core (WCAG 2.2 A y AA, y buenas prácticas) solo señala el tamaño de los botones que un título fijo tapa a medias mientras se baja por la lista. En la vista por impacto, añadida después, no señala nada, tampoco a medio bajar por la lista. Dentro de Figma, en oscuro, no encuentra nada. Falta probarlo con un lector de pantalla.
 
 - **Colores.** Los fondos y el texto principal son los de Figma. Los demás se definen en `ui.css`, porque los suyos no llegan: el botón «Auditar» se quedaba en 3:1, el texto secundario en 4:1 y el punto de aviso en 1,5:1.
 - **Gravedad.** Cada una tiene su forma además de su color: disco, triángulo, aro y, si cumple, una marca. El lector dice «Error», «Aviso» o «Info».
@@ -216,6 +235,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `focus` | A qué elemento vuelve el foco al redibujar, y por dónde sigue si ya no está |
 | `panel` | Cambiar el tamaño de la ventana con las flechas o al pulsar la esquina |
 | `verdict` | Cuándo se puede decir que se cumple: fallos contados, cancelada, sin capas o cortada, y si los ajustes han cambiado desde la auditoría |
+| `impact` | La vista por impacto: qué separa un problema de otro, cuántas capas cuenta, el orden y que se conserve al corregir, y lo que dice cada regla de su problema |
 | `ignore`, `modes`, `recheck`, `rows`, `values` | Ignorar hallazgos, modos huérfanos, «Actualizar la lista» y la agrupación de la lista, por variantes y por valor |
 | `pause` | Ceder el hilo por tiempo, con la ida y vuelta a la UI, y Cancelar al volver |
 

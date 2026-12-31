@@ -60,7 +60,8 @@ export const autoLayoutCheck: Check = {
       if (kids.some((k) => 'isMask' in k && k.isMask)) return null;
       if (kids.every((k) => VECTORISH.has(k.type))) return null;
       const n = kids.length;
-      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Grupo con ${n} hijos: conviértelo en frame con auto layout`, en: `Group with ${n} children: turn it into an auto layout frame` }))];
+      const problem = { es: 'Grupo: conviértelo en frame con auto layout', en: 'Group: turn it into an auto layout frame' };
+      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Grupo con ${n} hijos: conviértelo en frame con auto layout`, en: `Group with ${n} children: turn it into an auto layout frame` }), { problem })];
     }
 
     if (!hasLayout(node)) return null;
@@ -73,7 +74,8 @@ export const autoLayoutCheck: Check = {
     if (kids.every((k) => VECTORISH.has(k.type))) return null;
     if (Math.max(node.width, node.height) <= 64 && isArt(ctx.prop<string>(node, 'name'), ctx)) return null;
     const n = kids.length;
-    return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Frame con ${n} hijos sin auto layout`, en: `Frame with ${n} children and no auto layout` }))];
+    const problem = { es: 'Frame sin auto layout', en: 'Frame without auto layout' };
+    return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Frame con ${n} hijos sin auto layout`, en: `Frame with ${n} children and no auto layout` }), { problem })];
   },
 };
 
