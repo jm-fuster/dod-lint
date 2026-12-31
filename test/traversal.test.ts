@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GREY, WHITE, alias, audit, collection, color, library, node, place, reset, solid, useVariables } from './figma';
+import { GREY, WHITE, alias, audit, collection, color, library, node, page, place, reset, settings, solid, useVariables } from './figma';
 import type { Color } from './figma';
+import { runAudit } from '../src/audit';
 import { DEFAULT_SETTINGS } from '../src/settings';
 
 /** Un blanco semántico, para que los rellenos blancos escritos a mano tengan corrección. */
@@ -177,6 +178,88 @@ test('una capa oculta que muestra una propiedad booleana o una variable se audit
   hidden.visible = false;
   place([node('COMPONENT', { id: '8:1', name: 'Tarjeta' }, [byProperty, byVariable, hidden])]);
   assert.deepEqual(colors((await audit()).findings), [['Icono', 'bind-color'], ['Promo', 'bind-color']]);
+});
+
+const revealed = { visible: false, componentPropertyReferences: { visible: 'Mostrar aviso#8:0' } };
+/**
+ * Una instancia con un texto que no se lee, otro en una instancia anidada, otro en un marco oculto, una capa con el
+ * color puesto a mano en ella y un slot relleno con una capa y con otra instancia.
+ */
+function notice(id: string, props: Record<string, unknown> = {}) {
+  const main = node('COMPONENT', { id: '1:1', name: 'Aviso' });
+  place([main], library);
+  const text = (layer: string, name: string) => node('TEXT', { id: `I${id};${layer}`, name, fills: [solid(WHITE)] });
+  const badge = (layer: string, name: string) => node('INSTANCE', { id: `I${id};${layer}`, name: 'Badge', main }, [text(`${layer};3:2`, name)]);
+  const slot = node('SLOT', { id: `I${id};1:5`, name: 'Content', componentPropertyReferences: { slotContentId: 'Content#1:0' }, limitViolations: [] }, [
+    literalFrame(`I${id};1:5;5:1`, 'Propia'),
+    badge('1:5;5:2', 'En el slot'),
+  ]);
+  return node('INSTANCE', { id, name: 'Aviso', main, overrides: [{ id: `I${id};1:4`, overriddenFields: ['fills'] }], ...props }, [
+    text('1:2', 'Texto'),
+    node('FRAME', { id: `I${id};1:3`, name: 'Ayuda', visible: false }, [text('1:7', 'Oculto')]),
+    literalFrame(`I${id};1:4`, 'Puesta a mano'),
+    badge('1:6', 'Anidado'),
+    slot,
+  ]);
+}
+const inside = (findings: Array<{ checkId: string; nodeId: string; nodeName: string }>) =>
+  findings.filter((f) => f.nodeId.startsWith('I')).map((f) => `${f.checkId}: ${f.nodeName}`).sort();
+const INSIDE = ['color: Propia', 'color: Puesta a mano', 'contrast: Anidado', 'contrast: En el slot', 'contrast: Texto'];
+
+test('de una instancia que no se ve y puede aparecer se mira lo de dentro desde la primera auditoría', async () => {
+  const cases: Record<string, () => any> = {
+    'a la vista': () => notice('8:2'),
+    'oculta, la muestra una propiedad': () => notice('8:2', revealed),
+    'oculta, la muestra una variable': () => notice('8:2', { visible: false, boundVariables: { visible: alias('showPromo') } }),
+    // Como el título de Text List, en Simple Design System.
+    'en un marco oculto que muestra una propiedad': () => node('FRAME', { id: '8:1', name: 'Título', ...revealed }, [notice('8:2')]),
+  };
+  for (const [name, layer] of Object.entries(cases)) {
+    whiteToken();
+    place([layer()]);
+    const first = await audit();
+    assert.deepEqual(inside(first.findings), INSIDE, name);
+    const second = await audit();
+    assert.equal(first.scanned, second.scanned, name);
+    assert.deepEqual(first.findings, second.findings, name);
+    assert.equal(figma.skipInvisibleInstanceChildren, false);
+  }
+});
+
+test('en una instancia que nada puede mostrar ni se busca, salvo con "Incluir capas ocultas"', async () => {
+  whiteToken();
+  const [alone, inDraft] = [notice('8:2', { visible: false }), notice('8:4', revealed)];
+  let searches = 0;
+  for (const instance of [alone, inDraft]) {
+    const search = instance.findAllWithCriteria;
+    instance.findAllWithCriteria = (q: { types: string[] }) => (searches++, search(q));
+  }
+  place([alone, node('FRAME', { id: '8:3', name: 'Borrador', visible: false }, [inDraft])]);
+  const { findings, scanned } = await audit();
+  assert.deepEqual([findings, scanned, searches], [[], 0, 0]);
+  place([alone]);
+  assert.deepEqual(inside((await audit({ includeHidden: true })).findings), [...INSIDE, 'contrast: Oculto'].sort());
+});
+
+test('una instancia que no se ve se abre igual con una selección, al revisarla de nuevo y entrando en las instancias', async () => {
+  const fresh = (props: Record<string, unknown> = revealed) => {
+    whiteToken();
+    const instance = notice('8:2', props);
+    place([instance]);
+    return instance;
+  };
+  page.selection = [fresh()];
+  assert.deepEqual(inside((await runAudit('selection', settings(), { lang: 'es' })).findings), INSIDE);
+  // Quien selecciona una capa dentro de algo oculto quiere que se mire.
+  const draft = fresh({});
+  place([node('FRAME', { id: '8:3', name: 'Borrador', visible: false }, [draft])]);
+  page.selection = [draft];
+  assert.deepEqual(inside((await runAudit('selection', settings(), { lang: 'es' })).findings), INSIDE);
+  fresh();
+  assert.deepEqual(inside((await runAudit('page', settings(), { recheck: [{ nodeId: '8:2', deep: true }], lang: 'es' })).findings), INSIDE);
+  fresh();
+  const names = inside((await audit({ includeInstanceInternals: true })).findings).filter((f) => f.startsWith('contrast'));
+  assert.deepEqual(names, ['contrast: Anidado', 'contrast: En el slot', 'contrast: Texto']);
 });
 
 test('el auto layout cuenta los hijos ocultos que pueden aparecer', async () => {

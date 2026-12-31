@@ -96,6 +96,20 @@ test('en lo que la instancia intercambió, se compara con el componente de lo in
   assert.deepEqual(of((await audit()).findings, 'color'), [['I2:1;1:5;9:2', `Relleno #E6E6E6 sin token${NOTE}`]]);
 });
 
+test('lo que el componente tiene oculto y la instancia muestra también se compara con el componente', async () => {
+  whiteToken();
+  // Button lleva oculto un icono con un blanco escrito a mano. El de Icon/Star es gris.
+  const star = node('COMPONENT', { id: '9:1', name: 'Icon/Star' }, [node('VECTOR', { id: '9:2', name: 'Vector', fills: [solid(GREY)] })]);
+  const icon = (id: string, vectorId: string, fill: typeof WHITE, visible = true) =>
+    node('INSTANCE', { id, name: 'Icon/Star', main: star, visible }, [node('VECTOR', { id: vectorId, name: 'Vector', fills: [solid(fill)] })]);
+  const main = button([icon('1:5', 'I1:5;9:2', WHITE, false)]);
+  place([main, star], library);
+  const shown = (id: string, fill: typeof WHITE) => instance(id, main, [icon(`I${id};1:5`, `I${id};1:5;9:2`, fill)], [[`I${id};1:5;9:2`, ['fills']]]);
+  place([shown('2:1', WHITE), shown('2:2', GREY)]);
+  // El primero vale lo mismo que en Button, donde ya se avisa. El segundo lo cambia, aunque sea igual que en Icon/Star.
+  assert.deepEqual(of((await audit()).findings, 'color'), [['I2:2;1:5;9:2', `Relleno #E6E6E6 sin token${NOTE}`]]);
+});
+
 test('en la raíz de una instancia, lo marcado que vale lo mismo que en el componente tampoco cuenta', async () => {
   whiteToken();
   const main = node('COMPONENT', { id: '1:1', name: 'Card', fills: [solid(WHITE)] });

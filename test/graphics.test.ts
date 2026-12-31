@@ -40,6 +40,13 @@ test('un icono por debajo de 3:1 avisa, en su instancia y con su fondo; uno que 
   assert.deepEqual(await found([card(hex('#959595'))]), [['icon', 'Contraste del icono 2.99:1, mínimo 3:1 sobre Card (#FFFFFF)']]);
 });
 
+test('un icono oculto que muestra una propiedad se mide desde la primera auditoría', async () => {
+  reset();
+  const hidden = icon(AMBER, { visible: false, componentPropertyReferences: { visible: 'Mostrar icono#1:0' } });
+  const card = node('COMPONENT', { name: 'Card', ...box(320, 200), fills: [solid(WHITE)] }, [hidden]);
+  assert.deepEqual(await found([card]), [['icon', 'Contraste del icono 2.24:1, mínimo 3:1 sobre Card (#FFFFFF)']]);
+});
+
 test('en un icono de varias partes basta con que se distinga una', async () => {
   reset();
   const parts = (...fills: Color[]) => node('INSTANCE', { name: 'icon', ...box(24) }, fills.map((f) => vector(f)));

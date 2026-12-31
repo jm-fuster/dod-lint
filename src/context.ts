@@ -291,6 +291,9 @@ export class AuditContext {
   private slotlessPage = false;
   /** Lo que las reglas miran dentro de las instancias, por instancia que lo contiene (ver `noteInstances`). */
   private placedByInstance: Map<string, SceneNode[]> | null = null;
+  /** Instancias que no se ven y ya se han abierto: lo de dentro se busca en cada una (ver `openHidden`). */
+  private opened = new Set<string>();
+  private shownMemo = new Map<string, boolean>();
   private slotsMemo = new Map<string, SlotNode[]>();
   private hostMemo = new Map<string, InstanceNode | ComponentNode | null>();
   private kidsMemo = new Map<string, readonly SceneNode[]>();
@@ -1277,7 +1280,8 @@ export class AuditContext {
     if (!layers) {
       layers = new Map();
       try {
-        for (const n of main.findAll()) layers.set(n.id, n);
+        // También lo oculto: lo que una instancia muestra puede estar oculto en el componente.
+        for (const n of this.withHidden(() => main.findAll())) layers.set(n.id, n);
       } catch {
         // sin las capas del componente no hay con qué comparar: cuenta todo lo sobrescrito
       }
@@ -1395,6 +1399,8 @@ export class AuditContext {
       for (const instance of page.findAllWithCriteria({ types: ['INSTANCE'] })) {
         // Las capas de dentro de una instancia tienen un id que empieza por «I»: ya salen al buscar en la exterior.
         if (instance.id.startsWith('I')) continue;
+        // Las que no se ven no dan nada todavía: si el recorrido llega a una, se busca entonces (ver `openHidden`).
+        if (figma.skipInvisibleInstanceChildren && !this.isShown(instance)) continue;
         for (const n of instance.findAllWithCriteria({ types: ['SLOT', ...types] })) {
           if ((types as readonly string[]).includes(n.type)) placed.set(n.id, n);
           else {
@@ -1439,9 +1445,48 @@ export class AuditContext {
     return byInstance;
   }
 
+  /**
+   * Abre una instancia que no se ve, porque está oculta o lo está algo que la contiene. Mientras se salta lo oculto de
+   * las instancias, Figma la da sin hijos y sin nada que buscar: sus textos, sus iconos, sus slots y lo que sobrescribe
+   * no se miraban. Basta con buscar en ella una vez sin saltárselo para que desde entonces lo dé (medido el 31-12-2026
+   * en Material 3 y en Simple Design System).
+   */
+  openHidden(instance: InstanceNode): void {
+    if (!figma.skipInvisibleInstanceChildren || this.opened.has(instance.id) || this.isShown(instance)) return;
+    this.opened.add(instance.id);
+    try {
+      this.withHidden(() => instance.findAllWithCriteria({ types: ['SLOT'] }));
+    } catch {
+      // si no se puede leer, el recorrido lo cuenta al bajar a ella
+    }
+  }
+
+  /** ¿Se ve una capa? Ni ella ni nada de lo que la contiene está oculto. */
+  private isShown(node: BaseNode): boolean {
+    if (node.type === 'PAGE' || node.type === 'DOCUMENT') return true;
+    let out = this.shownMemo.get(node.id);
+    if (out === undefined) {
+      const parent = this.parentOf(node);
+      out = this.prop<boolean>(node, 'visible') && (!parent || this.isShown(parent));
+      this.shownMemo.set(node.id, out);
+    }
+    return out;
+  }
+
+  /** Una lectura sin saltarse lo oculto de las instancias. */
+  private withHidden<T>(read: () => T): T {
+    const skip = figma.skipInvisibleInstanceChildren;
+    figma.skipInvisibleInstanceChildren = false;
+    try {
+      return read();
+    } finally {
+      figma.skipInvisibleInstanceChildren = skip;
+    }
+  }
+
   /** Capas de slot bajo un nodo, registradas para `isSlot`. */
   slotsUnder(node: BaseNode & ChildrenMixin): SlotNode[] {
-    if (this.slotlessPage) return [];
+    if (this.slotlessPage && !this.opened.has(node.id)) return [];
     let all = this.slotsMemo.get(node.id);
     if (all) return all;
     try {
@@ -1470,7 +1515,7 @@ export class AuditContext {
    * que cuelgan de una capa ignorada y las que Figma devuelve sin camino hasta la instancia (ver `slotHost`).
    */
   placedIn(node: InstanceNode, types: readonly PlacedType[]): readonly SceneNode[] {
-    if (this.placedByInstance) return this.placedByInstance.get(node.id) ?? [];
+    if (this.placedByInstance && !this.opened.has(node.id)) return this.placedByInstance.get(node.id) ?? [];
     let found: SceneNode[];
     try {
       found = node.findAllWithCriteria({ types: [...types] });
@@ -1500,6 +1545,8 @@ export class AuditContext {
   childrenOf(node: BaseNode & ChildrenMixin): readonly SceneNode[] {
     let kids = this.kidsMemo.get(node.id);
     if (!kids) {
+      // Una regla puede leer aquí desde el marco oculto que contiene la instancia, antes de que el recorrido llegue a ella.
+      if (node.type === 'INSTANCE') this.openHidden(node);
       kids = node.children;
       this.kidsMemo.set(node.id, kids);
     }

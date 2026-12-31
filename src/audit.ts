@@ -421,6 +421,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
         scanned++;
         const unreadBefore = ctx.unread;
         if (entry.anchor) looseNodes++;
+        if (node.type === 'INSTANCE') ctx.openHidden(node); // antes de buscar nada en ella
 
         if (!opts.recheck && ctx.componentOf(node)?.id === node.id) components.set(node.id, ctx.componentInfo(node as ComponentNode | ComponentSetNode, page));
 

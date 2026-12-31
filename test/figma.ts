@@ -177,8 +177,23 @@ page.backgrounds = [solid(WHITE)];
 library.backgrounds = [solid(WHITE)];
 withModes(page);
 withModes(library);
-/** Instancias cuyas capas ya están montadas: las que se han buscado por dentro. */
+/** Instancias cuyas capas ya están montadas: las que se han buscado por dentro, y las que no se ven y se han leído. */
 const mounted = new Set<any>();
+/** ¿Se ve en el lienzo, ella y todo lo que la contiene? */
+const onCanvas = (n: any): boolean => !n || n.type === 'PAGE' || (n.visible && onCanvas(n.parent));
+/**
+ * Los hijos que da Figma. Con `skipInvisibleInstanceChildren` se salta lo oculto de dentro de las instancias, y una
+ * instancia que no se ve, por ella o por lo que la contiene, no da nada hasta que algo lee en ella sin ese ajuste;
+ * desde entonces lo da siempre (medido el 31-12-2026). Los ids de lo de dentro empiezan por «I».
+ */
+function givenKids(n: any, kids: any[]): any[] {
+  const skip = figma.skipInvisibleInstanceChildren;
+  if (n.type === 'INSTANCE' && !onCanvas(n) && !mounted.has(n)) {
+    if (skip) return [];
+    mounted.add(n);
+  }
+  return skip && (n.type === 'INSTANCE' || n.id.startsWith('I')) ? kids.filter((k) => k.visible) : kids;
+}
 /**
  * Las páginas buscan en lo que cuelga de ellas, pero en una que no se ha abierto Figma aún no ha montado lo de dentro
  * de las instancias y se lo deja, hasta que algo busca en ellas (medido el 30-12-2026).
@@ -225,7 +240,8 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   withModes(n);
   Object.assign(n, props);
   if (CONTAINERS.has(type)) {
-    n.children = children;
+    let kids = children;
+    Object.defineProperty(n, 'children', { enumerable: true, configurable: true, get: () => givenKids(n, kids), set: (list) => (kids = list) });
     for (const kid of children) kid.parent = n;
   }
   n.setBoundVariable = (field: string, v: any) => {
@@ -238,7 +254,7 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   };
   n.findAllWithCriteria = ({ types }: { types: string[] }) => {
     const all = descendants(n);
-    for (const d of [n, ...all]) if (d.type === 'INSTANCE') mounted.add(d);
+    for (const d of [n, ...all]) if (d.type === 'INSTANCE' && (!figma.skipInvisibleInstanceChildren || onCanvas(d))) mounted.add(d);
     return all.filter((d) => types.includes(d.type));
   };
   n.findAll = (test: (d: any) => boolean = () => true) => descendants(n).filter(test);
