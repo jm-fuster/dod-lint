@@ -1512,9 +1512,9 @@ function renderValue(value: Value | Problem): string {
   const about = esc(parts.title);
   const key = esc(value.key);
   const left = value.rows.length - shown;
-  return `<div class="value" role="listitem" data-open="${open}"><div class="value-head"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
+  return `<div class="value" role="listitem" data-open="${open}"><div class="value-head problem${fixer ? ' fixable' : ''}"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
       ${ICON.chevron}${problem ? renderCount(value, 'reach') : ''}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
-      <span><span class="msg">${about}</span>${renderNote(notes)}</span>${problem ? '' : renderCount(value, 'pill')}</button>
+      <span class="said"><span class="msg">${about}</span>${problem ? '' : renderCount(value, 'pill')}</span>${renderNote(notes)}</button>
       <span class="row-actions"><button class="icon-btn" data-action="select-value" data-key="${key}" title="${selectLabel}" aria-label="${selectLabel}: ${about}">${ICON.locate}</button>
       <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}" aria-label="${ignoreLabel}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
       <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, parts.title))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>
@@ -1581,14 +1581,14 @@ function renderRow(row: Row, { within, brief, detail, problem }: RowLook = {}): 
   const about = `${v ? placeText : f.nodeName}, ${parts.title}`;
   if (brief) {
     return `<div class="finding-row brief${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
-      <span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span>${renderNote(detail ? [detail] : [])}</span><span class="side">${times}</span></button>
+      <span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span>${renderNote(detail ? [detail] : [])}</span>${times}</button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
       ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}</button>` : ''}</span></div>`;
   }
-  return `<div class="finding-row${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
+  return `<div class="finding-row problem${fixer ? ' fixable' : ''}${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
       ${problem ? renderCount(problem, 'reach') : ''}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
-      <span><span class="msg">${esc(parts.title)}${flags}</span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span></span>${renderNote(notes)}</span>
-      <span class="side">${times}</span></button>
+      <span class="said"><span class="msg">${esc(parts.title)}${flags}</span>${times}</span>
+      <span class="where" title="${esc(placeText)}"><span class="place">${place}</span></span>${renderNote(notes)}</button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
       <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>`;
 }

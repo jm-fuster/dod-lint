@@ -165,8 +165,8 @@ button { cursor: pointer; }
 .toast-action:hover, .toast .icon-btn:hover { background: color-mix(in srgb, var(--bg) 16%, transparent); color: inherit; }
 .toast .icon-btn { color: inherit; opacity: 0.75; }
 .toast .icon-btn:hover { opacity: 1; }
-/* Hueco al final para que la última fila pueda subir por encima del aviso. */
-.body.with-toast { padding-bottom: 52px; }
+/* Hueco al final para que la última fila pueda subir por encima del aviso, y para que lo que se enfoca no quede debajo. */
+.body.with-toast { padding-bottom: 52px; scroll-padding-bottom: 52px; }
 
 /* Estado vacío */
 .empty { padding: 28px; text-align: center; color: var(--text-2); }
@@ -178,8 +178,8 @@ button { cursor: pointer; }
 .ok h2 { color: var(--text); font-size: 13px; margin-bottom: 4px; }
 .ok.meets h2 { color: var(--success-fg); }
 
-/* Filtros */
-.filters { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
+/* Filtros. La sombra tapa una rendija de un píxel: con la pantalla al 125, 150 o 175 %, por encima de ellos se veía pasar la lista. */
+.filters { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); box-shadow: 0 -1px 0 var(--bg); }
 .stale { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: var(--radius); background: var(--bg-selected); color: var(--brand-fg); }
 .stale > span:not(.ico) { flex: 1; color: var(--text); }
 .filters .sev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -204,7 +204,7 @@ button { cursor: pointer; }
  * --filters, --title y --value-title, que mide ui.ts, son lo que ocupa cada uno. Cada uno se mete 1 px debajo del de
  * encima: con la pantalla al 125 o al 150 %, al redondear quedaba una rendija por la que asomaba la lista.
  */
-.groups { border-bottom: 1px solid var(--border); }
+.groups { --slot: 114px; border-bottom: 1px solid var(--border); }
 .groups + .groups { margin-top: 12px; border-top: 1px solid var(--border); }
 .group { --title: 34px; }
 .group + .group { border-top: 1px solid var(--border); }
@@ -242,15 +242,28 @@ button { cursor: pointer; }
 .group[data-open='true'] > .group-head .fix-btn:hover { background: color-mix(in srgb, var(--fix-strong) 85%, #000); }
 .group[data-open='false'] .fix-btn:not(:hover) { border-color: transparent; background: transparent; }
 
-/* El problema: un valor que se repite en varias capas, que se abre, o un hallazgo suelto, que lleva a la suya. */
-.value-head, .finding-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
-.value-head { padding: 1px 0; }
+/*
+ * El problema: un valor que se repite en varias capas, que se abre, o un hallazgo suelto, que lleva a la suya. Sus botones van
+ * encima, a la derecha de la primera línea: el título les deja sitio, y lo de debajo llega hasta el borde.
+ */
+.value-head, .finding-row { display: grid; align-items: start; }
+.problem { --icons: 24px; --fix: 0px; }
+.value-head { --icons: 50px; }
+/* El sitio del botón de corregir, siempre del mismo ancho. En una regla con correcciones lo guardan también las filas sin él. */
+.fixable, .with-fixes .problem { --fix: var(--slot); }
+.problem > * { grid-area: 1 / 1; }
+.problem > .row-actions { justify-self: end; }
 .value-toggle, .finding { display: grid; column-gap: 5px; width: 100%; border: 0; background: transparent; text-align: left; }
-.value-toggle { grid-template-columns: 16px 10px minmax(0, 1fr) auto; padding: 5px 4px 5px 28px; }
-.finding { grid-template-columns: 10px minmax(0, 1fr) auto; padding: 5px 4px 6px 49px; }
+.value-toggle { grid-template-columns: 16px 10px minmax(0, 1fr); padding: 6px 8px 6px 28px; }
+.finding { grid-template-columns: 10px minmax(0, 1fr); padding: 6px 8px 5px 49px; }
+.said { display: flex; gap: 5px; padding-right: calc(var(--icons) + var(--fix) + 4px); }
+.said > .msg { flex: 1; min-width: 0; }
+.said ~ * { grid-column: -2 / -1; }
 :is(.finding, .value-toggle) .sev-mark { margin: 3px 0 0; }
 :is(.finding, .value-toggle) .msg { color: var(--text); font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 :is(.finding, .value-toggle) .note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); font-size: 10px; line-height: 14px; margin-top: 2px; }
+/* Con menos, la ruta que pasa por debajo del botón de corregir se le pega. */
+.problem .said + * { margin-top: 4px; }
 .value { --value-title: 28px; }
 .value-toggle > .ico { color: var(--text-2); transition: transform 0.12s; }
 .value[data-open='false'] .value-toggle > .ico { transform: rotate(-90deg); }
@@ -260,31 +273,30 @@ button { cursor: pointer; }
 .value[data-open='true'] > .value-head::after { content: ''; position: absolute; inset: 100% 0 auto; height: 6px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 .finding-row:hover, .value-head:hover, .value[data-open='true'] > .value-head:hover { background: var(--bg-hover); }
 .finding-row.current { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--brand-fg); }
-.pill { align-self: start; min-width: 20px; height: 16px; padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--text) 8%, var(--bg)); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
+.pill { flex: none; align-self: start; min-width: 20px; height: 16px; padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--text) 8%, var(--bg)); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
 .flag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--bg-2); color: var(--text-2); font-size: 10px; font-weight: 400; line-height: 15px; vertical-align: 1px; }
-.row-actions { display: flex; align-items: center; gap: 2px; padding: 1px 8px 0 0; }
+/* Dos píxeles por arriba, que son los del aro del foco: rodea la fila entera, y los botones quedan dentro. */
+.row-actions { display: flex; align-items: center; padding: 2px 8px 0 0; }
 .row-actions .icon-btn { width: 24px; height: 24px; }
-.row-fix { max-width: 112px; }
+.row-actions > button + button { margin-left: 2px; }
+.row-fix { max-width: calc(var(--slot) - 2px); }
 .row-fix > span:not(.ico) { overflow: hidden; text-overflow: ellipsis; }
-/* El sitio del botón de fila, siempre del mismo ancho. En una regla con correcciones lo guardan también las filas sin él. */
-.fix-slot { display: flex; justify-content: flex-end; width: 112px; }
-.fix-slot:empty { display: none; }
-.with-fixes .fix-slot:empty { display: flex; }
+.fix-slot { display: flex; justify-content: flex-end; width: var(--fix); }
 
 /* Las capas de un valor: solo su nombre y dónde están, colgadas de una línea. */
 .layers { position: relative; padding-bottom: 6px; }
 .layers::before { content: ''; position: absolute; top: 0; bottom: 8px; left: 36px; width: 1px; background: color-mix(in srgb, var(--text) 18%, var(--bg)); }
 .layers :is(button, .finding-row) { scroll-margin-top: calc(var(--title) + var(--value-title)); }
-.brief { align-items: center; }
+.brief { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .brief .finding { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 26px; padding: 4px 4px 4px 64px; }
-.brief .finding .where { margin-top: 0; font-size: 11px; line-height: 16px; }
+.brief .finding .where { font-size: 11px; line-height: 16px; }
 .brief .where .flag { flex: none; margin-left: 2px; }
 .brief .row-actions { padding-top: 0; }
 .brief .row-fix { width: 24px; padding: 0; justify-content: center; }
 .brief .row-fix:not(:hover) { border-color: transparent; background: transparent; }
 
 /* Dónde está. Lo que no cabe se recorta por el medio de la ruta: se ven el número de variantes, el principio y la capa. */
-.finding .where { display: flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 10px; line-height: 14px; margin-top: 2px; min-width: 0; }
+.finding .where { display: flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 10px; line-height: 14px; min-width: 0; }
 .finding .where > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .finding .where > .place { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .finding .where .place > * { flex: none; }
@@ -312,7 +324,7 @@ button { cursor: pointer; }
  */
 .impact { --title: 1px; --reach: max(16px, var(--w-reach)); padding: 6px 0; }
 .impact .value-toggle { grid-template-columns: 16px var(--reach) 10px minmax(0, 1fr); padding-left: 10px; }
-.impact .finding-row:not(.brief) .finding { grid-template-columns: var(--reach) 10px minmax(0, 1fr) auto; padding-left: 31px; }
+.impact .problem .finding { grid-template-columns: var(--reach) 10px minmax(0, 1fr); padding-left: 31px; }
 .reach { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .impact .layers::before { left: 18px; }
 .impact .brief .finding { padding-left: calc(51px + var(--reach)); }
@@ -350,9 +362,8 @@ button { cursor: pointer; }
   .verb, .tally .n:empty { display: none; }
   .group-toggle > .title, .rule-head .title { white-space: normal; }
   .tally .n, .fix-col { width: auto; }
-  .row-fix { max-width: 84px; }
-  .fix-slot { width: auto; }
-  .with-fixes .fix-slot:empty { display: none; }
+  .groups { --slot: 86px; }
+  .with-fixes .problem:not(.fixable) { --fix: 0px; }
 }
 
 /* Pie */
