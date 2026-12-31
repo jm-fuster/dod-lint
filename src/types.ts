@@ -55,7 +55,7 @@ export type FixHint =
   | { kind: 'unbind-paint'; target: 'fills' | 'strokes'; index: number; variableId: string }
   | { kind: 'clear-style'; field: 'fillStyleId' | 'strokeStyleId' | 'textStyleId' | 'effectStyleId' | 'gridStyleId'; styleId: string }
   /** Un estilo con los mismos valores que la capa: al aplicarlo se comprueba que siguen siéndolo. */
-  | { kind: 'apply-style'; field: 'effectStyleId'; styleId: string }
+  | { kind: 'apply-style'; field: 'effectStyleId' | 'textStyleId'; styleId: string }
   | { kind: 'clear-mode'; collectionId: string; modeId: string };
 
 export interface Finding {
@@ -70,10 +70,10 @@ export interface Finding {
   message: string;
   severity: Severity;
   fix?: FixHint;
-  /** Con qué se ignora: la regla y la capa, o la capa original del componente si se revisó donde está colocada su instancia. */
+  /** Con qué se ignora (ver `ignoreKeyOf`). La capa es la original del componente si se revisó donde está colocada su instancia. */
   ignoreKey: string;
-  /** Ignorado en este archivo: no cuenta ni se corrige, pero se puede ver y recuperar. */
-  ignored?: boolean;
+  /** Con qué clave está ignorado en este archivo: no cuenta ni se corrige, pero se puede ver y recuperar. */
+  ignored?: string;
   /** Otras capas con el mismo resultado: la misma de un componente en otras instancias. */
   alsoAt?: string[];
   /** De esas, la primera de cada otro componente (o de fuera de ellos), para la vista por componente. */

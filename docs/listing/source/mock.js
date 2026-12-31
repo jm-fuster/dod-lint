@@ -65,7 +65,7 @@
     F('spacing', 'Actions', 'FRAME', 'Card / Variant=Elevated', 'warning', 'Gap 8 is hard-coded (matches space/2)', 'Gap 8 sin token (existe space/2)', { fix: bindFloat('itemSpacing'), fixTo: 'space/2' }),
     F('spacing', 'Chip', 'COMPONENT', 'Chip / Size=md', 'warning', 'Radius 100 is hard-coded: it’s already a pill (matches radius/full)', 'Radio 100 sin token: ya es una píldora (existe radius/full)', { fix: { ...bindFloat('cornerRadius'), snapTo: 999 }, fixTo: 'radius/full' }),
     F('spacing', 'Variant=Elevated', 'COMPONENT', 'Card', 'error', 'Padding 10 is off the scale (nearest step: 12, space/3)', 'Padding 10 fuera de escala (paso más cercano: 12, space/3)'),
-    F('text', 'Price', 'TEXT', 'Checkout / Order summary / Card / Content', 'warning', 'Text without a text style or typography variables (Inter Semi Bold 16)', 'Texto sin estilo de texto ni variables tipográficas (Inter Semi Bold 16)'),
+    F('text', 'Price', 'TEXT', 'Checkout / Order summary / Card / Content', 'warning', 'Inter Semi Bold 16 has no style (closest is Heading/Small: size 18, line height 24)', 'Inter Semi Bold 16 sin estilo (el más cercano es Heading/Small: tamaño 18, interlineado 24)'),
     // Contraste: dentro de un componente, en cada modo del que dependen sus colores.
     F('contrast', 'Label', 'TEXT', 'Tag / Tone=Brand', 'error', 'Contrast 2.91:1 in Dark, minimum 4.5:1 for 14 px text on Tag (#2A2A3A) (also in Brand B · Dark)', 'Contraste 2.91:1 en Oscuro, mínimo 4.5:1 para 14 px sobre Tag (#2A2A3A) (también en Marca B · Oscuro)'),
     F('contrast', 'Helper text', 'TEXT', 'Input / State=Default', 'warning', 'Contrast 3.92:1 in Light, minimum 4.5:1 for 12 px text on Field (#FFFFFF)', 'Contraste 3.92:1 en Claro, mínimo 4.5:1 para 12 px sobre Field (#FFFFFF)'),

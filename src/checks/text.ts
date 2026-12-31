@@ -1,12 +1,19 @@
 import type { Check } from './index';
-import type { Finding } from '../types';
-import { OVERRIDE_NOTE, propertyName } from '../context';
+import type { Finding, FixHint } from '../types';
+import { OVERRIDE_NOTE, propertyName, round2 } from '../context';
 import { isPlaceholder } from '../names';
+import { textStylesFor } from '../typography';
 
 /** Campos que definen la tipografía: si una instancia sobrescribe alguno en un texto, su estilo se decide ahí. */
 const TYPE_FIELDS = ['textStyleId', 'fontName', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent', 'textCase', 'textDecoration', 'leadingTrim'];
 /** Campos que deciden si la caja de texto crece con el contenido. */
 const BOX_FIELDS = ['textAutoResize', 'textTruncation'];
+
+/** Las tipografías de unas partes de un texto, sin repetir: «Inter Bold 14, Inter Regular 14». Con más de tres, las primeras. */
+function fontsOf(parts: ReadonlyArray<{ fontName: FontName; fontSize: number }>): { names: string; several: boolean } {
+  const all = [...new Set(parts.map(({ fontName, fontSize }) => `${fontName.family} ${fontName.style} ${round2(fontSize)}`))];
+  return { names: all.slice(0, 3).join(', ') + (all.length > 3 ? '…' : ''), several: all.length > 1 };
+}
 
 /** El texto usa estilos o variables tipográficas y no vive en cajas fijas sin truncado. */
 export const textCheck: Check = {
@@ -15,14 +22,14 @@ export const textCheck: Check = {
     category: 'text',
     title: { es: 'Texto con estilo y tamaño correcto', en: 'Text styles and resizing' },
     description: {
-      es: 'Textos sin estilo de texto ni variables tipográficas, y cajas de tamaño fijo sin truncado, que desbordan si cambia el contenido. En las instancias, solo si cambian la tipografía o la caja.',
-      en: 'Text without a text style or typography variables, and fixed-size text boxes without truncation, which overflow when the content changes. On instances, only if they change the typography or the box.',
+      es: 'Textos sin estilo de texto ni variables tipográficas: si un solo estilo del archivo vale lo mismo, se ofrece aplicarlo, y si no, se dice el más cercano. También cajas de tamaño fijo sin truncado, que desbordan si cambia el contenido. En las instancias, solo lo que cambian.',
+      en: 'Text without a text style or typography variables: if exactly one style in the file has the same values, applying it is offered; if none does, the closest one is named. Also fixed-size text boxes without truncation, which overflow when the content changes. On instances, only what they change.',
     },
     severity: 'warning',
-    fixable: false,
+    fixable: true,
   },
   overrides: [...TYPE_FIELDS, ...BOX_FIELDS],
-  run(node, ctx, page) {
+  async run(node, ctx, page) {
     if (node.type !== 'TEXT' || ctx.isCanvasLabel(node)) return null;
     const out: Finding[] = [];
     // Un texto de instancia hereda del componente: cada parte cuenta si la instancia sobrescribe lo suyo.
@@ -34,25 +41,36 @@ export const textCheck: Check = {
     if (!own || TYPE_FIELDS.some((f) => own.has(f))) {
       const textStyleId = ctx.prop<string | symbol>(node, 'textStyleId');
       if (typeof textStyleId === 'symbol') {
-        const segments = node.getStyledTextSegments(['textStyleId']);
-        const unstyled = segments.filter((s) => !s.textStyleId).length;
-        if (unstyled && !typographyBound) {
-          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${unstyled} segmento(s) de texto sin estilo${suffix}`, en: `${unstyled} text segment(s) without a style${suffix}` })));
+        const unstyled = typographyBound ? [] : node.getStyledTextSegments(['textStyleId', 'fontName', 'fontSize']).filter((s) => !s.textStyleId);
+        if (unstyled.length) {
+          const { names } = fontsOf(unstyled);
+          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Parte del texto sin estilo (${names})${suffix}`, en: `Part of the text has no style (${names})${suffix}` }), { what: `part=${names}` }));
         }
       } else if (!textStyleId && !typographyBound) {
-        const size = node.fontSize === figma.mixed ? node.getRangeFontSize(0, 1) : node.fontSize;
-        const fam = node.fontName === figma.mixed ? node.getRangeFontName(0, 1) : node.fontName;
-        const desc = typeof fam === 'object' ? `${fam.family} ${fam.style} ${typeof size === 'number' ? size : ''}` : '';
-        const detail = desc ? ` (${desc.trim()})` : '';
-        out.push(
-          ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto sin estilo de texto ni variables tipográficas${detail}${suffix}`, en: `Text without a text style or typography variables${detail}${suffix}` })),
-        );
+        const [fontName, fontSize] = [ctx.prop<TextNode['fontName']>(node, 'fontName'), ctx.prop<TextNode['fontSize']>(node, 'fontSize')];
+        const mixed = typeof fontName === 'symbol' || typeof fontSize === 'symbol';
+        const { names, several } = fontsOf(mixed ? node.getStyledTextSegments(['fontName', 'fontSize']) : [{ fontName, fontSize }]);
+        const { same, near } = await textStylesFor(node, ctx);
+        let fix: FixHint | undefined;
+        let hint = '';
+        if (same.length === 1) {
+          const [{ id, name }] = same;
+          // Sin la fuente instalada, Figma no deja aplicar un estilo de texto.
+          if (ctx.prop<boolean>(node, 'hasMissingFont')) hint = ctx.tx({ es: ` (coincide con ${name}, pero falta la fuente)`, en: ` (matches ${name}, but the font is missing)` });
+          else {
+            hint = ctx.tx({ es: ` (coincide con ${name})`, en: ` (matches ${name})` });
+            fix = { kind: 'apply-style', field: 'textStyleId', styleId: id };
+          }
+        } else if (same.length) hint = ctx.tx({ es: ` (${same.length} estilos coinciden)`, en: ` (${same.length} styles match)` });
+        else if (near) hint = ctx.tx({ es: ` (el más cercano es ${near.name}: ${near.changes})`, en: ` (closest is ${near.name}: ${near.changes})` });
+        const title = several ? ctx.tx({ es: `Varias tipografías sin estilo (${names})`, en: `Several fonts have no style (${names})` }) : ctx.tx({ es: `${names} sin estilo`, en: `${names} has no style` });
+        out.push(ctx.finding(node, page, this.meta, `${title}${hint}${suffix}`, { fix, what: `style=${names}` }));
       }
     }
 
     if ((!own || BOX_FIELDS.some((f) => own.has(f))) && node.textAutoResize === 'NONE' && node.textTruncation === 'DISABLED') {
       const message = ctx.tx({ es: `Caja de texto de tamaño fijo sin truncado: el contenido puede desbordar${suffix}`, en: `Fixed-size text box without truncation: the content can overflow${suffix}` });
-      out.push(ctx.finding(node, page, this.meta, message, { severity: 'info' }));
+      out.push(ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'box' }));
     }
     return out.length ? out : null;
   },

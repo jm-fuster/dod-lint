@@ -33,14 +33,14 @@ async function orphanModes(target: SceneNode | PageNode, ctx: AuditContext, page
     if (c?.remote) continue; // de una biblioteca disponible
     if (!c) {
       const message = ctx.tx({ es: 'Modo de una colección que ya no está disponible', en: 'Mode of a collection that is no longer available' });
-      out.push(ctx.finding(target, page, meta, message, { severity: 'warning' }));
+      out.push(ctx.finding(target, page, meta, message, { severity: 'warning', what: `mode=${collectionId}` }));
       continue;
     }
     const mode = c.modes.find((m) => m.modeId === modeId)?.name;
     const message = mode
       ? ctx.tx({ es: `Modo «${mode}» de «${c.name}», una colección que ya no existe`, en: `Mode "${mode}" of "${c.name}", a collection that no longer exists` })
       : ctx.tx({ es: `Modo de «${c.name}», una colección que ya no existe`, en: `Mode of "${c.name}", a collection that no longer exists` });
-    out.push(ctx.finding(target, page, meta, message, { severity: 'warning', fix: { kind: 'clear-mode', collectionId, modeId } }));
+    out.push(ctx.finding(target, page, meta, message, { severity: 'warning', fix: { kind: 'clear-mode', collectionId, modeId }, what: `mode=${collectionId}` }));
   }
   return out;
 }
@@ -111,7 +111,7 @@ export const brokenCheck: Check = {
           const gone = await ctx.brokenVariable(alias.id);
           if (!gone) continue;
           const fix: FixHint | undefined = NO_UNBIND.has(field) || Array.isArray(value) ? undefined : { kind: 'unbind', field, variableId: alias.id };
-          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, same(field)), { fix }));
+          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, same(field)), { fix, what: `${field}=${alias.id}` }));
         }
       }
     }
@@ -127,8 +127,8 @@ export const brokenCheck: Check = {
           if (!alias) continue;
           const gone = await ctx.brokenVariable(alias.id);
           if (gone) {
-            const message = variableMessage(ctx, gone, same(`${target}[${index}]`));
-            fields.push(ctx.finding(node, page, this.meta, message, { fix: { kind: 'unbind-paint', target, index, variableId: alias.id } }));
+            const where = `${target}[${index}]`;
+            fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, same(where)), { fix: { kind: 'unbind-paint', target, index, variableId: alias.id }, what: `${where}=${alias.id}` }));
           }
         } else if (p.type.startsWith('GRADIENT')) {
           const stops = (p as GradientPaint).gradientStops;
@@ -138,7 +138,8 @@ export const brokenCheck: Check = {
             const gone = await ctx.brokenVariable(alias.id);
             if (!gone) continue;
             const where = `${target}[${index}]`;
-            fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, { es: `la parada ${s + 1} del degradado (${where})`, en: `gradient stop ${s + 1} (${where})` })));
+            const message = variableMessage(ctx, gone, { es: `la parada ${s + 1} del degradado (${where})`, en: `gradient stop ${s + 1} (${where})` });
+            fields.push(ctx.finding(node, page, this.meta, message, { what: `${where}.${s}=${alias.id}` }));
           }
         }
       }
@@ -152,7 +153,7 @@ export const brokenCheck: Check = {
           seen.add(alias.id);
           const gone = await ctx.brokenVariable(alias.id);
           if (!gone) continue;
-          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, { es: 'un segmento de texto', en: 'a text segment' })));
+          fields.push(ctx.finding(node, page, this.meta, variableMessage(ctx, gone, { es: 'un segmento de texto', en: 'a text segment' }), { what: `segment=${alias.id}` }));
         }
       }
     }
@@ -168,13 +169,13 @@ export const brokenCheck: Check = {
       if (typeof id === 'string') {
         if (!id) continue;
         const s = await ctx.getStyle(id);
-        if (!s) fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Estilo no disponible en ${field}`, en: `Unavailable style in ${field}` }), { fix: { kind: 'clear-style', field, styleId: id } }));
+        if (!s) fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Estilo no disponible en ${field}`, en: `Unavailable style in ${field}` }), { fix: { kind: 'clear-style', field, styleId: id }, what: `${field}=${id}` }));
       } else if (node.type === 'TEXT' && (field === 'textStyleId' || field === 'fillStyleId')) {
         const segments = node.getStyledTextSegments([field]);
         const ids = new Set(segments.map((s) => s[field]).filter((x): x is string => typeof x === 'string' && !!x));
         for (const sid of ids) {
           const s = await ctx.getStyle(sid);
-          if (!s) fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Estilo no disponible en un segmento (${field})`, en: `Unavailable style in a segment (${field})` })));
+          if (!s) fields.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Estilo no disponible en un segmento (${field})`, en: `Unavailable style in a segment (${field})` }), { what: `segment.${field}=${sid}` }));
         }
       }
     }
@@ -184,10 +185,10 @@ export const brokenCheck: Check = {
     // Componente principal: Figma conserva los eliminados (parent === null) y los devuelve igualmente.
     if (root) {
       if (!main) {
-        out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Instancia sin componente principal disponible', en: 'Instance without an available main component' })));
+        out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Instancia sin componente principal disponible', en: 'Instance without an available main component' }), { what: 'main' }));
       } else if (!remote && ctx.parentOf(main) === null) {
         const message = ctx.tx({ es: 'Componente principal eliminado (restaurable desde la instancia)', en: 'Main component deleted (it can be restored from the instance)' });
-        out.push(ctx.finding(node, page, this.meta, message));
+        out.push(ctx.finding(node, page, this.meta, message, { what: 'main' }));
       }
     }
     return out.length ? out : null;

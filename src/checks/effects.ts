@@ -27,8 +27,7 @@ function shows(e: Effect): boolean {
 const aliases = (e: Effect) => Object.entries(('boundVariables' in e && e.boundVariables) || {}).filter((entry): entry is [string, VariableAlias] => !!entry[1]);
 
 /** «Sombra 0 4 12 #000000 25%»: desplazamiento, desenfoque, extensión si la hay y color, como en CSS. */
-function describe(e: Effect, ctx: AuditContext): string {
-  const label = ctx.tx(LABEL[e.type]!);
+function describe(e: Effect, label: string): string {
   if (!isShadow(e)) {
     const { startRadius, radius } = e as BlurEffectProgressive;
     return `${label} ${startRadius === undefined ? '' : `${round2(startRadius)}–`}${round2(radius)}`;
@@ -115,11 +114,12 @@ export const effectsCheck: Check = {
     if (styles.length === 1) hint = ctx.tx({ es: ` (coincide con ${styles[0].name})`, en: ` (matches ${styles[0].name})` });
     else if (styles.length) hint = ctx.tx({ es: ` (${styles.length} estilos coinciden)`, en: ` (${styles.length} styles match)` });
 
-    const list = literal.map((e) => describe(e, ctx));
+    const list = literal.map((e) => describe(e, ctx.tx(LABEL[e.type]!)));
+    const key = literal.map((e) => describe(e, e.type)).join(', ');
     const what =
       list.length === 1
         ? ctx.tx({ es: `${list[0]} sin estilo`, en: `${list[0]} is hard-coded` })
         : ctx.tx({ es: `${list.length} efectos sin estilo (${list.join(', ')})`, en: `${list.length} effects are hard-coded (${list.join(', ')})` });
-    return [ctx.finding(node, page, this.meta, `${what}${hint}${own ? ctx.tx(OVERRIDE_NOTE) : ''}`, { fix })];
+    return [ctx.finding(node, page, this.meta, `${what}${hint}${own ? ctx.tx(OVERRIDE_NOTE) : ''}`, { fix, what: key })];
   },
 };

@@ -35,6 +35,8 @@ const state = {
   imports: 0,
   /** Figma no contesta a esa parte hasta que se resuelva (ver `freezeLibraries`). */
   frozen: null as { what: 'import' | 'list'; until: Promise<void> } | null,
+  /** Las fuentes que el plugin ha cargado. */
+  fonts: new Set<string>(),
 };
 
 /**
@@ -125,7 +127,7 @@ export function collection(id: string, name: string, modes: string[] = ['value']
   return { id, key: id, name, hiddenFromPublishing: hidden, defaultModeId: modes[0], modes: modes.map((m) => ({ modeId: m, name: m })) };
 }
 
-function makeVariable(id: string, name: string, collectionId: string, type: 'COLOR' | 'FLOAT', valuesByMode: Record<string, unknown>, scopes: string[]) {
+function makeVariable(id: string, name: string, collectionId: string, type: 'COLOR' | 'FLOAT' | 'STRING', valuesByMode: Record<string, unknown>, scopes: string[]) {
   return {
     id, name, variableCollectionId: collectionId, resolvedType: type, valuesByMode, scopes,
     resolveForConsumer(node: any) {
@@ -137,6 +139,8 @@ export const color = (id: string, name: string, collectionId: string, valuesByMo
   makeVariable(id, name, collectionId, 'COLOR', valuesByMode, scopes);
 export const float = (id: string, name: string, collectionId: string, valuesByMode: Record<string, unknown>, scopes = ['ALL_SCOPES']) =>
   makeVariable(id, name, collectionId, 'FLOAT', valuesByMode, scopes);
+export const string = (id: string, name: string, collectionId: string, valuesByMode: Record<string, unknown>, scopes = ['ALL_SCOPES']) =>
+  makeVariable(id, name, collectionId, 'STRING', valuesByMode, scopes);
 
 /** Sustituye las colecciones y variables locales. */
 export function useVariables(collections: any[], variables: any[]) {
@@ -150,6 +154,15 @@ export const addDeleted = (v: any) => state.remote.set(v.id, { ...v, remote: fal
 export const addStyle = (id: string) => state.styles.set(id, { id, name: id });
 /** Un estilo de efecto del archivo; con `remote`, uno de una biblioteca, que resuelve por id pero no se lista. */
 export const addEffectStyle = (id: string, name: string, effects: any[], remote = false) => state.styles.set(id, { id, name, type: 'EFFECT', effects, remote });
+/** La tipografía de un texto recién creado, como la devuelve Figma (medido el 31-12-2026). */
+const typography = () => ({
+  fontSize: 14, fontName: { family: 'Inter', style: 'Regular' }, lineHeight: { unit: 'AUTO' } as any, letterSpacing: { unit: 'PERCENT', value: 0 }, textCase: 'ORIGINAL',
+  textDecoration: 'NONE', textDecorationStyle: null, textDecorationOffset: null, textDecorationThickness: null, textDecorationColor: null, textDecorationSkipInk: null,
+  paragraphSpacing: 0, paragraphIndent: 0, listSpacing: 0, leadingTrim: 'NONE', textWrapStyle: 'AUTO', hangingPunctuation: false, hangingList: false,
+});
+/** Un estilo de texto del archivo; con `remote`, uno de una biblioteca. */
+export const addTextStyle = (id: string, name: string, values: Record<string, unknown> = {}, remote = false) =>
+  state.styles.set(id, { id, name, type: 'TEXT', boundVariables: {}, ...typography(), ...values, remote });
 /** Una sombra como las devuelve Figma. */
 export const shadow = (x: number, y: number, radius: number, color: Color, extra: Record<string, unknown> = {}) => ({
   type: 'DROP_SHADOW', visible: true, blendMode: 'NORMAL', offset: { x, y }, radius, spread: 0, color, showShadowBehindNode: false, boundVariables: {}, ...extra,
@@ -204,7 +217,7 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   }
   if (type === 'TEXT') {
     Object.assign(n, {
-      characters: 'Hola', fontSize: 14, fontWeight: 400, fontName: { family: 'Inter', style: 'Regular' }, textStyleId: '',
+      characters: 'Hola', ...typography(), fontWeight: 400, openTypeFeatures: {}, textStyleId: '',
       textAutoResize: 'WIDTH_AND_HEIGHT', textTruncation: 'DISABLED', hasMissingFont: false,
     });
   }
@@ -234,6 +247,25 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   n.setFillStyleIdAsync = async (id: string) => {
     n.fillStyleId = id;
   };
+  if (type === 'TEXT') {
+    /** Las fuentes de sus partes, si tiene varias. */
+    const fonts = (): any[] => (typeof n.fontName === 'symbol' ? props.fonts : [n.fontName]);
+    n.getRangeFontName = () => fonts()[0];
+    n.getRangeFontSize = () => (typeof n.fontSize === 'symbol' ? props.sizes[0] : n.fontSize);
+    n.getRangeAllFontNames = fonts;
+    /** Sus partes, con lo que se pida de cada una: `segments`, o las que dan las fuentes y los tamaños si son varios. */
+    n.getStyledTextSegments = (fields: string[]) => {
+      const parts: any[] = props.segments ?? fonts().flatMap((fontName) => (typeof n.fontSize === 'symbol' ? props.sizes : [n.fontSize]).map((fontSize: number) => ({ fontName, fontSize })));
+      return parts.map((part) => Object.fromEntries(fields.map((field) => [field, part[field] ?? n[field]])));
+    };
+    // Aplicar un estilo de texto cambia la tipografía del texto por la suya, y pide tener cargadas las fuentes.
+    n.setTextStyleIdAsync = async (id: string) => {
+      for (const { family, style } of fonts()) if (!state.fonts.has(`${family} ${style}`)) throw new Error(`unloaded font "${family} ${style}"`);
+      n.textStyleId = id;
+      const style = state.styles.get(id);
+      if (style) for (const key of Object.keys(typography())) n[key] = style[key];
+    };
+  }
   // Aplicar un estilo de efecto cambia los efectos de la capa por los suyos.
   n.setEffectStyleIdAsync = async (id: string) => {
     n.effectStyleId = id;
@@ -262,6 +294,7 @@ export function reset() {
   state.libraries = [];
   state.imports = 0;
   state.frozen = null;
+  state.fonts.clear();
   clearLibraryCache();
   withModes(page);
   withModes(library);
@@ -299,6 +332,10 @@ export function reset() {
   getNodeByIdAsync: async (id: string) => state.nodes.get(id) ?? null,
   getStyleByIdAsync: async (id: string) => state.styles.get(id) ?? null,
   getLocalEffectStylesAsync: async () => [...state.styles.values()].filter((s) => s.type === 'EFFECT' && !s.remote),
+  getLocalTextStylesAsync: async () => [...state.styles.values()].filter((s) => s.type === 'TEXT' && !s.remote),
+  loadFontAsync: async ({ family, style }: { family: string; style: string }) => {
+    state.fonts.add(`${family} ${style}`);
+  },
   variables: {
     getLocalVariableCollectionsAsync: async () => state.collections,
     getLocalVariablesAsync: async () => state.variables,

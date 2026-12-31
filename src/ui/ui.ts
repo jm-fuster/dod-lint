@@ -4,14 +4,15 @@ import type { CategoryId, CheckId, CheckMeta, CodeToUI, CollectionInfo, Componen
 import { DEFAULT_SETTINGS, changesAudit, countEdits, mergeSettings, settingsEdits, settingsFromText, settingsToText } from '../settings';
 import { resolveLang } from '../i18n';
 import type { Lang, LanguageSetting, Text } from '../i18n';
-import { isPlacedKey } from '../ignore';
+import { ignoredBy, isPlacedKey } from '../ignore';
 import { mergeRechecked, recheckTargets } from '../recheck';
 import { findingsByComponent, mergeComponents, statusOf } from '../components';
 import type { ComponentStatus } from '../components';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
 import { neighbours, selectorOf } from './focus';
-import { ANCHORED, splitMessage } from './messages';
+import { ANCHORED, SEVERITY_LABEL, splitMessage } from './messages';
+import { reportLines } from './report';
 import { isValue, linesOf, valuesOf } from './values';
 import type { Value } from './values';
 import { mergeFailed, verdictOf } from './verdict';
@@ -139,12 +140,6 @@ const tx = (text: Text) => text[lang()];
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
-
-const SEVERITY_LABEL: Record<Severity, Text> = {
-  error: { es: 'Error', en: 'Error' },
-  warning: { es: 'Aviso', en: 'Warning' },
-  info: { es: 'Info', en: 'Info' },
-};
 
 /** Nombre de cada categoría, en el orden en que salen en la interfaz y en el informe. */
 const CATEGORIES: Record<CategoryId, Text> = {
@@ -437,13 +432,13 @@ window.onmessage = (event: MessageEvent) => {
       const keys = new Set(msg.keys);
       let n = 0;
       for (const f of state.findings) {
-        if (!keys.has(f.ignoreKey) || !!f.ignored === msg.ignore) continue;
-        f.ignored = msg.ignore;
+        const by = msg.ignore ? ignoredBy(keys, f.ignoreKey) : f.ignored;
+        if (!by || !keys.has(by) || (msg.ignore && f.ignored)) continue;
+        f.ignored = msg.ignore ? by : undefined;
         n++;
       }
       ignoredVersion++;
       if (state.undoingIgnore) focusNext = actedOn;
-      // Cuántos: se ignora la regla en la capa, y con un valor pueden ir también otros de sus capas.
       const text = msg.ignore
         ? n > 1
           ? tx({ es: `${num(n)} hallazgos ignorados en este archivo, también para quien lo abra con DoD Lint. Los tienes en «Ignorados».`, en: `${num(n)} findings ignored in this file, also for anyone who opens it with DoD Lint. They’re under “Ignored”.` })
@@ -756,7 +751,6 @@ function buildReport(): string {
   // Los ignorados no cuentan: van al final, en su propia sección.
   const active = state.findings.filter((f) => !f.ignored);
   const ignored = state.findings.filter((f) => f.ignored);
-  const line = (f: Finding) => `${f.path ? `${f.path} / ` : ''}**${f.nodeName}**: ${f.message}`;
   const lines: string[] = [];
   lines.push(tx({ es: `# Informe DoD Lint · ${state.fileName}`, en: `# DoD Lint report · ${state.fileName}` }));
   lines.push('');
@@ -807,29 +801,20 @@ function buildReport(): string {
     const fs = active.filter((f) => f.checkId === c.id);
     if (!fs.length) continue;
     lines.push('');
-    lines.push(`### ${tx(c.title)} (${fs.length})`);
+    lines.push(`### ${tx(c.title)} (${num(fs.length)})`);
     lines.push('');
     lines.push(`_${tx(c.description)}_`);
     lines.push('');
-    const byPage = new Map<string, Finding[]>();
-    for (const f of fs) byPage.set(f.pageName, [...(byPage.get(f.pageName) ?? []), f]);
-    for (const [page, list] of byPage) {
-      if (byPage.size > 1) lines.push(`**${page}**`);
-      const cap = 300;
-      for (const f of list.slice(0, cap)) {
-        const fixable = f.fix ? tx({ es: ' _(corregible)_', en: ' _(fixable)_' }) : '';
-        lines.push(`- [${tx(SEVERITY_LABEL[f.severity])}] ${line(f)}${fixable}`);
-      }
-      const more = list.length - cap;
-      if (more > 0) lines.push(tx({ es: `- … y ${more} más`, en: `- … and ${more} more` }));
-      lines.push('');
-    }
+    lines.push(...reportLines(fs, lang()));
   }
   if (ignored.length) {
-    lines.push(tx({ es: `## Ignorados (${ignored.length})`, en: `## Ignored (${ignored.length})` }));
+    lines.push(tx({ es: `## Ignorados (${num(ignored.length)})`, en: `## Ignored (${num(ignored.length)})` }));
     lines.push('');
-    for (const c of orderedChecks()) for (const f of ignored.filter((i) => i.checkId === c.id)) lines.push(`- ${tx(c.title)} · ${line(f)}`);
-    lines.push('');
+    for (const c of orderedChecks()) {
+      // Sin su corrección: lo ignorado no se corrige.
+      const fs = ignored.filter((f) => f.checkId === c.id).map((f) => ({ ...f, fix: undefined }));
+      if (fs.length) lines.push(`### ${tx(c.title)} (${num(fs.length)})`, '', ...reportLines(fs, lang()));
+    }
   }
   const untokenized = untokenizedTexts(r);
   const failures = [...missingLibraryTexts(r), ...failureTexts(r)];
@@ -1419,18 +1404,43 @@ function pathInside(f: Finding, component: ComponentInfo): string {
 /** Las filas de un grupo, como lista: el lector dice cuántas son. */
 const rowList = (rows: string[]) => `<div role="list">${rows.join('')}</div>`;
 
+/** Con qué claves se ignora una fila o, si se están viendo los ignorados, con cuáles se recupera. */
+const keysOf = (row: Row) => [...new Set(row.findings.map((f) => (state.showIgnored ? f.ignored! : f.ignoreKey)))];
+
 let keysMemo: { key: unknown[]; counts: Map<string, number> } | null = null;
-/** Cuántos hallazgos más irían al ignorar una fila, o al recuperarla: se ignora la regla en la capa, no solo lo que dice. */
+/**
+ * Cuántos hallazgos más van con los de una fila al ignorarla o recuperarla: los del mismo texto o icono en otras
+ * instancias, si dan otro resultado, y los que se ignoraron con la regla entera, como se guardaba antes.
+ */
 function alsoIgnored(row: Row): number {
   const key = [state.findings, state.showIgnored, ignoredVersion];
   if (!keysMemo || !key.every((k, i) => k === keysMemo!.key[i])) {
     const counts = new Map<string, number>();
-    for (const f of state.findings) if (!!f.ignored === state.showIgnored) counts.set(f.ignoreKey, (counts.get(f.ignoreKey) ?? 0) + 1);
+    for (const f of state.findings) {
+      if (!!f.ignored !== state.showIgnored) continue;
+      const k = f.ignored ?? f.ignoreKey;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
     keysMemo = { key, counts };
   }
   let total = 0;
-  for (const k of new Set(row.findings.map((f) => f.ignoreKey))) total += keysMemo.counts.get(k) ?? 0;
+  for (const k of keysOf(row)) total += keysMemo.counts.get(k) ?? 0;
   return total - row.findings.length;
+}
+
+/** Lo que hace el ojo de una fila o de un valor. */
+function ignoreLabelOf(row: Row): string {
+  const n = row.findings.length;
+  const verb = state.showIgnored ? tx({ es: 'Dejar de ignorar', en: 'Stop ignoring' }) : tx({ es: 'Ignorar', en: 'Ignore' });
+  const which = n === 1 ? tx({ es: 'este hallazgo', en: 'this finding' }) : tx({ es: `estos ${num(n)} hallazgos`, en: `these ${num(n)} findings` });
+  const everywhere = row.findings.some((f) => isPlacedKey(f.ignoreKey)) ? tx({ es: ' en todas sus instancias', en: ` in all ${n === 1 ? 'its' : 'their'} instances` }) : '';
+  const more = alsoIgnored(row);
+  const others = !more
+    ? ''
+    : more === 1
+      ? tx({ es: ' (y otro de la misma capa)', en: ' (and 1 more on the same layer)' })
+      : tx({ es: ` (y otros ${num(more)} de las mismas capas)`, en: ` (and ${num(more)} more on the same layers)` });
+  return `${verb} ${which}${everywhere}${others}`;
 }
 
 /** Lo que explica un hallazgo debajo de su mensaje, sin lo que ya dice su botón de corregir. */
@@ -1453,17 +1463,7 @@ function renderValue(value: Value): string {
   const n = value.nodeIds.length;
   const pages = new Set(value.findings.map((x) => x.pageId)).size;
   const layers = `${layersText(n)}${pages > 1 ? tx({ es: ` en ${pages} páginas`, en: ` on ${pages} pages` }) : ''}`;
-  const theseLayers = n === 1 ? tx({ es: 'esta capa', en: 'this layer' }) : tx({ es: `estas ${num(n)} capas`, en: `these ${num(n)} layers` });
-  const more = alsoIgnored(value);
-  const ignoreLabel = state.showIgnored
-    ? tx({ es: `Dejar de ignorar ${theseLayers}`, en: `Stop ignoring ${theseLayers}` })
-    : tx({ es: `Ignorar esta regla en ${theseLayers}`, en: `Ignore this rule on ${theseLayers}` });
-  // Una capa puede tener otros valores de la misma regla: se avisa antes de pulsar.
-  const others = !more
-    ? ''
-    : more === 1
-      ? tx({ es: ' (con otro hallazgo suyo)', en: ' (with 1 other finding on them)' })
-      : tx({ es: ` (con otros ${num(more)} hallazgos suyos)`, en: ` (with ${num(more)} other findings on them)` });
+  const ignoreLabel = ignoreLabelOf(value);
   const selectLabel = n === 1 ? tx({ es: 'Seleccionar la capa en el lienzo', en: 'Select the layer on canvas' }) : tx({ es: `Seleccionar las ${num(n)} capas en el lienzo`, en: `Select the ${num(n)} layers on canvas` });
   const fixes = state.showIgnored ? 0 : value.fixes.length;
   // El botón dice qué va a poner; en cuántas capas, su descripción y la píldora de al lado. Los lados de un padding
@@ -1479,7 +1479,7 @@ function renderValue(value: Value): string {
       ${ICON.chevron}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
       <span><span class="msg">${about}</span>${renderNote(notes)}</span><span class="pill" role="img" aria-label="${layers}" title="${layers}">${num(n)}</span></button>
       <span class="row-actions"><button class="icon-btn" data-action="select-value" data-key="${key}" title="${selectLabel}" aria-label="${selectLabel}: ${about}">${ICON.locate}</button>
-      <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}${others}" aria-label="${ignoreLabel}${others}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
+      <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}" aria-label="${ignoreLabel}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
       <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, parts.title))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>
       ${open ? `<div class="layers">${rowList(value.rows.slice(0, shown).map((row) => renderRow(row, undefined, true)))}${left > 0 ? renderMore(value.key, left) : ''}</div>` : ''}</div>`;
 }
@@ -1526,13 +1526,7 @@ function renderRow(row: Row, within?: ComponentInfo, brief = false): string {
   const flags = [...parts.flags, ...(f.anchored ? [ANCHORED] : [])].map((flag) => `<span class="flag" title="${esc(tx(flag.title))}">${esc(tx(flag.label))}</span>`).join('');
   const fixTitle = fixer ? (n > 1 ? tx({ es: `Corregir las ${n} de esta fila: `, en: `Fix the ${n} in this row: ` }) : '') + fixer.title : '';
   const times = !v && row.findings.length > 1 ? `<span class="pill">×${row.findings.length}</span>` : '';
-  const ignoreLabel = state.showIgnored
-    ? tx({ es: 'Dejar de ignorar', en: 'Stop ignoring' })
-    : isPlacedKey(f.ignoreKey)
-      ? tx({ es: 'Ignorar este texto en todas sus instancias', en: 'Ignore this text in all its instances' })
-      : v
-        ? tx({ es: 'Ignorar esta regla en estas capas', en: 'Ignore this rule on these layers' })
-        : tx({ es: 'Ignorar esta regla en esta capa', en: 'Ignore this rule on this layer' });
+  const ignoreLabel = ignoreLabelOf(row);
   const selectLabel = `${v ? tx({ es: `Seleccionar las ${row.nodeIds.length} en el lienzo`, en: `Select the ${row.nodeIds.length} on canvas` }) : tx({ es: 'Seleccionar en el lienzo', en: 'Select on canvas' })} · ${tx({ es: '↑ y ↓, otro hallazgo', en: '↑ and ↓, another finding' })}`;
   const current = state.active === row.key;
   // El nombre de cada botón dice de qué fila es: con el mismo en todas, el lector no las distingue.
@@ -2164,7 +2158,7 @@ function bindAction(el: HTMLElement) {
         if (state.toast?.undo?.kind === 'fix') state.toast.undo = undefined;
         // En la vista de ignorados, el mismo botón los recupera.
         const row = rowIndex.get(el.dataset.key!);
-        if (row) post({ type: 'ignore', keys: [...new Set(row.findings.map((f) => f.ignoreKey))], ignore: !state.showIgnored });
+        if (row) post({ type: 'ignore', keys: keysOf(row), ignore: !state.showIgnored });
         break;
       }
       case 'toggle-group': {

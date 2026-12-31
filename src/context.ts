@@ -265,9 +265,11 @@ export class AuditContext {
   private brokenVars = new Map<string, Promise<{ name?: string } | null>>();
   private styleCache = new Map<string, BaseStyle | null>();
   private effectStylesMemo?: ReturnType<AuditContext['effectStyles']>;
+  private textStylesMemo?: Promise<TextStyle[]>;
   private collCache = new Map<string, VariableCollection | null>();
+  private fontCache = new Map<string, Promise<void>>();
   private colorMemo = new Map<string, RGBA | null>();
-  private floatMemo = new Map<string, number | null>();
+  private valueMemo = new Map<string, string | number | null>();
   private fieldMemo = new Map<string, { preferred: Variable[]; others: Variable[] }>();
   private sigMemo = new Map<string, string>();
   private infoMemo = new Map<string, VarInfo>();
@@ -605,6 +607,17 @@ export class AuditContext {
     ));
   }
 
+  /** Los estilos de texto del archivo, con las mismas condiciones. */
+  textStyles(): Promise<TextStyle[]> {
+    return (this.textStylesMemo ??= figma.getLocalTextStylesAsync().then(
+      (styles) => {
+        for (const style of styles) this.styleCache.set(style.id, style);
+        return styles;
+      },
+      () => [],
+    ));
+  }
+
   async getStyle(id: string): Promise<BaseStyle | null> {
     if (this.styleCache.has(id)) return this.styleCache.get(id)!;
     let s: BaseStyle | null = null;
@@ -615,6 +628,14 @@ export class AuditContext {
     }
     this.styleCache.set(id, s);
     return s;
+  }
+
+  /** Carga una fuente: una vez basta, aunque la lleven cien textos. */
+  loadFont(font: FontName): Promise<void> {
+    const key = JSON.stringify(font);
+    let loading = this.fontCache.get(key);
+    if (!loading) this.fontCache.set(key, (loading = figma.loadFontAsync(font)));
+    return loading;
   }
 
   async getCollection(id: string): Promise<VariableCollection | null> {
@@ -715,18 +736,24 @@ export class AuditContext {
     return { ...base, a: base.a * Math.max(0, Math.min(1, opacity / 100)) };
   }
 
-  resolveFloat(v: Variable, node: SceneNode): number | null {
+  /** Lo que vale en una capa una variable de número o de texto; null si no es de ninguno de los dos o no resuelve. */
+  resolveValue(v: Variable, node: SceneNode): string | number | null {
     const key = `${v.id}:${this.modeSignature(node)}`;
-    if (this.floatMemo.has(key)) return this.floatMemo.get(key)!;
-    let out: number | null = null;
+    if (this.valueMemo.has(key)) return this.valueMemo.get(key)!;
+    let out: string | number | null = null;
     try {
-      const r = v.resolveForConsumer(node);
-      if (r.resolvedType === 'FLOAT' && typeof r.value === 'number') out = r.value;
+      const { value } = v.resolveForConsumer(node);
+      if (typeof value === 'number' || typeof value === 'string') out = value;
     } catch {
       out = null;
     }
-    this.floatMemo.set(key, out);
+    this.valueMemo.set(key, out);
     return out;
+  }
+
+  resolveFloat(v: Variable, node: SceneNode): number | null {
+    const value = this.resolveValue(v, node);
+    return typeof value === 'number' ? value : null;
   }
 
   // ---------- Otros modos ----------
@@ -1593,7 +1620,11 @@ export class AuditContext {
     return v ? { fixTo: this.varName(v) } : {};
   }
 
-  finding(node: SceneNode | PageNode, page: PageNode, meta: CheckMeta, message: string, opts: { severity?: Severity; fix?: FixHint } = {}): Finding {
+  /**
+   * `what`: qué dice este hallazgo, si la regla puede dar varios en una capa, para ignorarlo sin los demás. Sin idioma:
+   * se guarda en el archivo, y cada persona puede tener el plugin en el suyo.
+   */
+  finding(node: SceneNode | PageNode, page: PageNode, meta: CheckMeta, message: string, opts: { severity?: Severity; fix?: FixHint; what?: string } = {}): Finding {
     return {
       checkId: meta.id,
       nodeId: node.id,
@@ -1605,7 +1636,7 @@ export class AuditContext {
       message,
       severity: opts.severity ?? meta.severity,
       fix: opts.fix,
-      ignoreKey: ignoreKeyOf(meta.id, node.id),
+      ignoreKey: ignoreKeyOf(meta.id, node.id, opts.what),
       variantOf: this.variantOf(node),
       componentId: this.componentOf(node)?.id,
       ...this.fixTarget(opts.fix),

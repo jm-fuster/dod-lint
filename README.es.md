@@ -57,7 +57,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 | **Tokens** | Colores con token<br>`color` | Rellenos y trazos con color literal; no el marco de los sets de variantes, que ninguna instancia hereda | 🔴 | ✓ |
 | | Semántica, no primitivas<br>`primitive` | Color enlazado a una primitiva en vez de a la capa semántica; no las muestras de una paleta, que llevan su nombre | 🟠 | ✓ |
 | | Sombras y desenfoques con estilo<br>`effects` | Sombras y desenfoques escritos a mano, sin estilo de efecto ni variables. Si un estilo del archivo tiene justo los mismos valores, el aviso lo nombra | 🟠 | ✓ |
-| **Texto** | Texto con estilo y tamaño correcto<br>`text` | Texto sin estilo ni variables tipográficas; cajas fijas sin truncado | 🟠 ⚪ | |
+| **Texto** | Texto con estilo y tamaño correcto<br>`text` | Texto sin estilo ni variables tipográficas. Si un estilo del archivo vale justo lo mismo, el aviso lo nombra, y si no, el más cercano. También cajas fijas sin truncado | 🟠 ⚪ | ✓ |
 | | Contenido real, no de relleno<br>`placeholder` | Texto de relleno dentro de componentes (información si es el valor por defecto de una propiedad de texto); lorem ipsum en cualquier sitio | 🟠 ⚪ | |
 | **Componentes** | Estados completos<br>`states` | Sets con el eje de estado incompleto (a campos y controles de selección no se les pide Pressed); combinaciones a las que les falta un estado que el resto del set tiene; interactivos sin eje de estado | 🟠 ⚪ | |
 | | Variantes sin solapar<br>`stacked` | Variantes de un set que se solapan en el lienzo: apiladas si una cubre la mitad o más de otra | 🟠 ⚪ | |
@@ -79,7 +79,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
   <img src="docs/readme/es/fixes.png" alt="El relleno #1A1A1A pasa a text/primary, el padding 16 a space/4 y el radio 8 a radius/md" width="100%">
 </p>
 
-- **Nunca inventan valores.** Solo enlazan una variable que ya existe y vale exactamente lo mismo, aplican un estilo de efecto con las mismas sombras, ajustan al paso de escala más cercano si se activa en ajustes (viene desactivado, porque cambia la medida), o quitan una referencia que ya no resuelve.
+- **Nunca inventan valores.** Solo enlazan una variable que ya existe y vale exactamente lo mismo, aplican un estilo de texto o de efecto con los mismos valores, ajustan al paso de escala más cercano si se activa en ajustes (viene desactivado, porque cambia la medida), o quitan una referencia que ya no resuelve.
 - **Comprueban antes de tocar.** Antes de aplicar cada una comprueban que la capa y la variable o el estilo siguen como en la auditoría; si algo ha cambiado, la omiten.
 - **Por regla o por fila.** «Corregir las N», en la cabecera de cada regla, aplica las de esa regla que deja ver el filtro. El botón de cada fila, con la llave inglesa y la variable o el estilo que usa («space/sm», «12 · space/3»), aplica solo las de esa fila. Si un valor se repite en varias capas («Gap 8 sin token», 137 capas), va en una sola línea y se corrige entero.
 - **Un paso de deshacer por tanda.** Cada tanda queda en un único paso de deshacer, y un aviso abajo del panel ofrece «Deshacer» durante unos segundos. Con el foco en el plugin, Ctrl+Z (Cmd+Z en Mac) también la deshace.

@@ -12,7 +12,7 @@ test('lo que pasa va aparte de las aclaraciones del final, que pueden ser varias
   assert.deepEqual(shown('Padding 10 fuera de escala (paso más cercano: 12, space/3)'), { title: 'Padding 10 fuera de escala', notes: ['paso más cercano: 12, space/3'], flags: [] });
   assert.deepEqual(shown('Relleno #FFFFFF sin token (coincide con surface/default) (override en instancia)'), { title: 'Relleno #FFFFFF sin token', notes: ['coincide con surface/default'], flags: ['override'] });
   assert.deepEqual(shown('Fill #FFFFFF is hard-coded (matches surface/default) (instance override)'), { title: 'Fill #FFFFFF is hard-coded', notes: ['matches surface/default'], flags: ['override'] });
-  assert.deepEqual(shown('Texto sin estilo de texto ni variables tipográficas (Inter Regular 14)'), { title: 'Texto sin estilo de texto ni variables tipográficas', notes: ['Inter Regular 14'], flags: [] });
+  assert.deepEqual(shown('Varias tipografías sin estilo (Inter Bold 14, Inter Regular 14) (override en instancia)'), { title: 'Varias tipografías sin estilo', notes: ['Inter Bold 14, Inter Regular 14'], flags: ['override'] });
 });
 
 test('la semántica tras «→» se separa, y un paréntesis dentro de otro no lo corta', () => {

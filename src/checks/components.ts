@@ -118,7 +118,7 @@ export const statesCheck: Check = {
     if (node.type === 'COMPONENT' && ctx.parentOf(node)?.type !== 'COMPONENT_SET') {
       if (!ctx.isInteractiveName(node.name) || isIcon(node)) return null;
       const message = ctx.tx({ es: 'Componente interactivo sin variantes de estado', en: 'Interactive component without state variants' });
-      return [ctx.finding(node, page, this.meta, message, { severity: 'info' })];
+      return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'axis' })];
     }
     if (node.type !== 'COMPONENT_SET' || isIcon(node)) return null;
     const defs = definitions(node);
@@ -148,10 +148,10 @@ export const statesCheck: Check = {
         const missing = required.filter((req) => !byAxis.includes(req) && !synonymsOf(req).includes('default'));
         if (!missing.length) return null;
         const list = missing.join(', ');
-        return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados: ${list}`, en: `Missing states: ${list}` }))];
+        return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados: ${list}`, en: `Missing states: ${list}` }), { what: `missing=${list}` })];
       }
       const message = ctx.tx({ es: 'Componente interactivo sin eje de estado (State)', en: 'Interactive component without a State axis' });
-      return [ctx.finding(node, page, this.meta, message, { severity: 'info' })];
+      return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'axis' })];
     }
     const options = variantOptions(defs[stateKey]);
     const inAxis = (req: string) => synonymsOf(req).some((s) => options.includes(s));
@@ -159,7 +159,7 @@ export const statesCheck: Check = {
     const missing = required.filter((req) => !inAxis(req) && !ownAxis(req));
     if (missing.length) {
       const list = missing.join(', ');
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` })));
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` }), { what: `missing=${list}` }));
     }
     const { groups, incomplete } = incompleteCombos(node, stateKey, variantAxes, required.filter((req) => inAxis(req) && !ownAxis(req)), ctx);
     if (incomplete.length) {
@@ -175,6 +175,7 @@ export const statesCheck: Check = {
             es: `A ${n} de ${groups} combinaciones ${n === 1 ? 'le' : 'les'} faltan estados (${n === 1 ? '' : 'por ejemplo, '}${label}: ${list})`,
             en: `${n} of ${groups} combinations ${n === 1 ? 'is' : 'are'} missing states (${n === 1 ? '' : 'for example, '}${label}: ${list})`,
           }),
+          { what: 'combinations' },
         ),
       );
     }
@@ -222,12 +223,12 @@ export const stackedCheck: Check = {
     const [a, b] = example.pair.map((k) => variants[k].name);
     if (stacked.size) {
       const n = stacked.size;
-      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `${n} variantes apiladas sobre otras (p. ej. «${a}» y «${b}»)`, en: `${n} variants stacked on top of others (e.g. "${a}" and "${b}")` }))];
+      return [ctx.finding(node, page, this.meta, ctx.tx({ es: `${n} variantes apiladas sobre otras (p. ej. «${a}» y «${b}»)`, en: `${n} variants stacked on top of others (e.g. "${a}" and "${b}")` }), { what: 'stacked' })];
     }
     const n = overlapping.size;
     const px = round2(depth);
     const message = ctx.tx({ es: `${n} variantes se solapan con otras hasta ${px} px (p. ej. «${a}» y «${b}»)`, en: `${n} variants overlap others by up to ${px} px (e.g. "${a}" and "${b}")` });
-    return [ctx.finding(node, page, this.meta, message, { severity: 'info' })];
+    return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: 'overlapping' })];
   },
 };
 
@@ -315,7 +316,11 @@ export const propsCheck: Check = {
     const texts = target.findAllWithCriteria({ types: ['TEXT'] }).filter(own);
     if (texts.length && !types.has('TEXT')) {
       const n = texts.length;
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Tiene ${n} texto(s) pero no expone ninguna propiedad de texto`, en: `Has ${n} text layer(s) but exposes no text property` })));
+      const message = ctx.tx({
+        es: `Tiene ${n} ${n === 1 ? 'texto' : 'textos'} pero no expone ninguna propiedad de texto`,
+        en: `Has ${n} text ${n === 1 ? 'layer' : 'layers'} but exposes no text property`,
+      });
+      out.push(ctx.finding(node, page, this.meta, message, { what: 'text' }));
     }
 
     const icons = target
@@ -325,9 +330,9 @@ export const propsCheck: Check = {
         return ICON_LAYER.test(name) && !named(STRUCTURAL_GLYPH, i.name) && own(i);
       });
     if (icons.length && !types.has('INSTANCE_SWAP') && !types.has('BOOLEAN')) {
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin instance swap ni booleano de visibilidad', en: 'Nested icon without an instance swap or a visibility boolean' })));
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin instance swap ni booleano de visibilidad', en: 'Nested icon without an instance swap or a visibility boolean' }), { what: 'icon' }));
     } else if (icons.length && !types.has('INSTANCE_SWAP')) {
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin propiedad de instance swap', en: 'Nested icon without an instance swap property' })));
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Icono anidado sin propiedad de instance swap', en: 'Nested icon without an instance swap property' }), { what: 'icon' }));
     }
     return out.length ? out : null;
   },
@@ -364,7 +369,7 @@ export const namesCheck: Check = {
     const out: Finding[] = [];
     // De «Forms/Component 4» cuenta lo último: la carpeta sí la ha puesto alguien.
     if (isGenericLayer(name.slice(name.lastIndexOf('/') + 1))) {
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Componente con un nombre genérico', en: 'Component with a generic name' })));
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Componente con un nombre genérico', en: 'Component with a generic name' }), { what: 'component' }));
     }
     const known = definitions(target);
     const defs = known
@@ -376,7 +381,7 @@ export const namesCheck: Check = {
       out.push(
         ctx.finding(node, page, this.meta, props.length === 1
           ? ctx.tx({ es: `Propiedad con un nombre genérico: ${list}`, en: `Property with a generic name: ${list}` })
-          : ctx.tx({ es: `Propiedades con un nombre genérico: ${list}`, en: `Properties with a generic name: ${list}` })),
+          : ctx.tx({ es: `Propiedades con un nombre genérico: ${list}`, en: `Properties with a generic name: ${list}` }), { what: `properties=${list}` }),
       );
     }
     for (const { prop, values: options } of defs) {
@@ -386,7 +391,7 @@ export const namesCheck: Check = {
       out.push(
         ctx.finding(node, page, this.meta, values.length === 1
           ? ctx.tx({ es: `Valor con un nombre genérico en ${prop}: ${list}`, en: `Value with a generic name in ${prop}: ${list}` })
-          : ctx.tx({ es: `${values.length} valores con un nombre genérico en ${prop}: ${list}`, en: `${values.length} values with a generic name in ${prop}: ${list}` })),
+          : ctx.tx({ es: `${values.length} valores con un nombre genérico en ${prop}: ${list}`, en: `${values.length} values with a generic name in ${prop}: ${list}` }), { what: `values=${prop}` }),
       );
     }
     return out.length ? out : null;
@@ -416,11 +421,11 @@ export const descriptionCheck: Check = {
       const message = desc
         ? ctx.tx({ es: `Descripción demasiado corta (${n} caracteres)`, en: `Description too short (${n} characters)` })
         : ctx.tx({ es: 'Sin descripción', en: 'No description' });
-      out.push(ctx.finding(node, page, this.meta, message));
+      out.push(ctx.finding(node, page, this.meta, message, { what: 'text' }));
     }
     // Muchos equipos no usan los enlaces de documentación (Simple Design System, ninguno): se piden si se activa.
     if (ctx.settings.requireDocLinks && (!target.documentationLinks || target.documentationLinks.length === 0)) {
-      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Sin enlace de documentación', en: 'No documentation link' }), { severity: 'info' }));
+      out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: 'Sin enlace de documentación', en: 'No documentation link' }), { severity: 'info', what: 'link' }));
     }
     return out.length ? out : null;
   },

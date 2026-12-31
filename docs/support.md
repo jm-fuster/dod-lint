@@ -10,7 +10,7 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 4. Click a finding to select that layer on the canvas.
 5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable or style it uses, fixes just that row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
 6. To see what each component is missing, switch the list from **Rules** to **Components**. See [Component by component](#component-by-component).
-7. **Report** gives you the audit in Markdown, to copy or download.
+7. **Report** gives you the audit in Markdown, grouped like the list, to copy or download.
 
 ## The checks
 
@@ -18,7 +18,7 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 |---|---|
 | Auto layout at every level | Frames and groups with two or more children and no auto layout. Top-level artboards, icons and vector art are skipped. |
 | Padding, gap and radius use tokens | Values typed by hand, and values off your spacing and radius scale. A radius that already makes a pill is bound to the scale’s largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer. The gap of a container with a single child, and negative gaps that match no variable, aren’t flagged. |
-| Text styles and resizing | Text without a text style or typography variables; fixed-size text boxes without truncation. |
+| Text styles and resizing | Text without a text style or typography variables. If exactly one text style in the file has the same values, the fix applies it. If none does, the finding names the closest one and what would change. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Also, fixed-size text boxes without truncation. |
 | Colors use tokens | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn’t checked, and neither are masks or the shapes inside a boolean operation, which aren’t visible. |
 | Semantic tokens, not primitives | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped. |
 | Shadows and blurs use styles | Shadows and blurs typed by hand, with no effect style and no variable in any of their fields. If exactly one effect style in the file has the same values, in the same order, the fix applies it. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Noise, texture and glass effects, and effects you can’t see, aren’t checked. |
@@ -93,7 +93,7 @@ Only when you click Fix, ignore a finding or save the settings. Audits only read
 Under 1 ms per layer: the 20,000 layers of the Buttons page in Material 3 take about 16 seconds, and a page with 3,000 layers a few seconds. The first audit in a file can take longer while the variables of its libraries load. You can switch to another window while it runs, and it keeps going. Only that first load of library variables needs the file in view: if they haven't arrived after 15 seconds without progress, the audit goes on without them and says which library is missing. **Cancel** stops it at any point.
 
 **How do I ignore a finding?**
-Click the crossed-out eye on its row, left of the fix button: that rule is ignored on that layer, for anyone who opens the file with DoD Lint. Ignored findings don't count, aren't fixed and are listed apart in the report. Click "Ignored" to see them, and the eye to bring one back. Right after ignoring, the notice at the bottom can undo it too. For text inside instances, which is listed once, it ignores that component text in all its instances.
+Click the crossed-out eye on its row, left of the fix button. That finding is ignored for anyone who opens the file with DoD Lint, and the other findings on the layer stay in the list. If the value changes, say from padding 16 to 20, it's listed again. Ignored findings don't count, aren't fixed and are listed apart in the report. Click "Ignored" to see them, and the eye to bring one back. Right after ignoring, the notice at the bottom can undo it too. For text inside instances, which is listed once, it ignores that component text in all its instances.
 
 **Where are the info findings?**
 The list starts with errors and warnings. Click **Info** to see the rest: notes that don't break the Definition of Done, such as placeholder text that is a property's default value, or an instance detached from a component that was deleted. If only info findings are left, the list says the Definition of Done is met.
@@ -105,7 +105,7 @@ Because something wasn't checked: the audit was cancelled, there were no layers 
 The same finding on the same layer in several variants of a set is listed once. Clicking the row selects all those layers, so you can fix them together in Figma; its fix button fixes them all and the eye ignores them all.
 
 **What does the number next to a finding mean?**
-How many layers have it. When three or more rows of a rule have the same value, like "Gap 8 is hard-coded", the list shows them as one line, with the most repeated ones first. Open it to see each layer. The buttons on the line act on all of them: the target icon selects them on the canvas (only the ones on one page, because Figma can't select across pages), the wrench fixes them and the crossed-out eye ignores them. Ignoring works by rule and layer, so if those layers have other findings of the same rule, they're ignored too. Hold the pointer over the eye to see how many.
+How many layers have it. When three or more rows of a rule have the same value, like "Gap 8 is hard-coded", the list shows them as one line, with the most repeated ones first. Open it to see each layer. The buttons on the line act on all of them: the target icon selects them on the canvas (only the ones on one page, because Figma can't select across pages), the wrench fixes them and the crossed-out eye ignores them.
 
 **I fixed something by hand. Do I have to audit again?**
 No. When the page or a style changes after an audit, also by someone else, a bar above the results offers **Update the list**: it runs the checks again only on the layers that have findings, and on the ones fixed since the audit in case a fix was undone, and updates their rows in place. Changes made by DoD Lint itself (fixing, ignoring, saving settings) don't count. If someone else changes a component's own properties, like its padding or its fill, the bar doesn't show up, because Figma doesn't tell plugins about it: audit again. New problems on layers that had no findings only show up with a new audit. If the settings changed, the bar offers **Audit again** instead, because a different Definition of Done can apply to any layer.
@@ -125,7 +125,7 @@ Text placed straight on the page or in a section, outside any frame, titles or a
 Hidden layers are skipped, except those a boolean component property or a variable can show: they appear as soon as someone turns them on, so they're checked anyway. Turn on "Include hidden layers" to check everything.
 
 **Why can't this finding be fixed automatically?**
-A fix is offered only when there's a single right answer. That means exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, exactly one effect style with the same shadows and blurs, or a broken reference to remove.
+A fix is offered only when there's a single right answer. That means exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, exactly one text or effect style with the same values, or a broken reference to remove.
 
 **Some fixes were skipped.**
 Before applying a fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If you edited the layer, applied a style or changed the variable or style since then, that fix is skipped. Click **Update the list**, in the bar above the results, to see where those layers stand now.

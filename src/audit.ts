@@ -4,7 +4,7 @@ import type { FloatKind, NodeScope, PlacedType, SlotContent } from './context';
 import { CHECKS } from './checks';
 import type { Check } from './checks';
 import type { Lang } from './i18n';
-import { ignoreKeyOf, isPlacedKey, placedKeyOf, readIgnored } from './ignore';
+import { ignoredBy, isPlacedKey, keyAt, placedKeyOf, readIgnored } from './ignore';
 import type { Patience } from './library';
 import { findNodes } from './nodes';
 
@@ -97,7 +97,7 @@ function anchorTo(f: Finding, anchor: SceneNode, ctx: AuditContext): void {
   const base = [ctx.path(anchor), anchor.name].filter(Boolean).join(' / ');
   f.path = f.path ? `${base} / ${f.path}` : base;
   f.nodeId = anchor.id;
-  f.ignoreKey = ignoreKeyOf(f.checkId, anchor.id);
+  f.ignoreKey = keyAt(f.ignoreKey, anchor.id);
   f.anchored = true;
   f.componentId = ctx.componentOf(anchor)?.id;
   delete f.fix;
@@ -304,9 +304,12 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   const findings: Finding[] = [];
   // Lo ignorado se marca al encontrarlo y no cuenta para el tope: con 1.000 ignorados de una regla, los demás no
   // llegaban a salir.
-  const ignored = readIgnored();
+  const ignored = new Set(Object.keys(readIgnored()));
   const mark = (list: Finding[]) => {
-    for (const f of list) if (Object.prototype.hasOwnProperty.call(ignored, f.ignoreKey)) f.ignored = true;
+    for (const f of list) {
+      const key = ignoredBy(ignored, f.ignoreKey);
+      if (key) f.ignored = key;
+    }
   };
   const components = new Map<string, ComponentInfo>();
   /** Apunta en su componente que una regla no se ha comprobado en esta capa o, sin regla, que no se ha visto entero. */

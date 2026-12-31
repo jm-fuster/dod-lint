@@ -6,7 +6,7 @@ import type { FloatKind } from './context';
 import { runAudit } from './audit';
 import { onLibraryProgress } from './library';
 import type { Patience } from './library';
-import { applyFix } from './fixes';
+import { applyFix, loadFonts } from './fixes';
 import { LastFix } from './undo';
 import type { FixedLayer, UndoResult } from './undo';
 import { OwnChanges, SelectedComponents } from './changes';
@@ -257,6 +257,7 @@ async function fix(msg: Extract<UIToCode, { type: 'fix' }>): Promise<void> {
     const ctx = new AuditContext(settings);
     await ctx.init({ patience });
     const nodes = await findNodes(msg.items.map((i) => i.nodeId));
+    await loadFonts(msg.items.map((i) => ({ node: nodes.get(i.nodeId), fix: i.fix })), ctx);
     for (const item of msg.items) {
       try {
         const node = nodes.get(item.nodeId) ?? null;

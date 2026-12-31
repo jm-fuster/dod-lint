@@ -38,7 +38,7 @@ test('ni lo ignorado ni la información le quitan el aprobado a un componente', 
   place([set('Button', () => [literal('Caja')])]);
   const { components, findings } = await audit(only('color'));
   assert.equal(statusOf(components[0], findings, ['color']).meets, false);
-  assert.equal(statusOf(components[0], findings.map((f) => ({ ...f, ignored: true })), ['color']).meets, true);
+  assert.equal(statusOf(components[0], findings.map((f) => ({ ...f, ignored: f.ignoreKey })), ['color']).meets, true);
   assert.equal(statusOf(components[0], findings.map((f) => ({ ...f, severity: 'info' as const })), ['color']).meets, true);
 });
 
@@ -57,7 +57,7 @@ test('un texto que se repite en dos componentes les falta a los dos, aunque en l
   assert.deepEqual(nodes, { Card: [['I2:1;1:2', 'Card / Badge']], Banner: [['I2:3;1:2', 'Banner / Badge']] });
   // Ignorarlo lo ignora en todas sus instancias, así que también en los dos componentes.
   assert.equal(result.findings[0].elsewhere![0].ignoreKey, result.findings[0].ignoreKey);
-  const ignored = findingsByComponent([{ ...result.findings[0], ignored: true }], result.components);
+  const ignored = findingsByComponent([{ ...result.findings[0], ignored: result.findings[0].ignoreKey }], result.components);
   for (const c of result.components) assert.equal(statusOf(c, ignored.get(c.id)!, ['contrast']).meets, true);
 });
 

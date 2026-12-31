@@ -38,7 +38,7 @@ test('un color escrito a mano en una capa de una instancia sale como override, c
   assert.deepEqual(of(colors, 'color'), [['I2:1;1:2', `Relleno #FFFFFF sin token (coincide con surface/default)${NOTE}`]]);
   assert.equal(colors[0].fix?.kind, 'bind-color');
   assert.equal(colors[0].overridden, true);
-  assert.equal(colors[0].ignoreKey, 'color|I2:1;1:2');
+  assert.equal(colors[0].ignoreKey, 'color|I2:1;1:2|fills=#FFFFFF');
 });
 
 test('solo cuenta lo sobrescrito: cambiar el contenido de un texto no hace revisar su color ni su estilo', async () => {
@@ -63,7 +63,7 @@ test('la tipografía y el padding sobrescritos cuentan cada uno por su lado', as
   place([instance('2:1', main, [text, box], [['I2:1;1:2', ['fontSize', 'textStyleId']], ['I2:1;1:4', ['paddingLeft']]])]);
   const { findings } = await audit({}, withTokens);
   // La caja fija sin truncado viene del componente: la instancia solo cambió la tipografía.
-  assert.deepEqual(of(findings, 'text'), [['I2:1;1:2', `Texto sin estilo de texto ni variables tipográficas (Inter Regular 14)${NOTE}`]]);
+  assert.deepEqual(of(findings, 'text'), [['I2:1;1:2', `Inter Regular 14 sin estilo${NOTE}`]]);
   assert.deepEqual(of(findings, 'spacing'), [['I2:1;1:4', `Padding 12 sin token${NOTE}`]]);
 });
 
@@ -144,8 +144,8 @@ test('un texto sobrescrito se revisa por contraste, que se agrupa, y por su colo
   assert.match(contrast[0].message, /se repite en 2 instancias/);
   assert.equal(contrast[0].ignoreKey, 'contrast|src:1:2');
   assert.deepEqual(findings.filter((f) => f.checkId === 'color').map((f) => [f.nodeId, f.ignoreKey, f.overridden]), [
-    ['I2:1;1:2', 'color|I2:1;1:2', true],
-    ['I2:2;1:2', 'color|I2:2;1:2', true],
+    ['I2:1;1:2', 'color|I2:1;1:2|fills=#E6E6E6', true],
+    ['I2:2;1:2', 'color|I2:2;1:2|fills=#E6E6E6', true],
   ]);
 });
 

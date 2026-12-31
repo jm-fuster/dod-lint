@@ -89,7 +89,7 @@ test('un slot que Figma devuelve suelto tras deshacer se señala en su instancia
   assert.deepEqual(at('slots'), [['4:171', 'List', 'Slot "Content" con 3 elementos: admite como máximo 2', undefined]]);
   assert.deepEqual(at('color'), [['4:171', 'List / Content', 'Relleno #FFFFFF sin token (coincide con surface/default)', undefined]]);
   // Se ignoran por su instancia, que es donde se señalan.
-  assert.deepEqual([...new Set(result.findings.filter((f) => f.nodeId === '4:171').map((f) => f.ignoreKey))].sort(), ['color|4:171', 'slots|4:171']);
+  assert.deepEqual([...new Set(result.findings.filter((f) => f.nodeId === '4:171').map((f) => f.ignoreKey))].sort(), ['color|4:171|fills=#FFFFFF', 'slots|4:171|ABOVE_MAX']);
 });
 
 // ---------- Contraste de los textos de las instancias ----------

@@ -3,6 +3,7 @@ import type { AuditContext } from './context';
 import { colorEq } from './context';
 import { styleIdOf } from './checks/color';
 import { matchesStyle } from './checks/effects';
+import { matchesTextStyle } from './typography';
 
 type PaintTarget = 'fills' | 'strokes';
 
@@ -65,18 +66,35 @@ export function fixApplied(node: SceneNode | PageNode, fix: FixHint): boolean | 
 }
 
 /**
- * Carga las fuentes de un texto. Solo hace falta para propiedades tipográficas (textStyleId, characters…);
- * fills, strokes y sus estilos no la requieren, así que no se llama para ellos.
+ * Las fuentes que Figma pide cargadas para una corrección. Solo hacen falta para la tipografía de un texto: sus
+ * rellenos, sus trazos y los estilos de los dos se cambian sin ellas.
  */
-async function ensureFonts(node: SceneNode): Promise<void> {
-  if (node.type !== 'TEXT') return;
+async function fontsFor(node: BaseNode, fix: FixHint, ctx: AuditContext): Promise<FontName[]> {
+  const typographic = fix.kind === 'unbind' || ((fix.kind === 'apply-style' || fix.kind === 'clear-style') && fix.field === 'textStyleId');
+  if (node.type !== 'TEXT' || !typographic) return [];
   if (node.hasMissingFont) throw new Error('Fuente no disponible');
-  const names = node.characters.length
+  const fonts = node.characters.length
     ? node.getRangeAllFontNames(0, node.characters.length)
     : node.fontName !== figma.mixed
       ? [node.fontName]
       : [];
-  await Promise.all(names.map((f) => figma.loadFontAsync(f)));
+  // Con la fuente en una variable, la que tiene el estilo puede ser la de otro modo.
+  const style = fix.kind === 'apply-style' ? await ctx.getStyle(fix.styleId) : null;
+  return style?.type === 'TEXT' ? [...fonts, (style as TextStyle).fontName] : fonts;
+}
+
+async function ensureFonts(node: BaseNode, fix: FixHint, ctx: AuditContext): Promise<void> {
+  await Promise.all((await fontsFor(node, fix, ctx)).map((font) => ctx.loadFont(font)));
+}
+
+/**
+ * Carga las fuentes de toda una tanda antes de empezarla, cada una una vez y todas a la vez. Con Figma tapado, la
+ * séptima carga que espera a la anterior no volvía en más de un minuto, y al corregir cinco textos el plugin se
+ * quedaba a medias (medido el 31-12-2026).
+ */
+export async function loadFonts(items: ReadonlyArray<{ node?: BaseNode | null; fix: FixHint }>, ctx: AuditContext): Promise<void> {
+  // La que falle no para a las demás: su capa lo vuelve a ver en `applyFix` y cuenta como omitida.
+  await Promise.all(items.map(({ node, fix }) => (node ? ensureFonts(node, fix, ctx).catch(() => undefined) : undefined)));
 }
 
 /**
@@ -149,7 +167,7 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
       const alias = ((node.boundVariables ?? {}) as Record<string, unknown>)[fix.field] as VariableAlias | undefined;
       // Solo si sigue enlazado a la misma variable y esta sigue sin resolver.
       if (alias?.id !== fix.variableId || !(await ctx.brokenVariable(fix.variableId))) return false;
-      await ensureFonts(node);
+      await ensureFonts(node, fix, ctx);
       (node as unknown as { setBoundVariable(field: string, v: Variable | null): void }).setBoundVariable(fix.field, null);
       return true;
     }
@@ -166,10 +184,16 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
       return true;
     }
     case 'apply-style': {
-      if (!('effects' in node) || node.effectStyleId) return false;
       const s = await ctx.getStyle(fix.styleId);
       // Ni la capa ni el estilo han cambiado, o siguen valiendo lo mismo: aplicarlo no cambia lo que se ve.
-      if (s?.type !== 'EFFECT' || !(await matchesStyle(node.effects, (s as EffectStyle).effects, node, ctx))) return false;
+      if (fix.field === 'textStyleId') {
+        if (node.type !== 'TEXT' || node.textStyleId || s?.type !== 'TEXT' || !(await matchesTextStyle(node, s as TextStyle, ctx))) return false;
+        await ensureFonts(node, fix, ctx);
+        await node.setTextStyleIdAsync(s.id);
+        return true;
+      }
+      if (!('effects' in node) || node.effectStyleId || s?.type !== 'EFFECT') return false;
+      if (!(await matchesStyle(node.effects, (s as EffectStyle).effects, node, ctx))) return false;
       await node.setEffectStyleIdAsync(s.id);
       return true;
     }
@@ -188,7 +212,7 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
         case 'strokeStyleId':
           return call('setStrokeStyleIdAsync');
         case 'textStyleId':
-          await ensureFonts(node);
+          await ensureFonts(node, fix, ctx);
           return call('setTextStyleIdAsync');
         case 'effectStyleId':
           return call('setEffectStyleIdAsync');

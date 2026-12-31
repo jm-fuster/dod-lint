@@ -1,5 +1,12 @@
 // Cómo se enseña un mensaje del sandbox en una fila: lo que pasa, aparte de sus aclaraciones y etiquetas.
 import type { Text } from '../i18n';
+import type { Severity } from '../types';
+
+export const SEVERITY_LABEL: Record<Severity, Text> = {
+  error: { es: 'Error', en: 'Error' },
+  warning: { es: 'Aviso', en: 'Warning' },
+  info: { es: 'Info', en: 'Info' },
+};
 
 export interface Flag {
   label: Text;

@@ -127,7 +127,7 @@ test('un icono de un botón sin fondo se mide donde se coloca el botón, y sale 
   assert.equal(skippedGraphics, 0);
   assert.deepEqual(findings.map((f) => [f.nodeId, f.message, f.ignoreKey]), [['I7:1;6:2', 'Contraste del icono 1.06:1, mínimo 3:1 sobre Pantalla (#1F1F1F) (se repite en 2 instancias)', 'graphics|src:6:2']]);
   writeIgnored(['graphics|src:6:2'], true);
-  assert.deepEqual((await audit(only)).findings.map((f) => f.ignored), [true]);
+  assert.deepEqual((await audit(only)).findings.map((f) => f.ignored), ['graphics|src:6:2']);
 });
 
 test('un componente que es solo un icono no cuenta como sin medir', async () => {

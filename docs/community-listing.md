@@ -28,7 +28,7 @@ DoD Lint checks your design system against a Definition of Done: the things ever
 What it checks (18 rules)
 • Auto layout at every level: frames and groups with several children and no auto layout.
 • Padding, gap and radius use tokens and stay on your scale.
-• Text styles and resizing: text without a style or typography variables, and fixed boxes that overflow.
+• Text styles and resizing: text without a style or typography variables, with the style that matches or the closest one, and fixed boxes that overflow.
 • Colors use tokens: literal fills and strokes, with the matching variable when there is one.
 • Semantic tokens, not primitives: layers bound straight to a primitive collection.
 • Shadows and blurs use styles: effects typed by hand, with the matching effect style when there is one.
@@ -49,7 +49,7 @@ Built for slots
 Content placed in an instance's slots is audited like any other layer, and a slot's default content is checked once, in its component. Figma's own slot limits (minimum, maximum, preferred instances) show up as findings on the slot that breaks them.
 
 Safe fixes
-Fixes never invent values. They bind a variable that already has the exact value, from the file or from a library or Figma UI kit it uses, apply an effect style with the same shadows, snap to the nearest step of your scale if you allow it, or remove a reference that no longer resolves. Each batch is a single undo step, and you can undo it from the plugin right away. A slot's default content inside an instance is never touched, because editing it would override the whole slot.
+Fixes never invent values. They bind a variable that already has the exact value, from the file or from a library or Figma UI kit it uses, apply a text or effect style with the same values, snap to the nearest step of your scale if you allow it, or remove a reference that no longer resolves. Each batch is a single undo step, and you can undo it from the plugin right away. A slot's default content inside an instance is never touched, because editing it would override the whole slot.
 
 Free
 Everything is free: selection, page and whole-file audits with all 18 checks, fixes and the Markdown report.
@@ -93,7 +93,7 @@ En el formulario (paso 3 de la publicación, visto el 02-10-2026) las preguntas 
 1. **Backend:** «No, I do not host a backend service for my plugin/widget.»
 2. **Peticiones de red:** solo «My plugin/widget does not make any network requests.» El manifiesto declara `allowedDomains: ["none"]`, y el panel no carga fuentes, scripts ni imágenes de fuera.
 3. **Autenticación:** «No, my plugin/widget does not require or use any user authentication.» Tampoco lee quién es el usuario.
-4. **Almacenamiento:** solo «Yes, my plugin/widget stores data read/derived from Figma's plugin API locally (eg. localStorage, figma.clientStorage, or node.setPluginData).» Los ajustes que difieren de los valores por defecto y los hallazgos ignorados (regla, capa y fecha) van en el pluginData del archivo, y el idioma en clientStorage. «No» no vale, porque los ajustes guardan identificadores de colecciones y los ignorados, de capas. Nada se guarda fuera de Figma.
+4. **Almacenamiento:** solo «Yes, my plugin/widget stores data read/derived from Figma's plugin API locally (eg. localStorage, figma.clientStorage, or node.setPluginData).» Los ajustes que difieren de los valores por defecto y los hallazgos ignorados (regla, capa, valor y fecha) van en el pluginData del archivo, y el idioma en clientStorage. «No» no vale, porque los ajustes guardan identificadores de colecciones y los ignorados, de capas. Nada se guarda fuera de Figma.
 5. **Actualizaciones:** «I am a solo developer. I manage and update my plugin/widget myself.»
 
 Hay que dejar marcada «Acepto compartir esta información» para que las respuestas salgan en la ficha.
@@ -129,7 +129,7 @@ Dónde están:
 
 El archivo «Try DoD Lint» (30-12-2026), para el campo «Incluir un archivo de área de pruebas» del formulario. Una página con los pasos, los componentes de una tienda de plantas inventada y una pantalla que los usa, con fallos puestos a propósito.
 
-Con los ajustes por defecto y el código de `main` del 30-12-2026, auditar la página da 61 hallazgos de las 18 reglas. 30 se corrigen solos sin que cambie el diseño, y quedan 28. El de iconos y bordes es el de Plant card: el fondo de la planta está escrito a mano y en oscuro el icono pasa a ser de su mismo color. Se va al corregir ese fondo. La sombra de Plant card está escrita a mano y vale lo mismo que el estilo `shadow/card`. Plant row no tiene ninguno. Si cambia una regla, conviene volver a auditarlo.
+Con los ajustes por defecto y el código del 31-12-2026, auditar la página da 61 hallazgos de las 18 reglas. 30 se corrigen solos sin que cambie el diseño, y quedan 28. El de iconos y bordes es el de Plant card: el fondo de la planta está escrito a mano y en oscuro el icono pasa a ser de su mismo color. Se va al corregir ese fondo. La sombra de Plant card está escrita a mano y vale lo mismo que el estilo `shadow/card`. Plant row no tiene ninguno. Si cambia una regla, conviene volver a auditarlo.
 
 ## Antes de enviar
 

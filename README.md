@@ -57,7 +57,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 | **Tokens** | Colors use tokens<br>`color` | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn't checked | 🔴 | ✓ |
 | | Semantic tokens, not primitives<br>`primitive` | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped | 🟠 | ✓ |
 | | Shadows and blurs use styles<br>`effects` | Shadows and blurs typed by hand, with no effect style or variables. If a style in the file has exactly the same values, the finding names it | 🟠 | ✓ |
-| **Text** | Text styles and resizing<br>`text` | Text without a text style or typography variables; fixed-size text boxes without truncation | 🟠 ⚪ | |
+| **Text** | Text styles and resizing<br>`text` | Text without a text style or typography variables. If a style in the file has exactly the same values, the finding names it; if not, it names the closest one. Also fixed-size text boxes without truncation | 🟠 ⚪ | ✓ |
 | | Real content, not placeholders<br>`placeholder` | Generic default text in components ("Text", "Label", "Button"…) and lorem ipsum anywhere. If it's the default value of a text property, which each instance changes, it's listed as info | 🟠 ⚪ | |
 | **Components** | Complete states<br>`states` | Sets whose State axis is missing states, combinations that lack one the rest of the set has, and interactive components without a State axis. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed | 🟠 ⚪ | |
 | | Variants don't overlap<br>`stacked` | Variants in a set that overlap on the canvas. If one covers half or more of another, they're stacked and the one below goes unnoticed | 🟠 ⚪ | |
@@ -79,7 +79,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
   <img src="docs/readme/en/fixes.png" alt="Fill #1A1A1A becomes text/primary, padding 16 becomes space/4 and radius 8 becomes radius/md" width="100%">
 </p>
 
-- **They never invent values.** They bind a variable that already exists and has exactly the same value, apply an effect style with the same shadows, snap to the nearest step of your scale if you turn that on in settings (it's off by default, because it changes the measurement), or remove a reference that no longer resolves.
+- **They never invent values.** They bind a variable that already exists and has exactly the same value, apply a text or effect style with the same values, snap to the nearest step of your scale if you turn that on in settings (it's off by default, because it changes the measurement), or remove a reference that no longer resolves.
 - **They check before touching anything.** Before each fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If something changed, that fix is skipped.
 - **By check or by row.** **Fix all** on a check applies the fixes the filter shows. The wrench on a row, which names the variable or style it uses ("space/sm", "12 · space/3"), fixes just that row. A value that repeats across layers ("Gap 8 is hard-coded", 137 layers) is a single line, and you can fix it everywhere at once.
 - **One undo step per batch.** A notice at the bottom offers **Undo** for a few seconds. While DoD Lint has the focus, Ctrl+Z (Cmd+Z on Mac) undoes the batch too.

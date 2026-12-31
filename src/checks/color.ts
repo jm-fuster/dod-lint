@@ -109,8 +109,12 @@ export const colorCheck: Check = {
         }
       }
       if (literal) {
-        const message = ctx.tx({ es: `Texto con ${literal} segmento(s) de color literal${scope.suffix}`, en: `Text with ${literal} hard-coded color segment(s)${scope.suffix}` });
-        out.push(ctx.finding(node, page, this.meta, message));
+        const one = literal === 1;
+        const message = ctx.tx({
+          es: `Texto con ${literal} ${one ? 'segmento' : 'segmentos'} de color literal${scope.suffix}`,
+          en: `Text with ${literal} hard-coded color ${one ? 'segment' : 'segments'}${scope.suffix}`,
+        });
+        out.push(ctx.finding(node, page, this.meta, message, { what: 'fills=segments' }));
       }
       scope.targets = scope.targets.filter((t) => t !== 'fills');
     }
@@ -144,16 +148,16 @@ export const colorCheck: Check = {
           }
           const label = ctx.tx(LABEL[target]);
           const hex = toHex(rgba);
-          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} ${hex} sin token${hint}${scope.suffix}`, en: `${label} ${hex} is hard-coded${hint}${scope.suffix}` }), { fix }));
+          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} ${hex} sin token${hint}${scope.suffix}`, en: `${label} ${hex} is hard-coded${hint}${scope.suffix}` }), { fix, what: `${target}=${hex}` }));
         } else if (paint.type.startsWith('GRADIENT')) {
           const g = paint as GradientPaint;
           const unbound = g.gradientStops.filter((s) => !s.boundVariables?.color).length;
           if (!unbound) return;
           const message = ctx.tx({
-            es: `${LABEL[target].es} degradado con ${unbound} parada(s) sin token${scope.suffix}`,
-            en: `Gradient ${LABEL[target].en.toLowerCase()} with ${unbound} hard-coded stop(s)${scope.suffix}`,
+            es: `${LABEL[target].es} degradado con ${unbound} ${unbound === 1 ? 'parada' : 'paradas'} sin token${scope.suffix}`,
+            en: `Gradient ${LABEL[target].en.toLowerCase()} with ${unbound} hard-coded ${unbound === 1 ? 'stop' : 'stops'}${scope.suffix}`,
           });
-          out.push(ctx.finding(node, page, this.meta, message, { severity: 'info' }));
+          out.push(ctx.finding(node, page, this.meta, message, { severity: 'info', what: `${target}=gradient` }));
         }
       });
     }
@@ -193,7 +197,7 @@ export const primitiveCheck: Check = {
           if (v && ctx.isPrimitiveVar(v) && !ctx.documents(node, v)) {
             const name = ctx.varName(v);
             const message = ctx.tx({ es: `Segmento de texto enlazado a la primitiva ${name}${scope.suffix}`, en: `Text segment bound to the primitive ${name}${scope.suffix}` });
-            out.push(ctx.finding(node, page, this.meta, message));
+            out.push(ctx.finding(node, page, this.meta, message, { what: `segment=${v.id}` }));
           }
         }
       }
@@ -232,7 +236,7 @@ export const primitiveCheck: Check = {
         if (styled) hint += ctx.tx({ es: ' (del estilo)', en: ' (from its style)' });
         const label = ctx.tx(LABEL[target]);
         const name = ctx.varName(v);
-        out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} enlazado a la primitiva ${name}${hint}${scope.suffix}`, en: `${label} bound to the primitive ${name}${hint}${scope.suffix}` }), { fix }));
+        out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} enlazado a la primitiva ${name}${hint}${scope.suffix}`, en: `${label} bound to the primitive ${name}${hint}${scope.suffix}` }), { fix, what: `${target}=${v.id}` }));
       }
     }
     return out.length && !ctx.unpainted(node) ? out : null;

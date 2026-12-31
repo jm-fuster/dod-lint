@@ -1,4 +1,4 @@
-// Hallazgos ignorados: una regla en una capa, guardada en el archivo para que la vea igual quien lo abra.
+// Hallazgos ignorados: lo que dice una regla de una capa, guardado en el archivo para que lo vea igual quien lo abra.
 
 export const IGNORED_KEY = 'dodlint.ignored.v1';
 
@@ -8,8 +8,24 @@ export const IGNORED_KEY = 'dodlint.ignored.v1';
  */
 const PART_MAX = 90_000;
 
-/** Clave con la que se ignora un hallazgo: la regla y la capa. */
-export const ignoreKeyOf = (checkId: string, nodeId: string) => `${checkId}|${nodeId}`;
+/**
+ * Clave con la que se ignora un hallazgo: la regla, la capa y, si la regla puede dar varios en una capa, lo que dice este
+ * (`what`, «padding=16»). Así, ignorar un padding no se lleva el gap de la misma capa, y si el valor cambia vuelve a
+ * salir. Hasta el 31-12-2026 era solo la regla y la capa: esas claves siguen valiendo (ver `ignoredBy`).
+ */
+export function ignoreKeyOf(checkId: string, nodeId: string, what?: string): string {
+  if (what === undefined) return `${checkId}|${nodeId}`;
+  return `${checkId}|${nodeId}|${what.replace(/[^ -~]|[|%]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}`;
+}
+
+/** La misma clave en otra capa. */
+export function keyAt(key: string, nodeId: string): string {
+  const [checkId, , ...what] = key.split('|');
+  return [checkId, nodeId, ...what].join('|');
+}
+
+/** Con qué clave se ignora un hallazgo, si está entre estas: con la suya o con la de su regla entera en la capa. */
+export const ignoredBy = (keys: ReadonlySet<string>, key: string): string | undefined => [key, key.split('|', 2).join('|')].find((k) => keys.has(k));
 
 /**
  * Clave de una capa de instancia revisada donde está colocada: la capa original del componente, que es el

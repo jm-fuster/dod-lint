@@ -102,11 +102,13 @@ function noteTokenUse(node: SceneNode, ctx: AuditContext): void {
   }
 }
 
-const PADDING: Text = { es: 'Padding', en: 'Padding' };
-const GAP: Text = { es: 'Gap', en: 'Gap' };
-const ROW_GAP: Text = { es: 'Gap entre filas', en: 'Row gap' };
-const COLUMN_GAP: Text = { es: 'Gap entre columnas', en: 'Column gap' };
-const RADIUS: Text = { es: 'Radio', en: 'Radius' };
+/** Cada medida, con cómo se llama en la lista y, en `id`, en la clave con la que se ignora. */
+type Measure = Text & { id: string };
+const PADDING: Measure = { id: 'padding', es: 'Padding', en: 'Padding' };
+const GAP: Measure = { id: 'gap', es: 'Gap', en: 'Gap' };
+const ROW_GAP: Measure = { id: 'row-gap', es: 'Gap entre filas', en: 'Row gap' };
+const COLUMN_GAP: Measure = { id: 'column-gap', es: 'Gap entre columnas', en: 'Column gap' };
+const RADIUS: Measure = { id: 'radius', es: 'Radio', en: 'Radius' };
 
 /** Padding, gap y radio enlazados a variables de la escala. */
 export const spacingCheck: Check = {
@@ -145,7 +147,7 @@ export const spacingCheck: Check = {
     const half = () => (halfSide ??= 'width' in node ? Math.min(node.width, node.height) / 2 : Infinity);
 
     /** Avisa de un campo, o de varios con el mismo valor (los lados de un padding), en un solo hallazgo. */
-    const report = (fields: string | string[], labelText: Text, value: number, kind: FloatKind) => {
+    const report = (fields: string | string[], measure: Measure, value: number, kind: FloatKind) => {
       const list = typeof fields === 'string' ? [fields] : fields;
       const field = list[0];
       if (value === 0 || bound[field]) return;
@@ -167,7 +169,7 @@ export const spacingCheck: Check = {
       // Un gap negativo solapa a propósito (un grupo de avatares) y no está en ninguna escala: solo se avisa si hay
       // una variable con ese valor. El paso más cercano a -8 sería positivo y lo desharía.
       if (value < 0 && !preferred.length) return;
-      const label = ctx.tx(labelText);
+      const label = ctx.tx(measure);
       const v = round2(value);
       let fix: FixHint | undefined;
       let message: string;
@@ -225,7 +227,7 @@ export const spacingCheck: Check = {
       } else {
         message = ctx.tx({ es: `${label} ${v} sin token`, en: `${label} ${v} is hard-coded` });
       }
-      const finding = ctx.finding(node, page, this.meta, message + suffix, { severity: offScale ? 'error' : 'warning', fix });
+      const finding = ctx.finding(node, page, this.meta, message + suffix, { severity: offScale ? 'error' : 'warning', fix, what: `${measure.id}=${v}` });
       // Sin variables de este tipo en el archivo no hay ningún token al que enlazarlo: la auditoría decide al final
       // si se avisa capa a capa (ver `AuditContext.unscaled`).
       if (!ctx.scaleFor(kind).size) ctx.unscaled.set(finding, kind);
@@ -236,8 +238,8 @@ export const spacingCheck: Check = {
     // usa el componente. Los hijos se miran solo si hay un gap que avisar.
     let severalMemo: boolean | undefined;
     const several = (box: LayoutNode) => (severalMemo ??= ctx.isSlot(box) || inFlow(box, ctx) > 1);
-    const reportGap = (box: LayoutNode, field: string, labelText: Text, value: number) => {
-      if (value !== 0 && !bound[field] && several(box)) report(field, labelText, value, 'spacing');
+    const reportGap = (box: LayoutNode, field: string, measure: Measure, value: number) => {
+      if (value !== 0 && !bound[field] && several(box)) report(field, measure, value, 'spacing');
     };
 
     if (layout) {
