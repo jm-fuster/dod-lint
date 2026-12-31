@@ -4,7 +4,7 @@ import { WHITE, context, node, page, place, reset, solid } from './figma';
 import { colorEq, compilePattern, composite, contrastRatio, over, round2, slotContentOf, toHex } from '../src/context';
 import { contrastCheck } from '../src/checks/contrast';
 import { DEFAULT_SETTINGS, mergeSettings } from '../src/settings';
-import { resolveLang } from '../src/i18n';
+import { listOf, resolveLang } from '../src/i18n';
 import type { Settings } from '../src/types';
 
 const hex = (h: string) => ({ r: parseInt(h.slice(1, 3), 16) / 255, g: parseInt(h.slice(3, 5), 16) / 255, b: parseInt(h.slice(5, 7), 16) / 255, a: 1 });
@@ -58,6 +58,13 @@ test('idioma: manda el ajuste y, en automático, el del sistema; sin saberlo, in
   assert.equal(resolveLang('auto', 'en-GB'), 'en');
   assert.equal(resolveLang('auto', null), 'en');
   assert.equal(resolveLang(undefined), 'en');
+});
+
+test('una lista de nombres dice hasta tres y cuántos más hay', () => {
+  assert.deepEqual(listOf([]), { es: '', en: '' });
+  assert.deepEqual(listOf(['A']), { es: 'A', en: 'A' });
+  assert.deepEqual(listOf(['A', 'B', 'C']), { es: 'A, B y C', en: 'A, B and C' });
+  assert.deepEqual(listOf(['A', 'B', 'C', 'D', 'E']), { es: 'A, B, C y 2 más', en: 'A, B, C and 2 more' });
 });
 
 test('un patrón de nombres interactivos no válido cae en el de reserva', () => {

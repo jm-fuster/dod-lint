@@ -46,7 +46,7 @@ test('con dos estilos iguales no se elige ninguno, y uno de una biblioteca no se
   addTextStyle('Lib', 'library/display', inter('Bold', 40, 48), true);
   put(text(inter('Regular', 14, 20)), text(inter('Bold', 40, 48)));
   const found = await run();
-  assert.deepEqual(found.map((f) => f.message), ['Inter Regular 14 sin estilo (2 estilos coinciden)', 'Inter Bold 40 sin estilo']);
+  assert.deepEqual(found.map((f) => f.message), ['Inter Regular 14 sin estilo (2 estilos coinciden: Body y Paragraph)', 'Inter Bold 40 sin estilo']);
   assert.deepEqual(found.map((f) => f.fix), [undefined, undefined]);
 });
 
@@ -73,12 +73,25 @@ test('si ninguno vale lo mismo, se dice el más cercano y qué cambiaría', asyn
   assert.ok((await run()).every((f) => !f.fix));
 });
 
-test('entre dos igual de cerca gana el de peso más parecido y después el mayor; empatados del todo, ninguno', async () => {
+test('entre dos igual de cerca gana el de peso más parecido, después el mayor y después el que menos px cambie; los repetidos se dicen todos', async () => {
   scale();
   put(text(inter('Regular', 13, 'AUTO')), text(inter('Medium', 13, 'AUTO')));
   assert.deepEqual(await hints(), ['(el más cercano es Body: tamaño 14, interlineado 20)', '(el más cercano es Label: tamaño 14, interlineado 20)']);
   addTextStyle('Body2', 'Paragraph', inter('Regular', 14, 20));
-  assert.deepEqual((await hints())[0], '');
+  assert.equal((await hints())[0], '(los más cercanos son Body y Paragraph: tamaño 14, interlineado 20)');
+  assert.equal((await hints('en'))[0], '(closest are Body and Paragraph: size 14, line height 20)');
+
+  const spaced = (value: number) => ({ letterSpacing: { unit: 'PIXELS', value } });
+  addTextStyle('Tight', 'Tight', inter('Bold', 40, 48, spaced(0.1)));
+  addTextStyle('Wide', 'Wide', inter('Bold', 40, 48, spaced(0.5)));
+  put(text(inter('Bold', 40, 48)), text(inter('Bold', 40, 48, spaced(0.4))), text(inter('Bold', 40, 'AUTO', spaced(0.6))), text(inter('Bold', 40, 48, spaced(0.3))));
+  assert.deepEqual(await hints(), [
+    '(el más cercano es Tight: espaciado entre letras 0.1 px)',
+    '(el más cercano es Wide: espaciado entre letras 0.5 px)',
+    '(el más cercano es Wide: interlineado 48, espaciado entre letras 0.5 px)',
+    // Justo en medio de dos distintos: no se dice ninguno.
+    '',
+  ]);
 });
 
 test('un estilo de otra familia o de un tamaño lejano no se parece, aunque sea el único', async () => {
@@ -137,6 +150,26 @@ test('con varias tipografías se dicen cuáles, y con alguna variable no se comp
     'Inter Regular 14 sin estilo (el más cercano es Body: interlineado 20)',
   ]);
   assert.ok(found.every((f) => !f.fix));
+});
+
+test('una fuente variable que Figma da por mezclada cuenta como una sola si es la misma en todo el texto', async () => {
+  scale();
+  const mixed = (globalThis as any).figma.mixed;
+  const variable = (style: string, wght: number) => ({ family: 'Inter', style, variationSettings: { wght, slnt: 0 } });
+  const part = (style: string, wght: number) => ({ fontName: variable(style, wght), fontSize: 14, openTypeFeatures: {} });
+  const texts = (extra: Record<string, unknown>, ...segments: any[]) => text({ ...inter('Regular', 14, 20), fontName: mixed, openTypeFeatures: mixed, fonts: segments.map((s) => s.fontName), segments, ...extra });
+  const twin = texts({}, part('Regular', 400), part('Regular', 400));
+  put(twin, texts({ fontSize: 15 }, { ...part('Regular', 400), fontSize: 15 }), texts({}, part('Regular', 400), part('Regular', 450)), texts({}, part('Regular', 400), part('Bold', 700)));
+  const found = await run();
+  assert.deepEqual(found.map((f) => f.message), [
+    'Inter Regular 14 sin estilo (coincide con Body)',
+    'Inter Regular 15 sin estilo (el más cercano es Body: tamaño 14)',
+    // Dos pesos distintos del mismo nombre: no es una sola fuente.
+    'Inter Regular 14 sin estilo',
+    'Varias tipografías sin estilo (Inter Regular 14, Inter Bold 14)',
+  ]);
+  assert.equal(await applyFix(twin, found[0].fix!, await context()), true);
+  assert.equal(twin.textStyleId, 'Body');
 });
 
 test('de un texto con estilo solo en una parte se dice la tipografía de lo demás', async () => {

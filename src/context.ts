@@ -684,7 +684,7 @@ export class AuditContext {
    * Firma completa de modos del nodo. Una variable puede resolver a valores distintos según el modo
    * de CUALQUIER colección de su cadena de alias, así que la caché no puede mirar solo la suya.
    */
-  private modeSignature(node: SceneNode): string {
+  modeSignature(node: SceneNode): string {
     const cached = this.sigMemo.get(node.id);
     if (cached !== undefined) return cached;
     const modes = this.modesOf(node);

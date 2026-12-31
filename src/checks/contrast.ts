@@ -3,6 +3,7 @@ import { AuditContext, colorEq, composite, contrastRatio, over, toHex } from '..
 import type { ModeAxis, RGBA } from '../context';
 import { hasFills, paintAlias, solidRGBA } from './color';
 import type { PaintTarget } from './color';
+import { listOf } from '../i18n';
 
 /** Modos con los que resolver las variables, por colección. Null: los que tiene cada capa. */
 export type ModeOverride = Readonly<Record<string, string>> | null;
@@ -323,12 +324,6 @@ function modeCombos(node: SceneNode, axes: ModeAxis[], ctx: AuditContext): { cur
   return { current: label(current), others };
 }
 
-/** «A», «A y B», «A, B y C», «A, B, C y 2 más». */
-function listOf(items: string[], and: string, more: (n: number) => string): string {
-  if (items.length > 3) return `${items.slice(0, 3).join(', ')} ${and} ${more(items.length - 3)}`;
-  return items.length > 1 ? `${items.slice(0, -1).join(', ')} ${and} ${items[items.length - 1]}` : items[0] ?? '';
-}
-
 /**
  * Mide una capa en los modos en los que se puede ver: el suyo y, dentro de un componente, los demás de las
  * colecciones de las que dependen sus colores, salvo las que fija un ancestro. Un componente tiene que verse bien en
@@ -373,12 +368,8 @@ export function worstOf<T extends { ratio: number; label: string }>(failing: T[]
   const worst = failing.reduce((a, b) => (b.ratio < a.ratio ? b : a));
   const inMode = worst.label ? ctx.tx({ es: ` en ${worst.label}`, en: ` in ${worst.label}` }) : '';
   const others = failing.filter((r) => r !== worst).map((r) => r.label);
-  const also = others.length
-    ? ctx.tx({
-        es: ` (también en ${listOf(others, 'y', (n) => `${n} más`)})`,
-        en: ` (also in ${listOf(others, 'and', (n) => `${n} more`)})`,
-      })
-    : '';
+  const list = listOf(others);
+  const also = others.length ? ctx.tx({ es: ` (también en ${list.es})`, en: ` (also in ${list.en})` }) : '';
   return { worst, inMode, also };
 }
 

@@ -1,6 +1,7 @@
 import type { Check } from './index';
 import type { Finding, FixHint } from '../types';
 import { OVERRIDE_NOTE, propertyName, round2 } from '../context';
+import { listOf } from '../i18n';
 import { isPlaceholder } from '../names';
 import { textStylesFor } from '../typography';
 
@@ -61,8 +62,14 @@ export const textCheck: Check = {
             hint = ctx.tx({ es: ` (coincide con ${name})`, en: ` (matches ${name})` });
             fix = { kind: 'apply-style', field: 'textStyleId', styleId: id };
           }
-        } else if (same.length) hint = ctx.tx({ es: ` (${same.length} estilos coinciden)`, en: ` (${same.length} styles match)` });
-        else if (near) hint = ctx.tx({ es: ` (el más cercano es ${near.name}: ${near.changes})`, en: ` (closest is ${near.name}: ${near.changes})` });
+        } else if (same.length) {
+          const names = listOf(same.map((s) => s.name));
+          hint = ctx.tx({ es: ` (${same.length} estilos coinciden: ${names.es})`, en: ` (${same.length} styles match: ${names.en})` });
+        } else if (near) {
+          const names = listOf(near.names);
+          const one = near.names.length === 1;
+          hint = ctx.tx({ es: ` (${one ? 'el más cercano es' : 'los más cercanos son'} ${names.es}: ${near.changes})`, en: ` (closest ${one ? 'is' : 'are'} ${names.en}: ${near.changes})` });
+        }
         const title = several ? ctx.tx({ es: `Varias tipografías sin estilo (${names})`, en: `Several fonts have no style (${names})` }) : ctx.tx({ es: `${names} sin estilo`, en: `${names} has no style` });
         out.push(ctx.finding(node, page, this.meta, `${title}${hint}${suffix}`, { fix, what: `style=${names}` }));
       }

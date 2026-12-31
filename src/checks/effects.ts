@@ -3,6 +3,7 @@ import type { FixHint } from '../types';
 import { OVERRIDE_NOTE, colorEq, round2, toHex } from '../context';
 import type { AuditContext, RGBA } from '../context';
 import { paintsOf, solidRGBA } from './color';
+import { listOf } from '../i18n';
 import type { Text } from '../i18n';
 
 /** Lo que se mira: sombras y desenfoques. El ruido, la textura y el cristal no admiten variables. */
@@ -112,7 +113,10 @@ export const effectsCheck: Check = {
     const fix: FixHint | undefined = styles.length === 1 ? { kind: 'apply-style', field: 'effectStyleId', styleId: styles[0].id } : undefined;
     let hint = '';
     if (styles.length === 1) hint = ctx.tx({ es: ` (coincide con ${styles[0].name})`, en: ` (matches ${styles[0].name})` });
-    else if (styles.length) hint = ctx.tx({ es: ` (${styles.length} estilos coinciden)`, en: ` (${styles.length} styles match)` });
+    else if (styles.length) {
+      const names = listOf(styles.map((s) => s.name));
+      hint = ctx.tx({ es: ` (${styles.length} estilos coinciden: ${names.es})`, en: ` (${styles.length} styles match: ${names.en})` });
+    }
 
     const list = literal.map((e) => describe(e, ctx.tx(LABEL[e.type]!)));
     const key = literal.map((e) => describe(e, e.type)).join(', ');

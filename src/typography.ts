@@ -21,6 +21,27 @@ type Values = { [F in Exclude<Field, 'fontName'>]: Exclude<TextNode[F], symbol> 
 /** Cada lectura cruza al hilo de Figma (unos 50 µs, el 31-12-2026): se lee campo a campo y solo lo que hace falta. */
 type Read = <F extends Field>(field: F) => Values[F];
 
+/**
+ * Lee los campos de un texto, cada uno una vez. Con fuentes variables, Figma da a veces por mezclada (`figma.mixed`) una
+ * que es la misma en todo el texto, y también sus funciones OpenType: en Material 3 pasaba en 322 de los 742 textos sin
+ * estilo de fuera de las instancias (31-12-2026). Por partes se ve que es una sola, aunque a veces salga partida en dos iguales.
+ */
+function reader(node: TextNode, valueOf: (field: Field) => unknown): Read {
+  const seen = new Map<Field, unknown>();
+  const get = (field: Field) => {
+    if (seen.has(field)) return seen.get(field);
+    let value = valueOf(field);
+    if (typeof value === 'symbol') {
+      const parts: ReadonlyArray<Partial<Record<Field, unknown>>> = node.getStyledTextSegments([field as 'fontName']);
+      const values = new Set(parts.map((part) => JSON.stringify(part[field])));
+      if (values.size === 1) value = parts[0][field];
+    }
+    seen.set(field, value);
+    return value;
+  };
+  return get as Read;
+}
+
 const close = (a: number, b: number) => Math.abs(a - b) < 0.01;
 
 const WEIGHT_NAMES: ReadonlyArray<[RegExp, number]> = [
@@ -40,12 +61,17 @@ function sameFont(a: Font, b: Font): boolean {
 }
 
 type Measure = LineHeight | LetterSpacing;
+/** Una medida en px a su tamaño. El interlineado automático depende de la fuente: suele ser unas 1,2 veces el tamaño. */
+const px = (m: Measure, size: number) => (m.unit === 'AUTO' ? size * 1.2 : m.unit === 'PERCENT' ? (m.value * size) / 100 : m.value);
 /** Dos medidas iguales: con la misma unidad o, si no, con los mismos px a su tamaño (el 150% de 16 son 24). */
 function sameMeasure(a: Measure, sizeA: number, b: Measure, sizeB: number): boolean {
   if (a.unit === 'AUTO' || b.unit === 'AUTO') return a.unit === b.unit;
-  if (a.unit === b.unit) return close(a.value, b.value);
-  const px = (m: LetterSpacing, size: number) => (m.unit === 'PERCENT' ? (m.value * size) / 100 : m.value);
-  return close(px(a, sizeA), px(b, sizeB));
+  return a.unit === b.unit ? close(a.value, b.value) : close(px(a, sizeA), px(b, sizeB));
+}
+/** Cuántos px cambian entre los dos el interlineado y el espaciado entre letras. */
+function shift(text: Read, style: Values): number {
+  const fields = (['lineHeight', 'letterSpacing'] as const).filter((field) => typeof text(field) !== 'symbol');
+  return fields.reduce((sum, field) => sum + Math.abs(px(text(field), text('fontSize')) - px(style[field], style.fontSize)), 0);
 }
 
 function differs(field: Field, text: Read, style: Read): boolean {
@@ -86,13 +112,6 @@ function read(style: TextStyle): Known {
   const bound = Object.entries(style.boundVariables ?? {}).filter((entry): entry is [VariableBindableTextField, VariableAlias] => !!entry[1]);
   return { style, values, bound };
 }
-const memos = new WeakMap<AuditContext, Promise<Known[]>>();
-/** Los estilos de texto del archivo, leídos una vez por auditoría. */
-function knownStyles(ctx: AuditContext): Promise<Known[]> {
-  let known = memos.get(ctx);
-  if (!known) memos.set(ctx, (known = ctx.textStyles().then((styles) => styles.map(read))));
-  return known;
-}
 
 /** Lo que vale un estilo en una capa, con sus variables en el modo de ella. Null si alguna no se puede resolver. */
 async function valuesIn({ values, bound }: Known, node: SceneNode, ctx: AuditContext): Promise<Values | null> {
@@ -115,6 +134,31 @@ async function valuesIn({ values, bound }: Known, node: SceneNode, ctx: AuditCon
   return out;
 }
 
+type Resolved = Pick<Known, 'style' | 'values'>;
+async function resolveAll(known: Known[], node: SceneNode, ctx: AuditContext): Promise<Resolved[]> {
+  const out: Resolved[] = [];
+  for (const k of known) {
+    const values = await valuesIn(k, node, ctx);
+    if (values) out.push({ style: k.style, values });
+  }
+  return out;
+}
+
+const memos = new WeakMap<AuditContext, Promise<{ known: Known[]; inModes: Map<string, Promise<Resolved[]>> }>>();
+/**
+ * Los estilos de texto del archivo con lo que valen en una capa. Se leen una vez por auditoría y se resuelven una vez
+ * por combinación de modos: resolver en cada texto los 30 de Material 3 costaba 2,7 ms (31-12-2026).
+ */
+async function stylesIn(node: SceneNode, ctx: AuditContext): Promise<Resolved[]> {
+  let memo = memos.get(ctx);
+  if (!memo) memos.set(ctx, (memo = ctx.textStyles().then((styles) => ({ known: styles.map(read), inModes: new Map() }))));
+  const { known, inModes } = await memo;
+  const modes = known.some((k) => k.bound.length) ? ctx.modeSignature(node) : '';
+  let styles = inModes.get(modes);
+  if (!styles) inModes.set(modes, (styles = resolveAll(known, node, ctx)));
+  return styles;
+}
+
 /** Los campos de un texto que admiten variable. */
 const BINDABLE: readonly VariableBindableTextField[] = ['fontFamily', 'fontStyle', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent'];
 
@@ -127,7 +171,7 @@ const isPlain = (text: Read, bound: TextNode['boundVariables']) =>
  * auditoría.
  */
 export async function matchesTextStyle(node: TextNode, style: TextStyle, ctx: AuditContext): Promise<boolean> {
-  const text = ((field) => node[field]) as Read;
+  const text = reader(node, (field) => node[field]);
   if (!isPlain(text, node.boundVariables)) return false;
   const values = await valuesIn(read(style), node, ctx);
   return !!values && !differences(text, (field) => values[field]).length;
@@ -195,27 +239,30 @@ const compare = (a: number[], b: number[]) => a.map((n, i) => n - b[i]).find((d)
 /**
  * Los estilos del archivo que valen lo mismo que un texto o, si no hay ninguno, el que más se le parece y qué
  * cambiaría. Tiene que ser de la misma familia y de un tamaño cercano; entre esos, gana el de tamaño más parecido,
- * después el de peso más parecido, el que menos cambie y el mayor, que se lee mejor. Si dos empatan, no se dice ninguno.
+ * después el de peso más parecido, el que menos cosas cambie, el mayor, que se lee mejor, y el que menos px cambie. Los
+ * repetidos empatan y se dicen todos (en Material 3, title/small y label/large).
  */
-export async function textStylesFor(node: TextNode, ctx: AuditContext): Promise<{ same: TextStyle[]; near?: { name: string; changes: string } }> {
-  const text = ((field) => ctx.prop(node, field)) as Read;
+export async function textStylesFor(node: TextNode, ctx: AuditContext): Promise<{ same: TextStyle[]; near?: { names: string[]; changes: string } }> {
+  const text = reader(node, (field) => ctx.prop(node, field));
   if (!isPlain(text, ctx.prop(node, 'boundVariables'))) return { same: [] };
   const [font, size] = [text('fontName'), text('fontSize')];
   const candidates: Array<{ style: TextStyle; values: Values; fields: Field[]; rank: number[] }> = [];
-  for (const known of await knownStyles(ctx)) {
-    const values = await valuesIn(known, node, ctx);
-    if (!values || values.fontName.family !== font.family) continue;
+  for (const { style, values } of await stylesIn(node, ctx)) {
+    if (values.fontName.family !== font.family) continue;
     const distance = Math.abs(values.fontSize - size);
     if (distance > size * NEAR) continue;
     const fields = differences(text, (field) => values[field]);
     const heavier = Math.abs((weightOf(values.fontName) ?? 400) - (weightOf(font) ?? 400));
     // El que solo cambia en un detalle está más cerca que cualquiera que cambie en lo principal.
     const changes = fields.filter((field) => (MAIN as readonly Field[]).includes(field)).length;
-    candidates.push({ style: known.style, values, fields, rank: [round2(distance), heavier, changes, -values.fontSize] });
+    candidates.push({ style, values, fields, rank: [round2(distance), heavier, changes, -values.fontSize, round2(shift(text, values))] });
   }
   const same = candidates.filter((c) => !c.fields.length).map((c) => c.style);
   if (same.length) return { same };
-  const [best, next] = candidates.sort((a, b) => compare(a.rank, b.rank));
-  if (!best || (next && !compare(best.rank, next.rank))) return { same };
-  return { same, near: { name: best.style.name, changes: describe(best.fields, best.values, ctx) } };
+  const [best, ...others] = candidates.sort((a, b) => compare(a.rank, b.rank));
+  if (!best) return { same };
+  const tied = [best, ...others.filter((c) => !compare(best.rank, c.rank))];
+  const [changes, ...rest] = new Set(tied.map((c) => describe(c.fields, c.values, ctx)));
+  // Si empatan y cada uno cambiaría una cosa, no se dice ninguno.
+  return rest.length ? { same } : { same, near: { names: tied.map((c) => c.style.name), changes } };
 }

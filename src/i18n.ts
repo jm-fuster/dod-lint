@@ -11,6 +11,15 @@ export interface Text {
   es: string;
 }
 
+/** «A», «A y B», «A, B y C», «A, B, C y 2 más». */
+export function listOf(items: readonly string[]): Text {
+  const list = (and: string, more: string) => {
+    const shown = items.length > 3 ? [...items.slice(0, 3), `${items.length - 3} ${more}`] : items;
+    return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} ${and} ${shown[shown.length - 1]}` : shown[0] ?? '';
+  };
+  return { es: list('y', 'más'), en: list('and', 'more') };
+}
+
 /** Idioma efectivo. En automático y sin idioma del sistema conocido (el sandbox no tiene navigator), inglés. */
 export function resolveLang(setting: string | undefined, locale?: string | null): Lang {
   if (setting === 'en' || setting === 'es') return setting;

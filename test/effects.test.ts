@@ -93,7 +93,7 @@ test('con dos estilos iguales no se elige ninguno, y uno de una biblioteca no se
   addEffectStyle('S3', 'library/md', [shadow(0, 2, 6, ink(0.3))], true);
   place([card([shadow(0, 1, 3, ink(0.3))]), card([shadow(0, 2, 6, ink(0.3))])]);
   const found = await run();
-  assert.deepEqual(said(found), ['Sombra 0 1 3 #000000 30% sin estilo (2 estilos coinciden)', 'Sombra 0 2 6 #000000 30% sin estilo']);
+  assert.deepEqual(said(found), ['Sombra 0 1 3 #000000 30% sin estilo (2 estilos coinciden: Elevation Light/3 y Elevation Dark/3)', 'Sombra 0 2 6 #000000 30% sin estilo']);
   assert.deepEqual(found.map((f) => f.fix), [undefined, undefined]);
 });
 
