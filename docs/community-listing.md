@@ -140,5 +140,5 @@ Con los ajustes por defecto y el código del 31-12-2026, auditar la página da 6
 - [ ] Cuenta: doble factor activado.
 - [x] Página de soporte publicada en https://jm-fuster.github.io/dod-lint/. La publica `.github/workflows/pages.yml`, que la regenera desde `docs/support.md`, en cuanto el repositorio sea público y Pages esté activado: ver «Abrir el repositorio» en `docs/desarrollo.md`. El contacto son los issues del repositorio.
 - [x] Icono, miniatura e imágenes del carrusel con la pelusa: subidos el 30-12-2026 con la tercera versión. Con la sexta se volvieron a subir las cinco imágenes, ya con la lista por secciones. El icono, `docs/listing/icon-128.png`.
-- [ ] Con la octava versión: pegar la descripción, que ya cuenta la vista por impacto, y volver a subir las imágenes 1 a 4, porque la cabecera de la lista ha cambiado. La 5 es la misma.
+- [x] Con la octava versión (31-12-2026): pegada la descripción, que ya cuenta la vista por impacto, y subidas otra vez las imágenes 1 a 4, porque la cabecera de la lista ha cambiado. La 5 es la misma.
 - [x] Formulario de seguridad de datos, con las respuestas de [su sección](#formulario-de-seguridad-de-datos), rellenado al publicar.
