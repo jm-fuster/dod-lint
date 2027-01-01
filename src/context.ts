@@ -340,8 +340,6 @@ export class AuditContext {
   private variantsMemo = new Map<string, number>();
   private componentMemo = new Map<string, ComponentNode | ComponentSetNode | null>();
   private nodeMemo = new Map<string, BaseNode | null>();
-  /** Las capas de una instancia que se miden donde está colocada (ver `Check.placed`). */
-  readonly placed = new Set<string>();
   /** Campos que una instancia sobrescribe en las capas de dentro a las que se llega por eso. */
   private overridden = new Map<string, Set<string>>();
   /** Campos que la raíz de cada instancia sobrescribe y que cambian de verdad (ver `compareRoot`). */
@@ -1024,20 +1022,25 @@ export class AuditContext {
     return own ? vars.filter((v) => !this.fromKit(v)) : vars;
   }
 
+  /**
+   * ¿Es una opción de una capa intermedia (brand/light, la que la semántica elige en claro)? Enlazarla congelaría el eje
+   * claro/oscuro, así que no se propone.
+   */
+  private freezesTheme(v: Variable): boolean {
+    return this.modeOptions.has(v.id) && this.intermediate.has(this.infoOf(v).collectionId);
+  }
+
   /** Variables semánticas que resuelven exactamente a un color en el modo del nodo, ordenadas por ámbito para el uso. */
   semanticColorMatches(node: SceneNode, target: RGBA, use: ColorUse): { preferred: Variable[]; others: Variable[] } {
     const all = this.semanticColorVars.filter((v) => {
+      if (this.freezesTheme(v)) return false;
       const c = this.resolveColor(v, node);
       return c !== null && colorEq(c, target);
     });
     return this.byColorScope(all, use);
   }
 
-  /**
-   * Las semánticas que valen para un uso, de más a menos parecidas a un color. Se ordenan una vez por color, uso y modos.
-   * Las opciones de una capa intermedia (brand/light) no salen: enlazarlas congelaría el eje claro/oscuro (ver
-   * `rebindTargets`).
-   */
+  /** Las semánticas que valen para un uso, de más a menos parecidas a un color. Se ordenan una vez por color, uso y modos. */
   colorsLike(node: SceneNode, target: RGBA, use: ColorUse): readonly NearColor[] {
     const key = `${toHex(target)}|${use.scope}|${use.part ?? ''}|${this.modeSignature(node)}`;
     let out = this.likeMemo.get(key);
@@ -1046,7 +1049,7 @@ export class AuditContext {
     out = [];
     for (const variable of this.semanticColorVars) {
       const rank = this.colorRank(variable, use);
-      if (rank < 0 || rank > 1 || (this.modeOptions.has(variable.id) && this.intermediate.has(this.infoOf(variable).collectionId))) continue;
+      if (rank < 0 || rank > 1 || this.freezesTheme(variable)) continue;
       const color = this.resolveColor(variable, node);
       if (!color) continue;
       const other = toLab(color);
@@ -1080,8 +1083,8 @@ export class AuditContext {
 
   /**
    * Semánticas a las que reenlazar un color enlazado a una primitiva, en el modo del nodo. Parte de las que
-   * apuntan a ella (`direct`). Si una es una opción de una capa intermedia (brand/light, que la semántica
-   * elige en claro), sube hasta la que la elige en este modo: enlazar la opción congelaría el eje claro/oscuro.
+   * apuntan a ella (`direct`). Si una es una opción de una capa intermedia, sube hasta la que la elige en este modo
+   * (ver `freezesTheme`).
    */
   rebindTargets(primitiveId: string, node: SceneNode, use: ColorUse): { direct: Variable[]; preferred: Variable[]; others: Variable[] } {
     const direct = this.aliasesIn(this.semanticColorVars, primitiveId, node);
@@ -1090,7 +1093,7 @@ export class AuditContext {
     const climb = (v: Variable) => {
       if (seen.has(v.id)) return;
       seen.add(v.id);
-      if (!this.modeOptions.has(v.id) || !this.intermediate.has(this.infoOf(v).collectionId)) {
+      if (!this.freezesTheme(v)) {
         found.set(v.id, v);
         return;
       }
@@ -1173,10 +1176,15 @@ export class AuditContext {
     return set;
   }
 
+  /** Los pasos que pueden servir para un valor. Uno negativo es un solape: a un hueco de 1 no se le propone -2. */
+  private stepsFor(value: number, kind: FloatKind): number[] {
+    return [...this.scaleFor(kind)].filter((s) => value < 0 || s >= 0);
+  }
+
   nearestScale(value: number, kind: FloatKind = 'spacing'): number | null {
     let best: number | null = null;
     let dist = Infinity;
-    for (const s of this.scaleFor(kind)) {
+    for (const s of this.stepsFor(value, kind)) {
       const d = Math.abs(s - value);
       // A la misma distancia de dos pasos gana el menor: no agranda el componente ni depende del orden de las variables.
       if (d < dist || (d === dist && best !== null && s < best)) {
@@ -1192,7 +1200,7 @@ export class AuditContext {
    * capa. El que en ese modo no da ninguna se salta: no habría a qué enlazarlo.
    */
   stepsAround(value: number, node: SceneNode, kind: FloatKind): Array<{ step: number; vars: Variable[] }> {
-    const steps = [...this.scaleFor(kind)].sort((a, b) => a - b);
+    const steps = this.stepsFor(value, kind).sort((a, b) => a - b);
     const first = (side: number[]) => {
       for (const step of side) {
         const vars = this.floatVarsForField(step, node, kind).preferred;
@@ -1761,7 +1769,7 @@ export class AuditContext {
   }
 
   /** ¿La define el componente de una instancia en la que no se entra? Lo que se pone en uno de sus slots, no. */
-  private fromComponent(node: SceneNode): boolean {
+  fromComponent(node: SceneNode): boolean {
     return !this.settings.includeInstanceInternals && node.id.startsWith('I') && !!this.scopeOf(node, false).owner;
   }
 
@@ -1833,7 +1841,7 @@ export class AuditContext {
     page: PageNode,
     meta: CheckMeta,
     message: string,
-    opts: { severity?: Severity; fix?: FixHint; choices?: ReadonlyArray<Omit<Choice, 'to'>>; what?: string; problem?: Text; detail?: string } = {},
+    opts: { severity?: Severity; fix?: FixHint; choices?: ReadonlyArray<Omit<Choice, 'to'>>; what?: string; problem?: Text; detail?: string; uses?: string[] } = {},
   ): Finding {
     const fixTo = opts.fix && this.fixTarget(opts.fix);
     return {
@@ -1850,6 +1858,7 @@ export class AuditContext {
       fix: opts.fix,
       ...(!opts.fix && opts.choices?.length ? { choices: opts.choices.map((choice) => ({ ...choice, to: this.fixTarget(choice.fix) ?? '' })) } : {}),
       ignoreKey: ignoreKeyOf(meta.id, node.id, opts.what),
+      ...(opts.uses ? { uses: opts.uses } : {}),
       variantOf: this.variantOf(node),
       componentId: this.componentOf(node)?.id,
       ...(fixTo ? { fixTo } : {}),

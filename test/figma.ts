@@ -217,6 +217,7 @@ registerPages();
 
 const CONTAINERS = new Set(['FRAME', 'GROUP', 'SECTION', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SLOT']);
 const FRAMES = new Set(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SLOT']);
+const CORNERS = ['topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius'];
 let counter = 0;
 
 function descendants(n: any, enter: (n: any) => boolean = () => true): any[] {
@@ -266,13 +267,17 @@ export function node(type: string, props: Record<string, any> = {}, children: an
     Object.defineProperty(n, 'children', { enumerable: true, configurable: true, get: () => givenKids(n, kids), set: (list) => (kids = list) });
     for (const kid of children) kid.parent = given;
   }
-  n.setBoundVariable = (field: string, v: any) => {
-    if (!v) {
-      delete n.boundVariables[field];
-      return;
+  n.setBoundVariable = (given: string, v: any) => {
+    // El radio se enlaza en las cuatro esquinas, y vale lo que ellas si son iguales.
+    for (const field of given === 'cornerRadius' ? CORNERS : [given]) {
+      if (!v) {
+        delete n.boundVariables[field];
+        continue;
+      }
+      n.boundVariables[field] = alias(v.id);
+      n[field] = resolve(v, n).value;
+      if (CORNERS.includes(field)) n.cornerRadius = CORNERS.every((corner) => n[corner] === n[field]) ? n[field] : figma.mixed;
     }
-    n.boundVariables[field] = alias(v.id);
-    n[field] = resolve(v, n).value;
   };
   n.findAllWithCriteria = ({ types }: { types: string[] }) => {
     const all = descendants(n);

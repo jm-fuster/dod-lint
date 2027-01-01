@@ -57,7 +57,7 @@ const README = {
   findings: 'view=results',
   components: 'view=results&by=component',
   impact: 'view=results&by=impact',
-  contrast: 'view=results&open=contrast&focus=contrast',
+  contrast: 'view=results&open=contrast&focus=contrast&choose=Tag',
   slots: 'view=results&open=slots&focus=slots',
   settings: 'view=settings',
   report: 'view=report',
@@ -66,8 +66,8 @@ const BUTTON = { en: 832, es: 964 }; // Ancho del botón, según lo que ocupa el
 const LISTING = {
   'results-overview': 'view=results',
   'results-slots': 'view=results&open=slots&focus=slots',
-  'results-fix': 'view=results&open=color',
-  'results-contrast': 'view=results&open=contrast&focus=contrast',
+  'results-fix': 'view=results&open=color&focus=color&choose=Badge',
+  'results-contrast': 'view=results&open=contrast&focus=contrast&choose=Tag',
   report: 'view=report',
 };
 const panels = [

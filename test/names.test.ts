@@ -57,7 +57,11 @@ test('una variable de color dice en su nombre para qué es, o no lo dice', () =>
     'color/bg/inverse': 'surface', 'color/icon/default': 'icon', 'Border/Neutral/Secondary': 'border', 'color/text/on-surface': 'text',
     // Lo que va encima de un fondo, texto o icono, aunque nombre el fondo.
     'Schemes/On Surface Variant': 'text+icon', onPrimary: 'text+icon', 'color/action/primary/fg/default': 'text+icon', contentPrimary: 'text+icon',
-    'Schemes/Surface Container': 'surface', 'Schemes/Outline': 'border', colorNeutralStroke1: 'border', bg2: 'surface', 'fgColor-default': 'text+icon',
+    'Schemes/On Primary Container': 'text+icon', onErrorContainer: 'text+icon', 'md.sys.color.on-primary-container': 'text+icon', 'Schemes/On Primary Fixed Variant': 'text+icon',
+    'color/sobre-fondo': 'text+icon', 'Farbe/auf-Hintergrund': 'text+icon', 'couleur/sur-fond': 'text+icon',
+    'Schemes/Surface Container': 'surface', 'Schemes/Primary Container': 'surface', 'Schemes/Outline': 'border', colorNeutralStroke1: 'border', bg2: 'surface', 'fgColor-default': 'text+icon',
+    // La capa que oscurece un fondo al pasar por encima, aunque lleve el color de lo que va encima.
+    'State Layers/On Surface/Opacity-08': 'surface',
     // De un botón y de un campo, no de un icono ni de un texto.
     'icon-button/bg': 'surface', 'text field/border': 'border', 'IconButton/icon': 'icon',
     'Text & icon/primary': 'text+icon', 'switch/on/bg': 'surface', 'surface/on-dark': 'surface',

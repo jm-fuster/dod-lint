@@ -41,7 +41,7 @@ export interface CheckMeta {
  * al auditar (`from`, `variableId`, `styleId`): si la capa ha cambiado desde entonces, la corrección se omite.
  */
 export type FixHint =
-  /** `fields`: los lados de un padding con el mismo valor, que se enlazan a la vez; `field` es el primero. */
+  /** `fields`: los lados de un padding o las esquinas de un radio con el mismo valor, que se enlazan a la vez; `field` es el primero. */
   | { kind: 'bind-float'; field: string; fields?: string[]; variableId: string; from: number; snapTo?: number }
   | {
       kind: 'bind-color';
@@ -52,6 +52,8 @@ export type FixHint =
       from: { color: RGBA } | { variableId: string; color?: RGBA };
       /** El color de la variable, si no es el que había: la elige quien corrige, sabiendo que cambia. */
       to?: RGBA;
+      /** El que da en otro modo, si se elige por cómo queda en él: el que falla el contraste. */
+      inMode?: { modes: Record<string, string>; color: RGBA };
     }
   | { kind: 'unbind'; field: string; variableId: string }
   | { kind: 'unbind-paint'; target: 'fills' | 'strokes'; index: number; variableId: string }
@@ -70,6 +72,8 @@ export interface Choice {
   to: string;
   /** Lo que cambiaría: «tamaño 16» e «interlineado 24» en un texto al aplicarle el estilo, o el color que quedaría. */
   changes?: string[];
+  /** El color que hay y el que quedaría, si se enseñan en otro modo que el de la capa: en el que falla su contraste. */
+  seen?: { was: RGBA; now: RGBA };
 }
 
 export interface Finding {
@@ -99,6 +103,13 @@ export interface Finding {
   alsoAt?: string[];
   /** De esas, la primera de cada otro componente (o de fuera de ellos), para la vista por componente. */
   elsewhere?: Finding[];
+  /** La capa en la que se pasó la regla, si no es la que se señala: cómo está definido un slot se mira en su componente. */
+  checkedOn?: string;
+  /**
+   * Las capas de las que salen los colores de un contraste: la suya y las que le pueden hacer de fondo, por su id en el
+   * componente. Si una cambia de color, hay que volver a medirlo.
+   */
+  uses?: string[];
   /** El componente en el que está la capa, o que es ella: el set entero, si es de uno. */
   componentId?: string;
   /** Se señala en su instancia porque Figma devolvió la capa suelta (ver `NodeScope.anchor`). */
@@ -258,7 +269,7 @@ export type CodeToUI =
   | { type: 'undo-gone'; id: number }
   | { type: 'ignored'; keys: string[]; ignore: boolean }
   /** Los hallazgos nuevos de las capas revisadas otra vez, que sustituyen a los suyos. */
-  | { type: 'rechecked'; after?: 'fix'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; locked?: string[]; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
+  | { type: 'rechecked'; after?: 'fix'; targets: RecheckTarget[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; locked?: string[]; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
   /** La página ha cambiado desde los últimos resultados. */
   | { type: 'stale' }
   /** Los ajustes que valen: tras guardar, o al auditar si alguien los ha cambiado en el archivo. */

@@ -1,5 +1,5 @@
 // Datos simulados para ver la UI de DoD Lint fuera de Figma (revisión y capturas de la ficha).
-// Parámetros: ?lang=en|es&view=main|results|settings|report|done&open=slots,color&by=impact|component
+// Parámetros: ?lang=en|es&view=main|results|settings|report|done&open=slots,color&by=impact|component&choose=Badge
 (() => {
   const q = new URLSearchParams(location.search);
   const lang = q.get('lang') === 'es' ? 'es' : 'en';
@@ -48,20 +48,24 @@
       const [nodeName, path] = place.split(' · ');
       return F(checkId, nodeName, nodeType, path, severity, en, es, extra);
     });
-  /** Lo que tienen en común los casos de un problema, y lo propio de este: para la vista por impacto. */
-  const P = (en, es, enDetail = '', esDetail = enDetail) => ({ problem: lang === 'es' ? { title: es, detail: esDetail } : { title: en, detail: enDetail } });
+  /** Lo que tienen en común los casos de un problema, y lo propio de este: para la vista por impacto. Y entre qué se elige, si se puede. */
+  const P = (en, es, enDetail = '', esDetail = enDetail, choices) => ({ problem: lang === 'es' ? { title: es, detail: esDetail } : { title: en, detail: enDetail }, choices });
   const bindColor = (target = 'fills') => ({ kind: 'bind-color', target, index: 0, variableId: 'VariableID:1:1' });
   const applyStyle = { kind: 'apply-style', field: 'effectStyleId', styleId: 'S:1' };
   const bindFloat = (field) => ({ kind: 'bind-float', field, fields: [field], variableId: 'VariableID:1:2' });
   /** Un paso de la escala, con lo que vale, y un estilo de texto, con lo que cambiaría: opciones de un hallazgo con varias salidas. */
   const step = (n, value) => ({ fix: { ...bindFloat('paddingLeft'), variableId: 'space/' + n, snapTo: value }, to: 'space/' + n });
   const style = (name, en, es) => ({ fix: { kind: 'apply-style', field: 'textStyleId', styleId: name }, to: name, changes: lang === 'es' ? es : en });
+  /** Otro color, junto al que hay, y, si es por contraste, a cuánto llegaría. */
+  const rgb = (hex) => ({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5), 16) / 255, a: 1 });
+  const shade = (name, from, to, ...says) => ({ fix: { ...bindColor(), variableId: name, from: { color: rgb(from) }, to: rgb(to) }, to: name, changes: [to, ...says] });
 
   const findings = [
     // Tokens: lo escrito a mano que vale lo mismo que una variable se corrige con la llave inglesa.
     ...V(18, 36, 'Button', 'Label', 'color', 'Label', 'TEXT', 'error', 'Fill #1A1A1A is hard-coded (matches color/text/primary)', 'Relleno #1A1A1A sin token (coincide con color/text/primary)', { fix: bindColor(), fixTo: 'text/primary' }),
     F('color', 'Container', 'FRAME', 'Card / Variant=Elevated', 'error', 'Stroke #E6E6E6 is hard-coded (matches color/border/default)', 'Trazo #E6E6E6 sin token (coincide con color/border/default)', { fix: bindColor('strokes'), fixTo: 'border/default' }),
-    F('color', 'Badge', 'INSTANCE', 'Checkout / Order summary', 'error', 'Fill #FFE8CC is hard-coded (instance override)', 'Relleno #FFE8CC sin token (override en instancia)', { overridden: true }),
+    F('color', 'Badge', 'INSTANCE', 'Checkout / Order summary', 'error', 'Fill #FFE8CC is hard-coded (closest is surface/warning: #FFF1DB) (instance override)', 'Relleno #FFE8CC sin token (el más cercano es surface/warning: #FFF1DB) (override en instancia)',
+      { overridden: true, choices: [shade('surface/warning', '#FFE8CC', '#FFF1DB'), shade('surface/accent', '#FFE8CC', '#FDE3D3'), shade('surface/muted', '#FFE8CC', '#F6E9E4')] }),
     ...M(
       ['Subtitle · Checkout / Header', 'Delivery date · Checkout / Order summary', 'Item count · Checkout / Order summary', 'Address · Checkout / Shipping', 'Empty state · Cart / Content', 'Tax note · Cart / Totals', 'Member since · Profile / Header'],
       'color', 'TEXT', 'error', 'Fill #6B6B6B is hard-coded (matches color/text/secondary)', 'Relleno #6B6B6B sin token (coincide con color/text/secondary)', { fix: bindColor(), fixTo: 'text/secondary' },
@@ -75,13 +79,13 @@
       { choices: [style('Heading/Small', ['size 18', 'line height 24'], ['tamaño 18', 'interlineado 24']), style('Body/Small', ['Regular', 'size 14', 'line height 20'], ['Regular', 'tamaño 14', 'interlineado 20'])] }),
     // Contraste: dentro de un componente, en cada modo del que dependen sus colores.
     F('contrast', 'Label', 'TEXT', 'Tag / Tone=Brand', 'error', 'Contrast 2.91:1 in Dark, minimum 4.5:1 for 14 px text on Tag (#2A2A3A) (also in Brand B · Dark)', 'Contraste 2.91:1 en Oscuro, mínimo 4.5:1 para 14 px sobre Tag (#2A2A3A) (también en Marca B · Oscuro)',
-      P('Contrast 2.91:1, minimum 4.5:1 on #2A2A3A', 'Contraste 2.91:1, mínimo 4.5:1 sobre #2A2A3A', '14 px on Tag in Dark (also in Brand B · Dark)', '14 px sobre Tag en Oscuro (también en Marca B · Oscuro)')),
+      P('Contrast 2.91:1, minimum 4.5:1 on #2A2A3A', 'Contraste 2.91:1, mínimo 4.5:1 sobre #2A2A3A', '14 px on Tag in Dark (also in Brand B · Dark)', '14 px sobre Tag en Oscuro (también en Marca B · Oscuro)', [shade('text/brand', '#7666B5', '#A297DB', '5.36:1'), shade('text/brand-strong', '#7666B5', '#B9AFEA', '6.97:1')])),
     F('contrast', 'Helper text', 'TEXT', 'Input / State=Default', 'warning', 'Contrast 3.92:1 in Light, minimum 4.5:1 for 12 px text on Field (#FFFFFF)', 'Contraste 3.92:1 en Claro, mínimo 4.5:1 para 12 px sobre Field (#FFFFFF)',
-      P('Contrast 3.92:1, minimum 4.5:1 on #FFFFFF', 'Contraste 3.92:1, mínimo 4.5:1 sobre #FFFFFF', '12 px on Field in Light', '12 px sobre Field en Claro')),
+      P('Contrast 3.92:1, minimum 4.5:1 on #FFFFFF', 'Contraste 3.92:1, mínimo 4.5:1 sobre #FFFFFF', '12 px on Field in Light', '12 px sobre Field en Claro', [shade('text/secondary', '#7E8088', '#6B6B6B', '5.33:1')])),
     F('contrast', 'Caption', 'TEXT', 'Card / Variant=Outlined', 'warning', 'Contrast 4.12:1 in Brand B · Light, minimum 4.5:1 for 12 px text on Card (#F4F1FA)', 'Contraste 4.12:1 en Marca B · Claro, mínimo 4.5:1 para 12 px sobre Card (#F4F1FA)',
-      P('Contrast 4.12:1, minimum 4.5:1 on #F4F1FA', 'Contraste 4.12:1, mínimo 4.5:1 sobre #F4F1FA', '12 px on Card in Brand B · Light', '12 px sobre Card en Marca B · Claro')),
+      P('Contrast 4.12:1, minimum 4.5:1 on #F4F1FA', 'Contraste 4.12:1, mínimo 4.5:1 sobre #F4F1FA', '12 px on Card in Brand B · Light', '12 px sobre Card en Marca B · Claro', [shade('text/secondary', '#787289', '#6B6B6B', '4.77:1')])),
     ...V(12, 24, 'Input', 'Field', 'graphics', 'Field', 'FRAME', 'warning', 'Border contrast 1.42:1 in Light, minimum 3:1 on Field (#FFFFFF) (also in Dark)', 'Contraste del borde 1.42:1 en Claro, mínimo 3:1 sobre Field (#FFFFFF) (también en Oscuro)',
-      P('Border contrast 1.42:1, minimum 3:1 on #FFFFFF', 'Contraste del borde 1.42:1, mínimo 3:1 sobre #FFFFFF', 'on Field in Light (also in Dark)', 'sobre Field en Claro (también en Oscuro)')),
+      P('Border contrast 1.42:1, minimum 3:1 on #FFFFFF', 'Contraste del borde 1.42:1, mínimo 3:1 sobre #FFFFFF', 'on Field in Light (also in Dark)', 'sobre Field en Claro (también en Oscuro)', [shade('border/strong', '#D8D8DE', '#8A8A94', '3.42:1')])),
     F('graphics', 'Icon', 'INSTANCE', 'Toolbar / Size=md', 'warning', 'Icon contrast 2.91:1 in Dark, minimum 3:1 on Toolbar (#242424)', 'Contraste del icono 2.91:1 en Oscuro, mínimo 3:1 sobre Toolbar (#242424)',
       P('Icon contrast 2.91:1, minimum 3:1 on #242424', 'Contraste del icono 2.91:1, mínimo 3:1 sobre #242424', 'on Toolbar in Dark', 'sobre Toolbar en Oscuro')),
     // Componentes y slots.
@@ -141,6 +145,9 @@
     }
     if (view === 'settings') document.querySelector('[data-action="view"][data-view="settings"]')?.click();
     if (view === 'report') document.querySelector('[data-action="view"][data-view="report"]')?.click();
+    // `choose` abre las opciones de la primera fila con ese texto que las tenga.
+    const row = q.get('choose') && [...document.querySelectorAll('.finding-row, .value-head')].find((el) => el.textContent.includes(q.get('choose')) && el.querySelector('.row-choose'));
+    if (row) row.querySelector('.row-choose').click();
     // `focus` sube el grupo hasta debajo de la cabecera fija. El hueco del final deja subir también el último, que si no se
     // quedaba a medias con una fila cortada arriba.
     const focus = q.get('focus');

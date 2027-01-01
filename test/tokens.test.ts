@@ -117,6 +117,14 @@ test('si en este modo ninguna semántica da ese color, no hay corrección', asyn
   ]);
 });
 
+test('un color escrito a mano tampoco se enlaza a la variable de rol, que no cambiaría con el tema', async () => {
+  chained();
+  const typed = (modes: Record<string, string>) => node('RECTANGLE', { fills: [solid(BLUE)], resolvedVariableModes: modes });
+  assert.deepEqual(await run(colorCheck, typed({ C2: 'piloto', C3: 'light' })), [{ msg: 'Relleno #0000FF sin token (coincide con color/brand)', fix: 'color/brand' }]);
+  // En oscuro, lo que vale brand/light no lo da ninguna semántica.
+  assert.deepEqual(await run(colorCheck, typed({ C2: 'piloto', C3: 'dark' })), [{ msg: 'Relleno #0000FF sin token', fix: undefined }]);
+});
+
 test('una semántica que apunta directa a la primitiva se propone tal cual', async () => {
   chained();
   assert.deepEqual(await run(primitiveCheck, boundTo('neutral0', WHITE, { C2: 'piloto', C3: 'light' })), [

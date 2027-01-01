@@ -4,7 +4,7 @@
 
 | Archivo | Para qué |
 |---|---|
-| `mock.js` | Datos simulados de un "Acme Design System" ficticio. Parámetros: `lang=en\|es`, `view=main\|results\|settings\|report\|done` (`done`: sin hallazgos, con el veredicto), `open=<ids de regla>` (o de componente, `set:Card`), `by=impact\|component` (la lista por impacto o por componente), `focus=<id>`, que sube ese grupo hasta justo debajo de la cabecera |
+| `mock.js` | Datos simulados de un "Acme Design System" ficticio. Parámetros: `lang=en\|es`, `view=main\|results\|settings\|report\|done` (`done`: sin hallazgos, con el veredicto), `open=<ids de regla>` (o de componente, `set:Card`), `by=impact\|component` (la lista por impacto o por componente), `focus=<id>`, que sube ese grupo hasta justo debajo de la cabecera, y `choose=<texto>`, que abre las opciones de la primera fila que lo contenga |
 | `frame.html` | Mete la UI en un iframe de 440 × 700 con `zoom: 2`. Chrome sin interfaz no admite ventanas tan estrechas y, sin él, la captura sale cortada |
 | `listing.html` | Las cinco imágenes de 1920 × 1080 (`?slide=1…5`) |
 | `banner.html` | El banner de los README, 1280 × 640 al doble (`?lang=en\|es`) |

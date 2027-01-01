@@ -2,7 +2,7 @@ import type { Check } from './index';
 import type { FixHint } from '../types';
 import { OVERRIDE_NOTE, colorEq, round2, toHex } from '../context';
 import type { AuditContext, RGBA } from '../context';
-import { paintsOf, solidRGBA } from './color';
+import { paintsOf, solidRGBA } from './paints';
 import { listOf } from '../i18n';
 import type { Text } from '../i18n';
 

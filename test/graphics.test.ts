@@ -158,6 +158,18 @@ test('el borde de un campo se mide contra su relleno en el componente y contra l
   assert.deepEqual(await found([placed(WHITE, { strokes: [], fills: [solid(hex('#F2F2F2'))] })]), [['field', 'Contraste del relleno 1.12:1, mínimo 3:1 sobre Pantalla (#FFFFFF)']]);
 });
 
+test('si el recuadro es el propio componente, también se mira en todos los modos', async () => {
+  reset();
+  useVariables([collection('S', 'Semantic', ['Claro', 'Oscuro'])], [
+    color('border', 'border/default', 'S', { Claro: INK, Oscuro: INK }),
+    color('surface', 'bg/surface', 'S', { Claro: WHITE, Oscuro: DARK }),
+  ]);
+  const paint = (id: string) => solid(WHITE, { boundVariables: { color: alias(id) } });
+  const input = (name: string) => node('COMPONENT', { name, ...box(320, 50), fills: [paint('surface')], strokes: [paint('border')], strokeWeight: 1 }, [node('TEXT', { name: 'Valor', fills: [solid(INK)] })]);
+  const says = 'Contraste del borde 1.06:1 en Oscuro, mínimo 3:1 sobre ';
+  assert.deepEqual(await found([input('Input'), node('COMPONENT_SET', { name: 'Input' }, [input('Size=S')])]), [['Input', `${says}Input (#1F1F1F)`], ['Size=S', `${says}Size=S (#1F1F1F)`]]);
+});
+
 test('un campo relleno se reconoce por su línea de abajo, y una casilla, por el recuadro que hay dentro del halo', async () => {
   reset();
   const screen = (...kids: any[]) => node('FRAME', { name: 'Pantalla', ...box(400, 800), fills: [solid(WHITE)] }, kids);

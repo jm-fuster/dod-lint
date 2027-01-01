@@ -74,6 +74,8 @@ let lastFixed: string[] = [];
 let lastWithoutTokens: FloatKind[] = [];
 /** Lo que se seleccionó para la última auditoría, si fue de una selección: tampoco entonces contaba lo que lo contiene. */
 let lastSelection: string[] = [];
+/** El idioma de la última auditoría: lo que se vuelve a mirar va a la misma lista. */
+let lastLang: Lang | undefined;
 /** Otro cambio en el archivo: la UI deja de ofrecer «Deshacer». */
 function forgetFix(): void {
   const id = lastFix.forget();
@@ -165,12 +167,12 @@ async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
     return;
   }
   busy = true;
-  cancelRequested = false;
   try {
     const phase = say({ es: 'Analizando', en: 'Scanning' });
     const selection = scope === 'selection' ? figma.currentPage.selection.map((n) => n.id) : [];
+    const language = lang();
     const result = await runAudit(scope, settings, {
-      lang: lang(),
+      lang: language,
       onProgress: (scanned, findings) => post({ type: 'progress', phase, scanned, findings }),
       shouldStop,
       pause: pauser.pause,
@@ -178,6 +180,7 @@ async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
     });
     lastWithoutTokens = Object.keys(result.untokenized) as FloatKind[];
     lastSelection = selection;
+    lastLang = language;
     post({ type: 'results', scope, settings, ...result });
     watchChanges();
   } finally {
@@ -192,11 +195,10 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
     return;
   }
   busy = true;
-  cancelRequested = false;
   try {
     // Sin volver a leer el archivo: la lista se actualiza con los ajustes que ya enseña la UI.
     const result = await runAudit('page', settings, {
-      lang: lang(),
+      lang: lastLang ?? lang(),
       recheck: msg.targets,
       components: msg.components,
       within: lastSelection,
@@ -205,8 +207,9 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
       pause: pauser.pause,
       patience: { ...patience, stop: shouldStop },
     });
-    post({ type: 'rechecked', after: msg.after, targets: msg.targets.map((t) => t.nodeId), ...result });
-    watchChanges();
+    post({ type: 'rechecked', after: msg.after, targets: msg.targets, ...result });
+    // La que sigue a una corrección solo mira esas capas: lo que haya cambiado mientras tanto en otras sigue contando.
+    if (!msg.after) watchChanges();
   } finally {
     busy = false;
   }
@@ -340,6 +343,8 @@ figma.ui.onmessage = async (msg: UIToCode) => {
         await sendReady();
         break;
       case 'audit':
+        // Al pedirla, y no al empezar: «Cancelar» también vale mientras espera a que acabe lo anterior.
+        cancelRequested = false;
         await exclusive(() => audit(msg.scope));
         break;
       case 'cancel':
@@ -355,6 +360,8 @@ figma.ui.onmessage = async (msg: UIToCode) => {
         await exclusive(() => fix(msg));
         break;
       case 'undo':
+        // Lo que se esté volviendo a mirar tras esa corrección ya no hace falta.
+        cancelRequested = true;
         await exclusive(async () => {
           // El deshacer también llega como cambio de la página, y no deja viejos los resultados.
           quiet(60_000);
@@ -386,6 +393,7 @@ figma.ui.onmessage = async (msg: UIToCode) => {
         });
         break;
       case 'recheck':
+        cancelRequested = false;
         await exclusive(() => recheck(msg));
         break;
       case 'save-settings':
@@ -419,7 +427,11 @@ figma.ui.onmessage = async (msg: UIToCode) => {
     // busy lo sueltan audit y recheck en su finally: aquí lo soltaría el fallo de cualquier otra petición.
     const detail = e instanceof Error ? e.message : String(e);
     console.error('[dod-lint]', e);
-    post({ type: 'error', message: friendly(msg?.type), detail: __DEV__ ? detail : undefined, for: msg?.type });
+    // La que sigue a una corrección no la ha pedido nadie: si falla, la lista se da por vieja, y se puede actualizar.
+    if (msg?.type === 'recheck' && msg.after) {
+      post({ type: 'rechecked', after: msg.after, targets: msg.targets, findings: [], durationMs: 0, cancelled: true });
+      post({ type: 'stale' });
+    } else post({ type: 'error', message: friendly(msg?.type), detail: __DEV__ ? detail : undefined, for: msg?.type });
   }
 };
 

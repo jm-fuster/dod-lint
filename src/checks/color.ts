@@ -5,66 +5,28 @@ import type { ColorScope, ColorUse, NearColor } from '../context';
 import { listOf } from '../i18n';
 import type { Text } from '../i18n';
 import type { ColorPart } from '../names';
-
-export type PaintTarget = 'fills' | 'strokes';
-
-export function hasFills(node: BaseNode): node is SceneNode & MinimalFillsMixin {
-  return 'fills' in node;
-}
-export function hasStrokes(node: BaseNode): node is SceneNode & MinimalStrokesMixin {
-  return 'strokes' in node;
-}
-
-/** Pinturas de un objetivo, o null si son mixtas o el nodo no las tiene. Con `ctx`, se leen una vez por auditoría. */
-export function paintsOf(node: SceneNode, target: PaintTarget, ctx?: AuditContext): readonly Paint[] | null {
-  if (target === 'fills' ? !hasFills(node) : !hasStrokes(node)) return null;
-  const paints = ctx ? ctx.prop<readonly Paint[] | symbol>(node, target) : (node as unknown as Record<PaintTarget, readonly Paint[] | symbol>)[target];
-  return typeof paints === 'symbol' ? null : paints;
-}
-
-/**
- * Alias de variable de una pintura sólida. Vive en la propia pintura; el array node.boundVariables.fills
- * es una lista compacta que NO va alineada con fills[], así que solo se usa cuando las longitudes coinciden.
- */
-export function paintAlias(paint: Paint, node: SceneNode, target: PaintTarget, index: number, total: number, ctx?: AuditContext): VariableAlias | undefined {
-  if (paint.type !== 'SOLID') return undefined;
-  if (paint.boundVariables?.color) return paint.boundVariables.color;
-  const bound = (ctx ? ctx.prop(node, 'boundVariables') : node.boundVariables) as Record<string, unknown> | undefined;
-  const nodeBound = bound?.[target] as VariableAlias[] | undefined;
-  return nodeBound && nodeBound.length === total ? nodeBound[index] : undefined;
-}
-
-export function solidRGBA(paint: SolidPaint): RGBA {
-  return { r: paint.color.r, g: paint.color.g, b: paint.color.b, a: paint.opacity ?? 1 };
-}
-
-export function styleIdOf(node: SceneNode, target: PaintTarget, ctx?: AuditContext): string {
-  if (target === 'fills' ? !hasFills(node) : !hasStrokes(node)) return '';
-  const field = target === 'fills' ? 'fillStyleId' : 'strokeStyleId';
-  const id = ctx ? ctx.prop<string | symbol>(node, field) : (node as unknown as Record<string, string | symbol>)[field];
-  return typeof id === 'symbol' ? 'mixed' : id;
-}
+import { DRAWN, paintsIcon } from './icons';
+import { paintAlias, paintsOf, solidRGBA, styleIdOf } from './paints';
+import type { PaintTarget } from './paints';
 
 const FRAMES = new Set<string>(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SLOT']);
-/** Lo que se dibuja o se importa de un SVG. Un rectángulo o un círculo sueltos son una caja, una línea o un punto. */
-export const DRAWN = new Set<string>(['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON']);
-/** Lo que mide un icono por su lado más largo, como mucho. */
-export const ICON_MAX = 64;
+/** Un frame así de fino no es un fondo: hace de línea. */
+const LINE_MAX = 2;
 /** Con una de estas fuentes, un texto es un icono. */
 const ICON_FONT = /icon|symbol|glyph|awesome/i;
 
-/** Qué se pinta, si se sabe. Un rectángulo relleno puede ser un fondo, una línea o parte de un icono. */
+/** Qué se pinta, si se sabe. Un rectángulo relleno puede ser un fondo, una línea o un adorno. */
 function partOf(node: SceneNode, target: PaintTarget, ctx: AuditContext): ColorPart | undefined {
   if (node.type === 'TEXT') {
     const font = ctx.prop<FontName | symbol>(node, 'fontName');
     return target === 'strokes' ? undefined : typeof font === 'object' && ICON_FONT.test(font.family) ? 'icon' : 'text';
   }
-  if (DRAWN.has(node.type)) {
-    const box = ctx.prop<Rect | null>(node, 'absoluteBoundingBox');
-    return box && Math.max(box.width, box.height) <= ICON_MAX ? 'icon' : undefined;
+  if (FRAMES.has(node.type)) {
+    const { width, height } = node as FrameNode;
+    return target === 'strokes' ? 'border' : Math.min(width, height) <= LINE_MAX ? undefined : 'surface';
   }
-  if (target === 'strokes') return 'border';
-  return FRAMES.has(node.type) ? 'surface' : undefined;
+  if (paintsIcon(node, target, ctx)) return 'icon';
+  return target === 'strokes' && !DRAWN.has(node.type) ? 'border' : undefined;
 }
 
 /** Para qué es una pintura: el relleno de un frame, de una forma o de un texto, o un trazo, y qué pinta. */

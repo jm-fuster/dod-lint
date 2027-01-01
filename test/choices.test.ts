@@ -1,12 +1,13 @@
 // Un hallazgo con varias salidas posibles las lleva todas, para que elija quien corrige.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLUE, WHITE, addEffectStyle, addTextStyle, alias, audit, choicesOf, collection, color, context, float, library, node, place, reset, shadow, solid, useVariables, withTokens } from './figma';
+import { BLUE, WHITE, addEffectStyle, addTextStyle, alias, audit, choicesOf, collection, color, context, float, library, node, page, place, reset, settings, shadow, solid, useVariables, withTokens } from './figma';
 import type { Color } from './figma';
+import { runAudit } from '../src/audit';
 import { applyFix, fixApplied } from '../src/fixes';
 import { ALL_CHECKS } from '../src/settings';
-import { canFix, changesLayer, fixedBy, optionsOf } from '../src/ui/choices';
-import { mergeRechecked, recheckTargets } from '../src/recheck';
+import { canFix, fixedBy, optionsOf } from '../src/ui/choices';
+import { mergeRechecked, targetsAfterFix } from '../src/recheck';
 import type { CheckId, Choice, Finding, FixHint, Settings } from '../src/types';
 
 /** Los hallazgos de una regla en unas capas, dentro de un frame: un texto suelto en la página es un rótulo del lienzo. */
@@ -68,11 +69,20 @@ test('un paso que solo existe en otro modo se salta: en el de la capa no hay var
     float('sm', 'space/sm', 'S', { compact: 8, comfortable: 12 }, ['GAP']),
     float('md', 'space/md', 'S', { compact: 16, comfortable: 24 }, ['GAP']),
   ]);
-  const found = await run('spacing', [box({ paddingLeft: 11 }), box({ paddingLeft: 11, resolvedVariableModes: { S: 'comfortable' } })]);
+  const found = await run('spacing', [box({ paddingLeft: 11 }), box({ paddingLeft: 11, resolvedVariableModes: { S: 'comfortable' } }), box({ paddingLeft: 12 })]);
   assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
     ['Padding 11 fuera de escala (paso más cercano: 12)', ['space/sm · 8', 'space/md · 16']],
     ['Padding 11 fuera de escala (paso más cercano: 12, space/sm)', ['space/sm · 12']],
+    // 12 es de la escala, pero en el modo de esta capa tampoco lo da ninguna.
+    ['Padding 12 sin token', ['space/sm · 8', 'space/md · 16']],
   ]);
+});
+
+test('a un hueco no se le propone un paso negativo, que es el de un solape', async () => {
+  steps('GAP', { 'space/overlap': -2, 'space/8': 8, 'space/16': 16 });
+  const found = await run('spacing', [box({ paddingLeft: 1 }), box({ paddingLeft: 1 })], { snapToScale: true });
+  assert.deepEqual(found.map((f) => [f.message, f.fixTo]), Array(2).fill(['Padding 1 fuera de escala (paso más cercano: 8, space/8)', 'space/8']));
+  assert.deepEqual((await run('spacing', [box({ paddingLeft: 9 }), box({ paddingLeft: 1 })])).map(choicesOf), [['space/8 · 8', 'space/16 · 16'], ['space/8 · 8']]);
 });
 
 test('en un radio solo se ofrecen los pasos con los que la capa no cambia de forma', async () => {
@@ -199,8 +209,8 @@ test('el parecido se busca en el modo de la capa, y también si lo que coincide 
 });
 
 /** Una capa con su tamaño: un trazado pequeño es un icono, y uno grande, un dibujo. */
-const sized = (type: string, size: number, props: Record<string, unknown> = {}) =>
-  node(type, { name: 'Capa', width: size, height: size, absoluteBoundingBox: { x: 0, y: 0, width: size, height: size }, ...props });
+const sized = (type: string, size: number, props: Record<string, unknown> = {}, kids: any[] = []) =>
+  node(type, { name: 'Capa', width: size, height: size, absoluteBoundingBox: { x: 0, y: 0, width: size, height: size }, ...props }, kids);
 
 test('el nombre también dice para qué es una variable: a un icono no se le pone sola una de fondos', async () => {
   reset();
@@ -238,6 +248,36 @@ test('un trazo es de un borde o de un icono, y cada uno lleva las suyas', async 
     ['Trazo #303030 sin token (el más cercano es icon/default: #333333)', ['icon/default · #333333']],
     ['Trazo #707070 sin token (los más cercanos son border/strong, border/focus y brand: #6B6B6B)', ['border/strong · #6B6B6B', 'border/focus · #6B6B6B', 'brand · #6B6B6B']],
   ]);
+});
+
+test('las formas de un icono son todas del icono; la caja de una casilla, un fondo, un adorno o una línea, no', async () => {
+  reset();
+  useVariables([SEMANTIC], semantic({ 'icon/default': grey('6B'), 'border/strong': grey('6B'), 'bg/muted': grey('6B') }, ['ALL_SCOPES']));
+  const ink = [solid(grey('6B'))];
+  const line = (type: string, name: string, size = 16) => sized(type, size, { name, strokes: ink, strokeWeight: 2 });
+  const plain = (type: string, name: string, size = 16) => sized(type, size, { name, fills: ink });
+  const found = await run('color', [
+    sized('FRAME', 24, { name: 'search' }, [line('ELLIPSE', 'lente'), line('VECTOR', 'mango', 8)]),
+    sized('FRAME', 24, { name: 'Icon / Close' }, [line('LINE', 'aspa')]),
+    sized('FRAME', 24, { name: 'valorar' }, [plain('STAR', 'estrella')]),
+    sized('COMPONENT', 20, { name: 'Checkbox' }, [line('RECTANGLE', 'caja'), line('VECTOR', 'marca', 12)]),
+    sized('FRAME', 40, { name: 'Avatar' }, [plain('ELLIPSE', 'círculo', 40), plain('VECTOR', 'persona')]),
+    sized('FRAME', 300, { name: 'Tooltip' }, [node('TEXT', { name: 'Texto', fills: [] }), plain('POLYGON', 'pico', 12)]),
+    node('FRAME', { name: 'separador', width: 100, height: 1, fills: ink }),
+  ]);
+  const all = ['icon/default', 'border/strong', 'bg/muted'];
+  assert.deepEqual(Object.fromEntries(found.map((f) => [f.nodeName, f.fixTo ?? choicesOf(f)])), {
+    lente: 'icon/default',
+    mango: 'icon/default',
+    aspa: 'icon/default',
+    estrella: 'icon/default',
+    caja: 'border/strong',
+    marca: 'icon/default',
+    círculo: all,
+    persona: 'icon/default',
+    pico: all,
+    separador: all,
+  });
 });
 
 test('en un archivo sin ámbitos, el nombre basta para saber cuál es', async () => {
@@ -308,6 +348,9 @@ test('una primitiva sin semántica para ese uso se puede cambiar por la de color
   useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [...primitives, ...semantic({ 'text/secondary': grey('5C') }, ['TEXT_FILL'])]);
   layer.fills = [solid(grey('80'), { boundVariables: { color: alias('slate') } })];
   assert.equal(await apply(layer, found[0], 0), false);
+  // Y si la que ha cambiado es la primitiva, tampoco: la capa ya no tiene el color que se dijo.
+  useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [color('slate', 'slate/500', 'P', { value: grey('90') }), ...semantic({ 'text/secondary': grey('77') }, ['TEXT_FILL'])]);
+  assert.equal(await apply(layer, found[0], 0), false);
 });
 
 // ---------- Contraste ----------
@@ -350,14 +393,64 @@ test('las que llegan son del mismo tono, y de otro solo si no hay ninguna', asyn
   assert.deepEqual((await run('contrast', layers().slice(0, 1))).map(choicesOf), [['text/info · #3D6B7F · 5.82:1', 'text/success · #367C39 · 5.12:1', 'text/error · #B53030 · 6.12:1']]);
 });
 
-test('dentro de un componente solo se ofrecen las que llegan en todos sus modos, con la peor de sus razones', async () => {
+test('dentro de un componente solo se ofrecen las que llegan en todos sus modos, y se enseñan en el que falla', async () => {
   reset();
   const both = (name: string, light: string, dark: string, scopes: string[]) => color(name, name, 'C', { light: grey(light), dark: grey(dark) }, scopes);
-  // El fondo cambia con el modo y el texto, escrito a mano, no. text/fixed es el más parecido, y en oscuro tampoco llega.
-  useVariables([collection('C', 'Semantic', ['light', 'dark'])], [both('text/fixed', '2E', '2E', ['TEXT_FILL']), both('text/primary', '1C', 'F0', ['TEXT_FILL']), both('bg/surface', 'FF', '1E', ['FRAME_FILL'])]);
-  const surface = () => ({ name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias('bg/surface') } })] });
-  const found = await run('contrast', [node('COMPONENT', surface(), [letters(solid(grey('33')))]), node('FRAME', surface(), [letters(solid(grey('33')))])]);
-  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [['Contraste 1.32:1 en dark, mínimo 4.5:1 para 14 px sobre Card (#1E1E1E)', ['text/primary · #1C1C1C · 14.63:1']]]);
+  const surface = (...layers: any[]) => node('COMPONENT', { name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias('bg/surface') } })] }, layers);
+  // El fondo cambia con el modo y el texto, escrito a mano, no. text/fixed es el más parecido, y en oscuro tampoco llega;
+  // text/dim llega en oscuro, y en claro no.
+  const variables = [both('text/fixed', '2E', '2E', ['TEXT_FILL']), both('text/primary', '1C', 'F0', ['TEXT_FILL']), both('text/dim', '94', 'F0', ['TEXT_FILL']), both('bg/surface', 'FF', '1E', ['FRAME_FILL'])];
+  useVariables([collection('C', 'Semantic', ['light', 'dark'])], variables);
+  const layer = letters(solid(grey('33')));
+  const [found, ...rest] = await run('contrast', [surface(layer), node('FRAME', { name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias('bg/surface') } })] }, [letters(solid(grey('33')))])]);
+  assert.deepEqual([found.message, choicesOf(found), rest], ['Contraste 1.32:1 en dark, mínimo 4.5:1 para 14 px sobre Card (#1E1E1E)', ['text/primary · #F0F0F0 · 14.63:1'], []]);
+  assert.deepEqual(found.choices![0].seen, { was: grey('33'), now: grey('F0') });
+  // Lo que se comprueba al aplicarla es lo que se ve en el modo de la capa.
+  assert.deepEqual(found.choices![0].fix.kind === 'bind-color' && found.choices![0].fix.to, grey('1C'));
+  assert.equal(await apply(layer, found, 0), true);
+
+  // Un texto enlazado se enseña también con el color que tiene en ese modo, y si falla en el de la capa, no hace falta.
+  const bound = (id: string) => letters(solid(grey('2E'), { boundVariables: { color: alias(id) } }));
+  useVariables([collection('C', 'Semantic', ['light', 'dark'])], [...variables, both('text/pale', '33', '3A', ['TEXT_FILL'])]);
+  const [inDark, inLight] = await run('contrast', [surface(bound('text/pale')), surface(bound('text/dim'))]);
+  assert.deepEqual([inDark.choices![0].seen, choicesOf(inDark)], [{ was: grey('3A'), now: grey('F0') }, ['text/primary · #F0F0F0 · 14.63:1']]);
+  assert.deepEqual([inLight.message.split(',')[0], inLight.choices![0].seen, choicesOf(inLight)], ['Contraste 3.03:1 en light', undefined, ['text/primary · #1C1C1C · 17.04:1']]);
+});
+
+test('donde no se puede medir la capa no se pide que lleguen, y sí donde solo falla la variable', async () => {
+  reset();
+  const both = (name: string, light: string, dark: string, scopes: string[]) => color(name, name, 'C', { light: grey(light), dark: grey(dark) }, scopes);
+  /** Como en una colección extendida: Figma da otra cosa que sus valores, y en otro modo no se sabe cuál. */
+  const extended = (v: any, seen: string) => ({ ...v, resolveForConsumer: () => ({ value: grey(seen), resolvedType: 'COLOR' }) });
+  const card = (surface: string) => node('COMPONENT', { name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias(surface) } })] }, [letters(solid(grey('A1')))]);
+  useVariables([collection('C', 'Semantic', ['light', 'dark'])], [
+    both('text/secondary', '5C', '5C', ['TEXT_FILL']),
+    extended(both('text/odd', '6B', '6B', ['TEXT_FILL']), '66'),
+    both('bg/plain', 'FF', 'FF', ['FRAME_FILL']),
+    extended(both('bg/odd', 'F0', '1E', ['FRAME_FILL']), 'FF'),
+  ]);
+  const [plain, odd] = await run('contrast', [card('bg/plain'), card('bg/odd')]);
+  assert.deepEqual(choicesOf(plain), ['text/secondary · #5C5C5C · 6.69:1']);
+  assert.deepEqual(choicesOf(odd), ['text/odd · #666666 · 5.74:1', 'text/secondary · #5C5C5C · 6.69:1']);
+});
+
+test('si la que se elige por cómo queda en otro modo ha cambiado en ese modo, no se enlaza', async () => {
+  reset();
+  const variables = (dark: string) => [
+    color('text', 'text/primary', 'C', { light: grey('1C'), dark: alias('pale') }, ['TEXT_FILL']),
+    color('surface', 'bg/surface', 'C', { light: WHITE, dark: grey('1E') }, ['FRAME_FILL']),
+    color('pale', 'grey/pale', 'P', { value: grey(dark) }),
+  ];
+  const use = (dark: string) => useVariables([collection('P', 'Primitives', ['value'], true), collection('C', 'Semantic', ['light', 'dark'])], variables(dark));
+  use('F0');
+  const layer = letters(solid(grey('33')));
+  const [found] = await run('contrast', [node('COMPONENT', { name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias('surface') } })] }, [layer])]);
+  assert.deepEqual(choicesOf(found), ['text/primary · #F0F0F0 · 14.63:1']);
+  // En claro, el modo de la capa, sigue dando lo mismo.
+  use('55');
+  assert.equal(await apply(layer, found, 0), false);
+  use('F0');
+  assert.equal(await apply(layer, found, 0), true);
 });
 
 test('a un texto del color del fondo también se le ofrecen, y no hay nada que elegir si su color no es suyo', async () => {
@@ -382,9 +475,16 @@ test('a un texto del color del fondo también se le ofrecen, y no hay nada que e
   // El de una instancia se arregla en su componente.
   const main = node('COMPONENT', { id: '1:1', name: 'Chip' }, []);
   place([main], library);
-  place([on(WHITE, node('INSTANCE', { id: '2:1', name: 'Chip', main, overrides: [] }, [letters(pale, { id: 'I2:1;1:2' })]))]);
-  const inside = (await audit({}, withTokens)).findings.filter((f) => f.checkId === 'contrast');
-  assert.deepEqual(inside.map((f) => [f.nodeId, choicesOf(f)]), [['I2:1;1:2', undefined]]);
+  const label = letters(pale, { id: 'I2:1;1:2' });
+  place([on(WHITE, node('INSTANCE', { id: '2:1', name: 'Chip', main, overrides: [] }, [label]))]);
+  const inside = (found: Finding[]) => found.filter((f) => f.checkId === 'contrast').map((f) => [f.nodeId, choicesOf(f)]);
+  assert.deepEqual(inside((await audit({}, withTokens)).findings), [['I2:1;1:2', undefined]]);
+  // Y si se elige ese texto y se audita solo él, igual; entrando en las instancias, se corrige en ella.
+  page.selection = [label];
+  const alone = async (overrides: Partial<Settings> = {}) => inside((await runAudit('selection', settings(overrides), { lang: 'es', ...withTokens })).findings);
+  assert.deepEqual(await alone(), [['I2:1;1:2', undefined]]);
+  assert.deepEqual(await alone({ includeInstanceInternals: true }), [['I2:1;1:2', ['text/secondary · #5C5C5C · 6.69:1']]]);
+  page.selection = [];
 });
 
 test('al borde de un campo que no llega se le ofrecen los trazos con los que sí, si el borde es suyo', async () => {
@@ -507,9 +607,9 @@ test('con otro color, lo demás que se decía de esa capa se vuelve a mirar', as
   const own = findings.filter((f) => f.nodeId === text.id);
   assert.deepEqual(own.map((f) => f.checkId), ['color', 'contrast']);
   assert.equal(await apply(text, own[0], 0), true);
-  assert.equal(changesLayer(own[0].choices![0].fix), true);
-  const again = await audit(only, { ...withTokens, recheck: recheckTargets(own) });
-  assert.deepEqual(mergeRechecked(findings.filter((f) => f !== own[0]), [text.id], again.findings).filter((f) => f.nodeId === text.id), []);
+  const again = targetsAfterFix(findings, [{ nodeId: text.id, fix: own[0].choices![0].fix }], new Set());
+  const { findings: fresh } = await audit(only, { ...withTokens, recheck: again });
+  assert.deepEqual(mergeRechecked(findings.filter((f) => f !== own[0]), again, fresh).filter((f) => f.nodeId === text.id), []);
 });
 
 // ---------- En el panel ----------
@@ -528,6 +628,9 @@ test('las opciones de una línea juntan las de sus capas: primero la que sirve e
   assert.equal(optionsOf([inLayer('a', [small]), inLayer('b', [bind('sm', 2)])]).length, 2);
   const paint = (to: Color): Choice => ({ fix: { kind: 'bind-color', target: 'fills', index: 0, variableId: 'text', from: { color: BLUE }, to }, to: 'text/primary' });
   assert.equal(optionsOf([inLayer('a', [paint(grey('2E'))]), inLayer('b', [paint(grey('F0'))]), inLayer('c', [paint(grey('2E'))])]).length, 2);
+  // Salvo si se enseña con el mismo: el que tendría en oscuro, donde fallan las dos.
+  const inDark = { ...paint(grey('2E')), seen: { was: grey('33'), now: grey('F0') } };
+  assert.deepEqual(optionsOf([inLayer('a', [inDark]), inLayer('b', [paint(grey('F0'))])]).map((o) => [o.layers, o.seen?.now, o.items.map(({ fix }) => fix)]), [[2, grey('F0'), [inDark.fix, paint(grey('F0')).fix]]]);
   assert.deepEqual(shown([inLayer('a')]), []);
 });
 
@@ -537,14 +640,6 @@ test('una opción dice todo lo que cambiaría en alguna de sus capas', () => {
   assert.deepEqual([option.changes, option.layers, rest], [['tamaño 16', 'interlineado 24'], 2, []]);
   // Cada capa se corrige con lo suyo, que es lo que se comprueba al aplicarlo.
   assert.deepEqual(option.items.map(({ fix }) => fix.kind === 'apply-style' && fix.changes), ['tamaño 16', 'tamaño 16|interlineado 24']);
-});
-
-test('una corrección cambia la capa si pone otro color, otra medida u otro estilo', () => {
-  const paint = (to?: Color): FixHint => ({ kind: 'bind-color', target: 'fills', index: 0, variableId: 'text', from: { color: BLUE }, ...(to ? { to } : {}) });
-  const style = (changes?: string): FixHint => ({ kind: 'apply-style', field: 'textStyleId', styleId: 'Body', ...(changes ? { changes } : {}) });
-  const step = (snapTo?: number): FixHint => ({ kind: 'bind-float', field: 'itemSpacing', variableId: 'gap', from: 2, ...(snapTo === undefined ? {} : { snapTo }) });
-  assert.deepEqual([paint(grey('2E')), style('tamaño 16'), step(4), step(0)].map(changesLayer), [true, true, true, true]);
-  assert.deepEqual([paint(), style(), step(), { kind: 'clear-style', field: 'fillStyleId', styleId: 'S:1' } as FixHint].map(changesLayer), [false, false, false, false]);
 });
 
 test('un hallazgo está corregido si se le aplicó su corrección o una de sus opciones', () => {

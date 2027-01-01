@@ -4,14 +4,15 @@ import { WHITE, addCollection, alias, collection, color, library, node, page, pl
 import type { Color } from './figma';
 import { runAudit } from '../src/audit';
 import type { AuditOptions } from '../src/audit';
-import { mergeRechecked, recheckTargets } from '../src/recheck';
-import type { Finding, RecheckTarget, Settings } from '../src/types';
+import { mergeRechecked, recheckTargets, targetsAfterFix } from '../src/recheck';
+import type { Finding, FixHint, RecheckTarget, Settings } from '../src/types';
 
 const INK: Color = { r: 0.1, g: 0.1, b: 0.1, a: 1 };
 const DARK: Color = { r: 0.12, g: 0.12, b: 0.12, a: 1 };
 
 const audit = (overrides: Partial<Settings> = {}) => runAudit('page', settings(overrides), { pages: [page], lang: 'es' });
 const recheck = (targets: RecheckTarget[], overrides: Partial<Settings> = {}, opts: AuditOptions = {}) => runAudit('page', settings(overrides), { recheck: targets, lang: 'es', ...opts });
+const at = (...nodeIds: string[]): RecheckTarget[] => nodeIds.map((nodeId) => ({ nodeId }));
 const summary = (fs: Finding[], checkId: string) => fs.filter((f) => f.checkId === checkId).map((f) => [f.nodeId, f.message]);
 
 function whiteToken() {
@@ -39,10 +40,62 @@ test('lo nuevo sustituye a lo viejo en su sitio, y lo de capas sin hallazgo prop
   const f = (nodeId: string, message: string) => ({ checkId: 'color', nodeId, message, ignoreKey: `color|${nodeId}` }) as Finding;
   const merged = mergeRechecked(
     [f('a', 'viejo a'), f('b', 'b se queda'), f('a', 'otro viejo a'), f('c', 'viejo c')],
-    ['a', 'c', 'd'],
+    at('a', 'c', 'd'),
     [f('a', 'nuevo a'), f('d', 'nuevo d')],
   );
   assert.deepEqual(merged.map((m) => m.message), ['nuevo a', 'b se queda', 'nuevo d']);
+});
+
+test('lo que se mira en otra capa se sustituye al mirar esa, y lo de dentro de una instancia, al entrar en ella', () => {
+  const f = (nodeId: string, message: string, extra: Partial<Finding> = {}) => ({ checkId: 'slots', nodeId, message, ignoreKey: `slots|${nodeId}`, ...extra }) as Finding;
+  const list = [f('slot', 'su color'), f('slot', 'su definición', { checkedOn: 'main' }), f('list', 'suelto', { anchored: true }), f('list', 'suyo')];
+  const says = (targets: RecheckTarget[], fresh: Finding[] = []) => mergeRechecked(list, targets, fresh).map((m) => m.message);
+  assert.deepEqual(says(at('slot')), ['su definición', 'suelto', 'suyo']);
+  assert.deepEqual(says(at('main'), [f('slot', 'su definición, ahora', { checkedOn: 'main' })]), ['su color', 'su definición, ahora', 'suelto', 'suyo']);
+  assert.deepEqual(says(at('list')), ['su color', 'su definición', 'suelto']);
+  assert.deepEqual(says([{ nodeId: 'list', deep: true }]), ['su color', 'su definición']);
+  assert.deepEqual(recheckTargets(list), [{ nodeId: 'slot' }, { nodeId: 'main' }, { nodeId: 'list', deep: true }]);
+});
+
+test('tras corregir se mira la capa, los contrastes en los que entra su color y el componente que cambia de medida', () => {
+  const f = (checkId: string, nodeId: string, extra: Partial<Finding> = {}) => ({ checkId, nodeId, ignoreKey: `${checkId}|${nodeId}`, ...extra }) as Finding;
+  const placed = (nodeId: string, source: string, extra: Partial<Finding> = {}) => f('contrast', nodeId, { ignoreKey: `contrast|src:${source}`, uses: [source, '1:1', '9:9'], ...extra });
+  const list = [
+    f('spacing', '1:1', { componentId: '1:0' }),
+    f('color', '1:2', { componentId: '1:0' }),
+    f('contrast', '1:2', { componentId: '1:0', uses: ['1:2', '1:1'] }),
+    f('color', '1:3', { componentId: '1:0' }),
+    // La misma capa en dos instancias da una cosa, y en una tercera, otra.
+    placed('I2:1;1:2', '1:2', { alsoAt: ['I2:2;1:2'] }),
+    placed('I2:3;1:2', '1:2', { message: 'sobre otro fondo' }),
+    f('placeholder', 'I2:2;1:2', { overridden: true }),
+    f('slots', '3:2', { checkedOn: '3:1' }),
+    f('color', '3:2'),
+    f('color', 'I4:1;1:4', { overridden: true }),
+    f('slots', '4:1', { anchored: true }),
+    f('color', '4:1'),
+  ];
+  const components = new Set(['1:0', '3:1']);
+  const after = (nodeId: string, fix: FixHint) => targetsAfterFix(list, [{ nodeId, fix }], components);
+  const paint = (to?: Color): FixHint => ({ kind: 'bind-color', target: 'fills', index: 0, variableId: 'v', from: { color: INK }, ...(to ? { to } : {}) });
+  const step = (field: string, snapTo?: number): FixHint => ({ kind: 'bind-float', field, variableId: 'v', from: 2, ...(snapTo === undefined ? {} : { snapTo }) });
+  const style = (field: 'textStyleId' | 'effectStyleId', changes?: string): FixHint => ({ kind: 'apply-style', field, styleId: 's', ...(changes ? { changes } : {}) });
+  const instances: RecheckTarget[] = [{ nodeId: 'I2:1;1:2', placed: true }, { nodeId: 'I2:2;1:2', placed: true, overridden: true }, { nodeId: 'I2:3;1:2', placed: true }];
+
+  // El color de un texto: también el mismo, que en otro modo puede ser otro.
+  for (const fix of [paint(WHITE), paint()]) assert.deepEqual(after('1:2', fix), [{ nodeId: '1:2' }, ...instances]);
+  // El del fondo: lo que se mide sobre él.
+  assert.deepEqual(after('1:1', paint(WHITE)), [{ nodeId: '1:1' }, { nodeId: '1:2' }, ...instances]);
+  assert.deepEqual(after('1:3', paint(WHITE)), at('1:3'));
+  // Una medida: la capa y su componente. De un radio no depende ninguna otra regla, y lo que vale lo mismo no cambia nada.
+  assert.deepEqual(after('1:1', step('paddingLeft', 4)), at('1:1', '1:0'));
+  assert.deepEqual(after('1:2', style('textStyleId', 'tamaño 16')), [...at('1:2', '1:0'), ...instances]);
+  assert.deepEqual([step('cornerRadius', 4), step('topLeftRadius', 4), step('paddingLeft'), style('textStyleId'), style('effectStyleId')].map((fix) => after('1:1', fix)), [[], [], [], [], []]);
+  // Lo que se dice de un slot desde su componente se queda; lo que sobrescribe una instancia se mide también por contraste;
+  // y en una instancia con capas sueltas no se entra.
+  assert.deepEqual(after('3:2', paint(WHITE)), at('3:2'));
+  assert.deepEqual(after('I4:1;1:4', paint(WHITE)), [{ nodeId: 'I4:1;1:4', placed: true, overridden: true }]);
+  assert.deepEqual(after('4:1', paint(WHITE)), at('4:1'));
 });
 
 test('revisar de nuevo mira solo la capa, sin bajar a sus hijos', async () => {
@@ -58,7 +111,7 @@ test('revisar de nuevo mira solo la capa, sin bajar a sus hijos', async () => {
   assert.deepEqual(summary(again.findings, 'color'), []);
   assert.equal(again.scanned, 1);
   // En la lista, el hijo sigue con lo suyo.
-  const merged = mergeRechecked(first.findings, ['3:1'], again.findings);
+  const merged = mergeRechecked(first.findings, at('3:1'), again.findings);
   assert.deepEqual(summary(merged, 'color').map(([id]) => id), ['3:2']);
 });
 
@@ -97,7 +150,7 @@ test('una capa que ya no existe se queda fuera y sus hallazgos desaparecen de la
   place([]);
   const again = await recheck([{ nodeId: 'no-existe' }]);
   assert.deepEqual(again.findings, []);
-  assert.deepEqual(mergeRechecked(first.findings, ['3:1', 'no-existe'], again.findings), []);
+  assert.deepEqual(mergeRechecked(first.findings, at('3:1', 'no-existe'), again.findings), []);
 });
 
 // ---------- Lo que una auditoría de ahora ya no miraría ----------

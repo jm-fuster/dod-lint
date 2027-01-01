@@ -148,7 +148,7 @@ export const spacingCheck: Check = {
     let halfSide: number | undefined;
     const half = () => (halfSide ??= 'width' in node ? Math.min(node.width, node.height) / 2 : Infinity);
 
-    /** Avisa de un campo, o de varios con el mismo valor (los lados de un padding), en un solo hallazgo. */
+    /** Avisa de un campo, o de varios con el mismo valor (los lados de un padding, las esquinas de un radio), en un solo hallazgo. */
     const report = (fields: string | string[], measure: Measure, value: number, kind: FloatKind) => {
       const list = typeof fields === 'string' ? [fields] : fields;
       const field = list[0];
@@ -176,6 +176,12 @@ export const spacingCheck: Check = {
       let fix: FixHint | undefined;
       // Sin una sola respuesta, las que hay, para que elija quien corrige.
       let choices: FixHint[] = [];
+      if (!preferred.length && !pill) {
+        // Nada vale eso en el modo de la capa: los pasos de los dos lados. En un radio, sin cambiar la forma: no pasa a ser
+        // una píldora.
+        const steps = ctx.stepsAround(value, node, kind).filter(({ step }) => kind !== 'radius' || step < half());
+        choices = steps.flatMap(({ step, vars }) => vars.map((p) => bindTo(p.id, step)));
+      }
       let message: string;
       if (preferred.length === 1) {
         fix = bindTo(preferred[0].id);
@@ -208,12 +214,6 @@ export const spacingCheck: Check = {
         // El paso más cercano se dice siempre; ajustarlo cambia la medida, y solo se corrige si se ha activado.
         const near = ctx.nearestScale(value, kind);
         const nearVars = near !== null ? ctx.floatVarsForField(near, node, kind).preferred : [];
-        // Se puede elegir entre los pasos de los dos lados. En un radio, sin cambiar la forma: ni deja de ser una píldora ni
-        // pasa a serlo.
-        if (!pill) {
-          const steps = ctx.stepsAround(value, node, kind).filter(({ step }) => kind !== 'radius' || step < half());
-          choices = steps.flatMap(({ step, vars }) => vars.map((p) => bindTo(p.id, step)));
-        }
         if (pill && near !== null) {
           // Ningún paso llega a la mitad: bajar al más cercano le cambiaría la forma, así que no se propone.
           message = ctx.tx({
@@ -287,15 +287,13 @@ export const spacingCheck: Check = {
         // Una única pista que enlaza las cuatro esquinas a la vez.
         report('cornerRadius', RADIUS, values[0], 'radius');
       } else {
-        const seen = new Set<string>();
+        // Las del mismo valor, juntas, como los lados de un padding: en una hoja con 12/12/0/0 se corregía solo una.
+        const alike = new Map<number, string[]>();
         for (const [i, f] of RADIUS_FIELDS.entries()) {
           const v = corners[i];
-          if (typeof v !== 'number') continue;
-          const key = `${bound[f] ? 'b' : 'u'}:${round2(v)}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          report(f, RADIUS, v, 'radius');
+          if (typeof v === 'number' && !bound[f]) alike.set(round2(v), [...(alike.get(round2(v)) ?? []), f]);
         }
+        for (const fields of alike.values()) report(fields, RADIUS, cornered[fields[0] as (typeof RADIUS_FIELDS)[number]], 'radius');
       }
     }
     return out.length ? out : null;

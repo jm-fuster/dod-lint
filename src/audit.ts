@@ -369,8 +369,9 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     const seen = repeats.get(key);
     if (seen) {
       seen.count++;
-      // Dónde más sale, para volver a revisarlas todas.
+      // Dónde más sale y de qué depende ahí, para volver a revisarlas todas.
       (seen.finding.alsoAt ??= []).push(f.nodeId);
+      if (f.uses) seen.finding.uses = [...new Set([...(seen.finding.uses ?? []), ...f.uses])];
       // A cada componente en el que sale le falta lo mismo, aunque en la lista por reglas sea una fila.
       if (![seen.finding, ...(seen.finding.elsewhere ?? [])].some((o) => o.componentId === f.componentId)) (seen.finding.elsewhere ??= []).push(f);
     } else repeats.set(key, { finding: f, count: 1 });
@@ -461,7 +462,6 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
           continue;
         }
         visited.add(node.id);
-        if (entry.placed) ctx.placed.add(node.id);
         scanned++;
         const unreadBefore = ctx.unread;
         if (entry.anchor) looseNodes++;
@@ -513,7 +513,10 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
           }
           if (result && result.length) {
             if (entry.inherited) result.forEach(unfixable);
-            if (entry.anchor) for (const f of result) if (f.nodeId === node.id) anchorTo(f, entry.anchor, ctx);
+            for (const f of result) {
+              if (f.nodeId !== node.id) f.checkedOn = node.id;
+              else if (entry.anchor) anchorTo(f, entry.anchor, ctx);
+            }
             if (entry.placed && check.placed) {
               for (const f of result) f.ignoreKey = placedKeyOf(f.checkId, f.nodeId);
             } else if (entry.overridden && check.overrides) {

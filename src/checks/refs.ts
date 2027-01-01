@@ -3,7 +3,7 @@ import type { CheckMeta, Finding, FixHint } from '../types';
 import type { AuditContext } from '../context';
 import { OVERRIDE_NOTE } from '../context';
 import type { Text } from '../i18n';
-import { paintsOf } from './color';
+import { paintsOf } from './paints';
 
 const STYLE_FIELDS = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId', 'gridStyleId'] as const;
 /** Lo que pone en la capa cada estilo de pintura o de efecto. */

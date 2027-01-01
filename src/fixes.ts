@@ -1,9 +1,9 @@
 import type { FixHint } from './types';
 import type { AuditContext } from './context';
 import { colorEq } from './context';
-import { styleIdOf } from './checks/color';
 import { matchesStyle } from './checks/effects';
-import { textStyleChanges } from './typography';
+import { styleIdOf } from './checks/paints';
+import { fontIn, textStyleChanges } from './typography';
 
 type PaintTarget = 'fills' | 'strokes';
 
@@ -78,9 +78,11 @@ async function fontsFor(node: BaseNode, fix: FixHint, ctx: AuditContext): Promis
     : node.fontName !== figma.mixed
       ? [node.fontName]
       : [];
-  // Con la fuente en una variable, la que tiene el estilo puede ser la de otro modo.
   const style = fix.kind === 'apply-style' ? await ctx.getStyle(fix.styleId) : null;
-  return style?.type === 'TEXT' ? [...fonts, (style as TextStyle).fontName] : fonts;
+  if (style?.type !== 'TEXT') return fonts;
+  // Con la fuente en una variable, la que tiene el estilo puede ser la de otro modo: se cargan las dos.
+  const inMode = await fontIn(style as TextStyle, node, ctx);
+  return [...fonts, (style as TextStyle).fontName, ...(inMode ? [inMode] : [])];
 }
 
 async function ensureFonts(node: BaseNode, fix: FixHint, ctx: AuditContext): Promise<void> {
@@ -146,12 +148,18 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
       if (!p || p.type !== 'SOLID') return false;
       const now = ctx.resolveColor(v, node);
       if (!now) return false;
+      if (fix.inMode) {
+        // Para seguir sus alias a mano tienen que estar cargados.
+        await ctx.modeAxes(node, [v]);
+        if (!colorEq(ctx.resolveColorIn(v, node, fix.inMode.modes) ?? now, fix.inMode.color)) return false;
+      }
       if ('variableId' in fix.from) {
-        // Reenlace de una primitiva: la pintura sigue en ella y la semántica da el mismo color en este modo.
+        // Otra variable en lugar de la que tenía: la pintura sigue en ella, con el color que daba, y la nueva da el mismo o,
+        // si se eligió una parecida, el que se dijo.
         if (p.boundVariables?.color?.id !== fix.from.variableId) return false;
-        const primitive = await ctx.getVariable(fix.from.variableId);
-        const was = fix.to ?? (primitive ? ctx.resolveColor(primitive, node) : null);
-        if (!was || !colorEq(was, now)) return false;
+        const bound = await ctx.getVariable(fix.from.variableId);
+        const was = bound && ctx.resolveColor(bound, node);
+        if (!was || (fix.from.color && !colorEq(was, fix.from.color)) || !colorEq(now, fix.to ?? was)) return false;
       } else {
         // Color literal: sigue sin variable y con el mismo color, que es también el de la variable o, si se eligió una
         // parecida, el que se dijo.

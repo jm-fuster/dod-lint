@@ -309,12 +309,12 @@ const PART_NAME: Record<ColorPart, RegExp> = {
     'border|stroke|outline|divider|separator|borde|trazo|contorno|separador|bordure|contour|separateur|rahmen|kontur|trennlinie|borda|bordo|separatore',
     true,
   ),
-  surface: wordsRe('bg|background|surface|canvas|container|fondo|superficie|fond|hintergrund|flache|fundo|sfondo', true),
+  surface: wordsRe('bg|background|surface|canvas|container|state[\\s_-]?layer|fondo|superficie|fond|hintergrund|flache|fundo|sfondo', true),
 };
 /** Lo que va encima de un fondo, sea texto o icono. */
 const FOREGROUND = wordsRe('fg|foreground|content|contenido');
-/** «On Surface», «on-brand»: para lo que va encima de ese fondo, no para el fondo. En «switch/on/bg» es un estado. */
-const ON = /(?:^|[^a-z0-9])on[\s_-]+[a-z0-9]+/g;
+/** «On Surface», «On Primary Container», «sobre-fondo»: para lo que va encima de ese fondo, no para el fondo. En «switch/on/bg» es un estado. */
+const ON = /(?:^|[^a-z0-9])(?:on|sobre|sur|auf|su)[\s_-]+[a-z0-9]+(?:[\s_-]+container)?/g;
 /** «icon-button/bg» es de un botón, y «text field/border», de un campo. */
 const CONTROL = /(?:^|[^a-z0-9])(?:icon|text)[\s_-]*(?:button|btn|field|area|input|box|link)(?![a-z0-9])/g;
 

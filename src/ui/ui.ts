@@ -6,12 +6,12 @@ import { DEFAULT_SETTINGS, changesAudit, countEdits, mergeSettings, settingsEdit
 import { resolveLang } from '../i18n';
 import type { Lang, LanguageSetting, Text } from '../i18n';
 import { ignoredBy, isPlacedKey } from '../ignore';
-import { mergeRechecked, recheckTargets } from '../recheck';
+import { homeOf, mergeRechecked, recheckTargets, targetsAfterFix } from '../recheck';
 import { findingsByComponent, mergeComponents, statusOf } from '../components';
 import type { ComponentStatus } from '../components';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
-import { canFix, changesLayer, fixedBy, optionsOf } from './choices';
+import { canFix, fixedBy, optionsOf } from './choices';
 import type { Option } from './choices';
 import { neighbours, selectorOf } from './focus';
 import { detailOf, problemsOf, shareOf } from './impact';
@@ -31,6 +31,8 @@ type Undo =
 interface Toast {
   text: string;
   undo?: Undo;
+  /** «Corrigiendo…»: se queda hasta que vuelva la tanda. */
+  busy?: boolean;
 }
 
 interface State {
@@ -63,6 +65,13 @@ interface State {
   undoingIgnore: boolean;
   /** Hay una tanda de correcciones en el sandbox: no se manda otra hasta que vuelva. */
   fixing: boolean;
+  /** Ya ha vuelto, y el sandbox mira otra vez lo que ha cambiado con ella. */
+  rechecking: boolean;
+  /**
+   * Lo último que se ha pulsado para corregir mientras tanto. Espera a que acabe, y se aplica con lo que diga entonces la
+   * lista: con lo de antes, el sandbox lo daría por cambiado.
+   */
+  nextFix: (() => void) | null;
   /** Lo quitado al corregir desde la auditoría: «Actualizar la lista» revisa también sus capas, por si se deshizo. */
   fixedSince: Finding[];
   error: { message: string; detail?: string } | null;
@@ -117,6 +126,8 @@ const state: State = {
   undoing: null,
   undoingIgnore: false,
   fixing: false,
+  rechecking: false,
+  nextFix: null,
   fixedSince: [],
   error: null,
   draft: null,
@@ -320,6 +331,7 @@ window.onmessage = (event: MessageEvent) => {
       state.showIgnored = false;
       state.stale = false;
       state.fixedSince = [];
+      state.nextFix = null;
       // Una tanda que acabase con la auditoría ya en marcha dejaría un «Deshacer» con la lista de antes.
       if (state.toast?.undo?.kind === 'fix') state.toast.undo = undefined;
       {
@@ -345,7 +357,6 @@ window.onmessage = (event: MessageEvent) => {
     case 'fixed': {
       state.fixing = false;
       clearTimeout(fixingTimer);
-      state.choosing = null;
       const before = state.findings;
       const applied = fixedBy(msg.fixed);
       const isDone = (f: Finding) => f.checkId === msg.checkId && applied(f);
@@ -367,10 +378,13 @@ window.onmessage = (event: MessageEvent) => {
         const applied = n === 1 ? tx({ es: '1 corrección aplicada', en: '1 fix applied' }) : tx({ es: `${num(n)} correcciones aplicadas`, en: `${num(n)} fixes applied` });
         announce(s && state.notice ? `${applied}. ${state.notice}` : applied);
       }
-      // Con otro color, otra medida u otro estilo, lo demás que se decía de esas capas puede haber cambiado: el contraste
-      // de un texto, por ejemplo.
-      const changed = new Set(msg.fixed.filter((item) => changesLayer(item.fix)).map((item) => item.nodeId));
-      if (changed.size && !outdatedSettings()) post({ type: 'recheck', targets: recheckTargets(before.filter((f) => changed.has(f.nodeId))), components: [], after: 'fix' });
+      // Con otro color, otra medida u otro estilo puede haber cambiado más de lo que dice la lista: el contraste de un texto,
+      // por ejemplo. Si se está auditando, ya vendrá en el resultado.
+      const again = state.running || outdatedSettings() ? [] : targetsAfterFix(before, msg.fixed, new Set(state.results?.components?.map((c) => c.id)));
+      if (again.length) {
+        state.rechecking = true;
+        post({ type: 'recheck', targets: again, components: [], after: 'fix' });
+      }
       break;
     }
     case 'undone': {
@@ -409,9 +423,14 @@ window.onmessage = (event: MessageEvent) => {
     case 'rechecked': {
       if (msg.after === 'fix') {
         // Se pone al día sola, sin mover nada de sitio ni quitar el aviso con «Deshacer».
-        if (msg.cancelled) return;
-        state.findings = mergeRechecked(state.findings, msg.targets, msg.findings);
-        if (state.results) state.results.failed = mergeFailed(state.results.failed, msg.failed);
+        state.rechecking = false;
+        if (msg.cancelled || !state.results) break;
+        const merged = mergeRechecked(state.findings, msg.targets, msg.findings);
+        const kept = new Set(merged);
+        // Si la corrección se deshace en Figma, «Actualizar la lista» tiene que volver a mirar también esas capas.
+        state.fixedSince = [...state.fixedSince, ...state.findings.filter((f) => !kept.has(f))];
+        state.findings = merged;
+        state.results.failed = mergeFailed(state.results.failed, msg.failed);
         break;
       }
       state.running = false;
@@ -422,14 +441,15 @@ window.onmessage = (event: MessageEvent) => {
         announce(state.notice);
         break;
       }
-      const ids = new Set(msg.targets);
-      const before = state.findings.filter((f) => ids.has(f.nodeId) && !f.ignored).length;
+      const ids = new Set(msg.targets.map((t) => t.nodeId));
+      const before = state.findings.filter((f) => ids.has(homeOf(f)) && !f.ignored).length;
       const after = msg.findings.filter((f) => !f.ignored).length;
       state.findings = mergeRechecked(state.findings, msg.targets, msg.findings);
       problemSizes.clear();
       if (state.results) {
         state.results.failed = mergeFailed(state.results.failed, msg.failed);
         state.results.unread = Math.max(state.results.unread ?? 0, msg.unread ?? 0);
+        // Las que se han desbloqueado siguen contando: nadie las ha mirado todavía.
         state.results.locked = [...new Set([...(state.results.locked ?? []), ...(msg.locked ?? [])])];
         // Lo que faltó en la auditoría sigue faltando en las capas que no se han vuelto a mirar.
         state.results.missingLibraries = [...new Set([...(state.results.missingLibraries ?? []), ...(msg.missingLibraries ?? [])])];
@@ -525,6 +545,16 @@ window.onmessage = (event: MessageEvent) => {
       break;
   }
   render();
+  if (state.nextFix && !state.rechecking) {
+    const fix = state.nextFix;
+    state.nextFix = null;
+    fix();
+    if (state.toast?.busy && !state.fixing) {
+      // Al volver a mirar la capa ya no había nada que corregir.
+      state.toast = null;
+      render();
+    }
+  }
 };
 
 // ---------- Filas y filtros ----------
@@ -689,9 +719,10 @@ function fixLabel(fix: FixItem['fix'], target?: string): { label: string; title:
   const short = target ? target.split('/').slice(-2).join('/') : '';
   switch (fix.kind) {
     case 'bind-float': {
-      // Los lados iguales de un padding se enlazan a la vez: se dice cuántos.
+      // Los lados iguales de un padding, o las esquinas de un radio, se enlazan a la vez: se dice cuántos.
       const sides = fix.fields && fix.fields.length > 1 ? fix.fields.length : 0;
-      const where = sides ? tx({ es: ` en ${sides} lados`, en: ` on ${sides} sides` }) : '';
+      const corners = fix.field.endsWith('Radius');
+      const where = sides ? tx({ es: ` en ${sides} ${corners ? 'esquinas' : 'lados'}`, en: ` on ${sides} ${corners ? 'corners' : 'sides'}` }) : '';
       if (fix.snapTo !== undefined && target) {
         return { label: `${fix.snapTo} · ${short}`, title: tx({ es: `Ajustar a ${fix.snapTo} y enlazar ${target}`, en: `Snap to ${fix.snapTo} and bind ${target}` }) + where };
       }
@@ -752,41 +783,60 @@ function fixGroup(checkId: CheckId, group?: string) {
   const pool = group === undefined ? state.findings : (findingsByComponent(state.findings, state.results?.components ?? []).get(group === OUTSIDE ? '' : group) ?? []);
   const items: FixItem[] = pool.filter((f) => f.checkId === checkId && f.fix && !f.ignored && matches(f)).map((f) => ({ nodeId: f.nodeId, fix: f.fix! }));
   if (!items.length) return;
-  sendFix(checkId, items);
+  if (state.rechecking) wait(items.length, () => fixGroup(checkId, group));
+  else sendFix(checkId, items);
 }
 
-/** Corrige solo una fila: sus hallazgos, varios si la fila une repetidos. Para probar antes de corregir en bloque. */
-function fixRow(key: string) {
+/** Corrige una línea, con lo que `fixesOf` saque de sus hallazgos. */
+function fixLine(key: string, fixesOf: (own: Finding[]) => FixItem[]) {
   const row = rowIndex.get(key);
-  if (!row?.fixes.length) return;
-  sendFix(row.finding.checkId, row.fixes);
+  const items = row ? fixesOf(row.findings) : [];
+  if (!row || !items.length) return;
+  const { checkId } = row.finding;
+  if (!state.rechecking) {
+    sendFix(checkId, items);
+    return;
+  }
+  // Por su clave, y no por su fila: el mensaje, que es parte de la de una fila, puede haber cambiado.
+  const keys = new Set(row.findings.map((f) => f.ignoreKey));
+  wait(items.length, () => sendFix(checkId, fixesOf(state.findings.filter((f) => keys.has(f.ignoreKey) && !f.ignored))));
 }
 
-/** Corrige una línea con la opción elegida, en las capas que la admiten. */
-function applyChoice(key: string, option: string) {
-  const row = rowIndex.get(key);
-  const items = row && optionsOf(row.findings).find((o) => o.key === option)?.items;
-  if (items) sendFix(row.finding.checkId, items);
-}
+/** Con la corrección de cada hallazgo: varios, si la fila une repetidos. Para probar antes de corregir en bloque. */
+const fixRow = (key: string) => fixLine(key, (own) => own.flatMap((f) => (f.fix ? [{ nodeId: f.nodeId, fix: f.fix }] : [])));
+
+/** Con la opción elegida, en las capas que la admiten. */
+const applyChoice = (key: string, option: string) => fixLine(key, (own) => optionsOf(own).find((o) => o.key === option)?.items ?? []);
 
 let fixingTimer = 0;
+/** Una tanda grande tarda, y la que espera al repaso de la anterior, también: pasado un momento, lo dice el aviso de abajo. */
+function sayFixing(n: number) {
+  clearTimeout(fixingTimer);
+  fixingTimer = window.setTimeout(() => {
+    if (!state.fixing && !state.nextFix) return;
+    state.toast = { text: tx({ es: `Corrigiendo ${num(n)}…`, en: `Fixing ${num(n)}…` }), busy: true };
+    render();
+  }, 300);
+}
+
+/** Deja una corrección para cuando se haya vuelto a mirar lo que cambió la anterior. */
+function wait(n: number, fix: () => void) {
+  state.nextFix = fix;
+  sayFixing(n);
+}
+
 /**
  * Una tanda cada vez: la segunda, mandada antes de que vuelva la primera, daría todo por omitido. Tampoco
  * mientras se actualiza la lista, que podría traer de vuelta lo recién corregido.
  */
 function sendFix(checkId: CheckId, items: FixItem[]) {
-  if (state.fixing || state.undoing || state.running) return;
+  if (!items.length || state.fixing || state.undoing || state.running) return;
   state.fixing = true;
+  state.choosing = null;
   // La tanda anterior deja de poder deshacerse desde aquí: su «Deshacer», si aún se ve, ya no hace nada.
   if (state.toast?.undo) state.toast.undo = undefined;
   post({ type: 'fix', checkId, items });
-  // Una tanda grande tarda: si no ha vuelto en un momento, el aviso de abajo lo dice.
-  clearTimeout(fixingTimer);
-  fixingTimer = window.setTimeout(() => {
-    if (!state.fixing) return;
-    state.toast = { text: tx({ es: `Corrigiendo ${num(items.length)}…`, en: `Fixing ${num(items.length)}…` }) };
-    render();
-  }, 300);
+  sayFixing(items.length);
 }
 
 function buildReport(): string {
@@ -1525,10 +1575,11 @@ function renderChoose(row: Row, about: string, brief = false): string {
 }
 
 /** Lo que lleva delante una opción: la llave inglesa o, si cambia el color, el que hay junto al que quedaría. */
-function renderSwatch(fix: FixHint): string {
-  if (fix.kind !== 'bind-color' || !fix.to || !fix.from.color) return ICON.fix;
+function renderSwatch({ fix, seen }: Option): string {
+  const { was, now } = seen ?? (fix.kind === 'bind-color' ? { was: fix.from.color, now: fix.to } : {});
+  if (!was || !now) return ICON.fix;
   const css = ({ r, g, b, a }: RGBA) => `rgb(${[r, g, b].map((v) => Math.round(v * 255)).join(' ')} / ${a})`;
-  return `<span class="swatch" aria-hidden="true" style="--was:${css(fix.from.color)};--now:${css(fix.to)}"></span>`;
+  return `<span class="swatch" aria-hidden="true" style="--was:${css(was)};--now:${css(now)}"></span>`;
 }
 
 /** Las opciones de una línea, si las tiene abiertas. Al pulsar una se corrigen con ella todas las capas que la admiten. */
@@ -1536,12 +1587,13 @@ function renderChoices(row: Row, about: string): string {
   if (state.choosing !== row.key || state.showIgnored) return '';
   const options = optionsOf(row.findings);
   const total = new Set(row.findings.flatMap((f) => (f.choices ? [f.nodeId] : []))).size;
-  const option = ({ key, fix, to, changes, items, layers }: Option) => {
+  const option = (o: Option) => {
+    const { key, fix, to, changes, items, layers } = o;
     // Los lados de un padding cambian de una capa a otra: con varias, no se dice cuántos.
     const { title } = fixLabel(fix.kind === 'bind-float' && items.length > 1 ? { ...fix, fields: undefined } : fix, to);
     const name = 'snapTo' in fix ? `${fix.snapTo} · ${to}` : to;
     const some = layers < total ? ` <span class="some">${tx({ es: `en ${num(layers)} de ${num(total)}`, en: `on ${num(layers)} of ${num(total)}` })}</span>` : '';
-    return `<button class="choice" data-action="apply-choice" data-key="${esc(row.key)}" data-id="${esc(key)}" title="${esc(title)}">${renderSwatch(fix)}<span><b>${esc(name)}</b>${changes.length ? ` <span class="changes">${esc(changes.join(', '))}</span>` : ''}</span>${some}</button>`;
+    return `<button class="choice" data-action="apply-choice" data-key="${esc(row.key)}" data-id="${esc(key)}" title="${esc(title)}">${renderSwatch(o)}<span><b>${esc(name)}</b>${changes.length ? ` <span class="changes">${esc(changes.join(', '))}</span>` : ''}</span>${some}</button>`;
   };
   const what = total > 1 ? tx({ es: `Corregir las ${num(total)} capas con:`, en: `Fix all ${num(total)} layers with:` }) : tx({ es: 'Corregir con:', en: 'Fix with:' });
   return `<div class="choices" role="group" aria-label="${esc(`${tx({ es: 'Elegir la corrección', en: 'Choose the fix' })}: ${about}`)}"><p>${what}</p><div class="options">${options.map(option).join('')}</div></div>`;
@@ -2115,6 +2167,7 @@ function undoFromToast(): boolean {
   const u = state.toast?.undo;
   if (!u) return false;
   state.toast = null;
+  state.nextFix = null;
   if (u.kind === 'fix') {
     state.undoing = u;
     post({ type: 'undo', id: u.id });
@@ -2136,6 +2189,8 @@ document.addEventListener('keydown', (ev) => {
   // Mientras se aplica una tanda, se deshace otra o se audita, el deshacer de Figma se llevaría lo que está a medias.
   if (ev.repeat || !state.ready || state.fixing || state.undoing || state.running) return;
   if (undoFromToast()) return;
+  // Hay otra esperando: se aplicaría encima de lo que deshiciera Figma.
+  if (state.nextFix) return;
   post({ type: 'undo-last' });
   // No se sabe qué deshace Figma, y quitar algo ignorado no llega como cambio de la página: la lista queda por actualizar.
   if (state.results) {

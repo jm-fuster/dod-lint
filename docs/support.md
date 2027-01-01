@@ -147,7 +147,7 @@ If there are several answers, or the fix would change how the layer looks, the r
 - the variables or styles with the same value;
 - for a value off your scale, the nearest step below and the nearest one above;
 - for a color, when no semantic variable for that use has it, the four closest ones, each with a swatch of the current color next to the new one, and last, any with the same color that's named for something else;
-- for text or a border without enough contrast, the closest ones that pass in every mode it's checked in, with the lowest ratio each one gives. They're of the same hue if any passes: a gray that's too light isn't turned green;
+- for text or a border without enough contrast, the closest ones that pass in every mode it's checked in, each with the color and ratio it would have in the mode that fails. They're of the same hue if any passes: a gray that's too light isn't turned green;
 - for text, the four closest styles, with everything each one would change.
 
 Click one to apply it to every layer in the row that can take it. That's a single undo step, like any other fix. If it changes how those layers look, DoD Lint checks them again right away, because a new color can also solve their contrast, or break it. **Fix all** leaves these findings alone.

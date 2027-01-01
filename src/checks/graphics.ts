@@ -4,28 +4,17 @@ import { colorEq, composite, contrastRatio, toHex } from '../context';
 import type { AuditContext, RGBA } from '../context';
 import { placedKeyOf } from '../ignore';
 import type { Text } from '../i18n';
-import { ARTWORK, ART_NAME, NOT_AN_ICON, SELECTION_NAME, STRUCTURAL_GLYPH, isBoxedControl, named } from '../names';
-import { DRAWN, ICON_MAX, hasFills, hasStrokes, paintsOf } from './color';
-import type { PaintTarget } from './color';
-import { choicesFor, findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, sourceName, worstOf } from './contrast';
+import { ARTWORK, NOT_AN_ICON, SELECTION_NAME, isBoxedControl, named } from '../names';
+import { choicesFor, findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, sourceName, usesOf, worstOf } from './contrast';
 import type { Background, InMode, Measure, ModeOverride } from './contrast';
-import { VECTORISH } from './layout';
+import { DRAWN, SHOWN, controlName, iconOf, iconShapes, isBox, ownerOf, shownKids } from './icons';
+import type { Control } from './icons';
+import { isPainted, shownPaints } from './paints';
 
 const MIN = 3;
 
-/** Lo que mide un icono por su lado más corto, como poco: menos es una línea. */
-const ICON_MIN = 6;
-/** Con más formas que estas, es una ilustración. */
-const MAX_SHAPES = 24;
-
-const BOXES = new Set<string>(['FRAME', 'GROUP', 'INSTANCE', 'COMPONENT']);
-/** Lo que puede ser un icono o delimitar un control. */
-const SHOWN = new Set<string>([...BOXES, ...VECTORISH]);
-
 /** Lo que la regla guarda durante una auditoría. */
 interface Memo {
-  /** Las formas de cada capa que solo tiene formas; null si tiene algo más. */
-  shapes: Map<string, readonly SceneNode[] | null>;
   /** Las capas que delimitan cada control. */
   edges: Map<string, readonly SceneNode[]>;
   /** Si es de un control cada nombre: se pregunta por cada capa, y en Buttons de Material 3 eran 16.000 veces. */
@@ -35,88 +24,14 @@ const memos = new WeakMap<AuditContext, Memo>();
 
 function memoOf(ctx: AuditContext): Memo {
   let memo = memos.get(ctx);
-  if (!memo) memos.set(ctx, (memo = { shapes: new Map(), edges: new Map(), names: new Map() }));
+  if (!memo) memos.set(ctx, (memo = { edges: new Map(), names: new Map() }));
   return memo;
 }
-
-type Box = SceneNode & ChildrenMixin;
-const isBox = (node: BaseNode): node is Box => BOXES.has(node.type);
-
-/** Los hijos que se ven. Los ocultos de una instancia no los da Figma, salvo que se auditen las capas ocultas. */
-function shownKids(box: Box, ctx: AuditContext): SceneNode[] {
-  return ctx.childrenOf(box).filter((k) => (k.id.startsWith('I') && !ctx.settings.includeHidden) || ctx.prop<boolean>(k, 'visible'));
-}
-
-/** Las pinturas de una capa, si se ve alguna. Un trazo de grosor 0 no se ve. */
-function shownPaints(node: SceneNode, target: PaintTarget, ctx: AuditContext): readonly Paint[] {
-  if (target === 'fills' ? !hasFills(node) : !hasStrokes(node)) return [];
-  const paints = paintsOf(node, target, ctx);
-  if (!paints?.some((p) => p.visible !== false && (p.opacity ?? 1) > 0.01)) return [];
-  return target === 'strokes' && ctx.prop<number | symbol>(node, 'strokeWeight') === 0 ? [] : paints;
-}
-const isPainted = (node: SceneNode, ctx: AuditContext) => shownPaints(node, 'fills', ctx).length > 0 || shownPaints(node, 'strokes', ctx).length > 0;
 
 /** Todo lo que puede cambiar la medida de estas capas, para no repetirla (ver `situationKey`). */
 const situationOf = (nodes: () => readonly SceneNode[], ctx: AuditContext) => () => nodes().map((n) => situationKey(n, shownPaints(n, 'fills', ctx), shownPaints(n, 'strokes', ctx), ctx)).join('&');
 
 // ---------- Iconos ----------
-
-/** Las formas que hay en una capa, si no hay otra cosa y no son demasiadas. Las máscaras no se ven. */
-function shapesOf(node: SceneNode, ctx: AuditContext): readonly SceneNode[] | null {
-  if (VECTORISH.has(node.type)) return [node];
-  if (!isBox(node)) return null;
-  const memo = memoOf(ctx).shapes;
-  const known = memo.get(node.id);
-  if (known !== undefined) return known;
-  let out: SceneNode[] | null = null;
-  // El tipo de cada hijo descarta casi todas las capas sin leer nada más.
-  if (ctx.childrenOf(node).every((k) => SHOWN.has(k.type))) {
-    const kids = shownKids(node, ctx);
-    out = [];
-    for (const kid of kids) {
-      if (kids.length > 1 && 'isMask' in kid && ctx.prop<boolean>(kid, 'isMask')) continue;
-      const inside = shapesOf(kid, ctx);
-      if (!inside || out.length + inside.length > MAX_SHAPES) {
-        out = null;
-        break;
-      }
-      out.push(...inside);
-    }
-  }
-  memo.set(node.id, out);
-  return out;
-}
-
-function isIconSized(node: SceneNode, ctx: AuditContext): boolean {
-  const box = ctx.prop<Rect | null>(node, 'absoluteBoundingBox');
-  return !!box && Math.max(box.width, box.height) <= ICON_MAX && Math.min(box.width, box.height) >= ICON_MIN;
-}
-
-/**
- * El icono al que pertenece un trazado: la instancia o el componente más cercano que solo tiene formas o, si no hay,
- * el marco o el grupo más alto que solo tiene formas. Un trazado suelto solo cuenta si su nombre dice que es un icono:
- * si no, puede ser un adorno, el pico de un globo o un tramo de una gráfica.
- */
-function iconOf(drawn: SceneNode, ctx: AuditContext): SceneNode | null {
-  let icon: SceneNode | null = null;
-  for (let cur = ctx.parentOf(drawn); cur && isBox(cur); cur = ctx.parentOf(cur)) {
-    if (!shapesOf(cur, ctx) || !isIconSized(cur, ctx)) break;
-    icon = cur;
-    if (cur.type === 'INSTANCE' || cur.type === 'COMPONENT' || isPainted(cur, ctx)) break;
-  }
-  if (icon) return icon;
-  const name = ctx.prop<string>(drawn, 'name');
-  return (named(ART_NAME, name) || named(STRUCTURAL_GLYPH, name)) && isIconSized(drawn, ctx) ? drawn : null;
-}
-
-/** Las formas de una capa, si es un icono. */
-function iconShapes(node: SceneNode, ctx: AuditContext): readonly SceneNode[] | null {
-  // De una instancia no hace falta leer lo de dentro si es grande; de un marco, sus hijos ya se han leído.
-  if ((node.type === 'INSTANCE' || node.type === 'COMPONENT') && !isIconSized(node, ctx)) return null;
-  const shapes = shapesOf(node, ctx);
-  const drawn = shapes?.find((s) => DRAWN.has(s.type));
-  return drawn && iconOf(drawn, ctx)?.id === node.id ? shapes : null;
-}
 
 /** ¿Es un logo, un avatar o una ilustración, o está en uno? WCAG exime los logos, y lo que adorna no hay que entenderlo. */
 function isArtwork(node: SceneNode, ctx: AuditContext): boolean {
@@ -153,13 +68,6 @@ async function measureShapes(shapes: readonly SceneNode[], ctx: AuditContext, mo
 
 // ---------- Campos y controles de selección ----------
 
-type Control = InstanceNode | ComponentNode;
-
-/** El nombre de un control: el de la instancia o, en una variante, el de su set (el suyo dice sus propiedades). */
-function controlName(node: Control, ctx: AuditContext): string {
-  const parent = node.type === 'COMPONENT' ? ctx.parentOf(node) : null;
-  return ctx.prop<string>(parent?.type === 'COMPONENT_SET' ? parent : node, 'name');
-}
 function isControl(node: BaseNode, ctx: AuditContext): node is Control {
   if (node.type !== 'INSTANCE' && node.type !== 'COMPONENT') return false;
   const name = controlName(node, ctx);
@@ -198,9 +106,8 @@ function edgesOf(control: Control, ctx: AuditContext): readonly SceneNode[] {
 
 /** El control que dibuja esta capa. Si lo dibujan varias, solo con la primera, para que el aviso salga una vez. */
 function controlOf(node: SceneNode, ctx: AuditContext): Control | null {
-  let cur: BaseNode | null = node;
-  while (cur && cur.type !== 'INSTANCE' && cur.type !== 'COMPONENT') cur = SHOWN.has(cur.type) ? ctx.parentOf(cur) : null;
-  return cur && isControl(cur, ctx) && edgesOf(cur, ctx)[0]?.id === node.id ? cur : null;
+  const owner = ownerOf(node, ctx);
+  return owner && isControl(owner, ctx) && edgesOf(owner, ctx)[0]?.id === node.id ? owner : null;
 }
 
 /** Lo que ocupa de ancho, como poco, la línea o el marco de dentro que también delimita un campo. */
@@ -311,18 +218,21 @@ export const graphicsCheck: Check = {
     let results: InMode<EdgeMeasure>[] | null;
     /** El control con otro borde. */
     let withStrokes: ((strokes: readonly Paint[], modes: ModeOverride, met: Variable[]) => Promise<Measure | null>) | undefined;
+    /** Las capas que se miden. */
+    let drawn = () => shapes!;
     if (control) {
       const edges = edgesOf(control, ctx);
       let found: readonly SceneNode[] | undefined;
       const inside = () => (found ??= insideOf(control, edges, ctx));
+      drawn = () => [...edges, ...inside()];
       withStrokes = (strokes, modes, met) => measureEdge(edges, inside, ctx, modes, met, strokes);
-      results = await measureModes(node, ctx, MIN, situationOf(() => [...edges, ...inside()], ctx), (modes, met) => measureEdge(edges, inside, ctx, modes, met), exempt);
+      results = await measureModes(node, ctx, MIN, situationOf(drawn, ctx), (modes, met) => measureEdge(edges, inside, ctx, modes, met), exempt);
     } else {
       const inMode = async (modes: ModeOverride, met?: Variable[]) => {
         const m = await measureShapes(shapes!, ctx, modes, met);
         return m && { ...m, part: 'icon' as const };
       };
-      results = await measureModes(node, ctx, MIN, situationOf(() => shapes!, ctx), inMode, exempt);
+      results = await measureModes(node, ctx, MIN, situationOf(drawn, ctx), inMode, exempt);
     }
     if (!results) {
       // Un componente que es solo un icono no tiene fondo: se mide donde se usa.
@@ -334,18 +244,19 @@ export const graphicsCheck: Check = {
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { fg, bg, part } = worst;
     const on = ctx.tx({ es: `sobre ${bg.source}`, en: `on ${bg.source}` });
+    const uses = await usesOf(drawn(), ctx);
     // Un icono que no se ve no es un matiz: suele ser un color escrito a mano que no cambia con el modo.
     if (part === 'icon' && colorEq(fg, bg.color)) {
       const message = ctx.tx({ es: `Icono del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Icon is the same color as its background${inMode} (on ${bg.source})` });
       const problem = { es: `Icono del mismo color que el fondo${inMode}`, en: `Icon is the same color as its background${inMode}` };
-      return [ctx.finding(node, page, this.meta, message + also, { severity: 'error', problem, detail: on + also })];
+      return [ctx.finding(node, page, this.meta, message + also, { severity: 'error', problem, detail: on + also, uses })];
     }
     const what = ctx.tx(PART[part]);
     const ratio = ratioText(worst.ratio, MIN);
     const hex = toHex(bg.color);
     const says = (mode: string, layer: string): Text => ({ es: `${what} ${ratio}:1${mode}, mínimo ${MIN}:1 sobre ${layer}`, en: `${what} ${ratio}:1${mode}, minimum ${MIN}:1 on ${layer}` });
     const choices = withStrokes && part === 'border' ? await choicesFor(node, 'strokes', shownPaints(node, 'strokes', ctx), MIN, worst.modes, ctx, withStrokes) : [];
-    const finding = ctx.finding(node, page, this.meta, ctx.tx(says(inMode, `${bg.source} (${hex})`)) + also, { choices, problem: says('', hex), detail: on + inMode + also });
+    const finding = ctx.finding(node, page, this.meta, ctx.tx(says(inMode, `${bg.source} (${hex})`)) + also, { choices, problem: says('', hex), detail: on + inMode + also, uses });
     // Un campo cuyo recuadro es el propio componente sale una vez con todas sus instancias, como lo de dentro de ellas.
     const main = control && node.type === 'INSTANCE' ? await ctx.mainComponent(node) : null;
     if (main) finding.ignoreKey = placedKeyOf(this.meta.id, main.id);

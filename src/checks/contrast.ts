@@ -2,8 +2,10 @@ import type { Check } from './index';
 import type { Choice, FixHint } from '../types';
 import { AuditContext, colorEq, composite, contrastRatio, isTooFar, over, toHex } from '../context';
 import type { ModeAxis, NearColor, RGBA } from '../context';
-import { colorUse, hasFills, paintAlias, solidRGBA, styleIdOf } from './color';
-import type { PaintTarget } from './color';
+import { colorUse } from './color';
+import { hasFills, paintAlias, solidRGBA, styleIdOf } from './paints';
+import type { PaintTarget } from './paints';
+import { sourceIdOf } from '../ignore';
 import { listOf } from '../i18n';
 import type { Text } from '../i18n';
 
@@ -60,6 +62,9 @@ function componentRoot(node: SceneNode, ctx: AuditContext): BaseNode | null {
   }
   return null;
 }
+
+/** ¿Es de un componente, o es el propio componente, como el recuadro de un campo? Tiene que verse bien en todos sus modos. */
+const inComponent = (node: SceneNode, ctx: AuditContext) => node.type === 'COMPONENT' || ctx.insideComponent(node);
 
 export interface Background {
   color: RGBA;
@@ -146,6 +151,24 @@ function* backgroundLayers(node: SceneNode, ctx: AuditContext): Generator<Backgr
     child = cur as SceneNode;
     cur = ctx.parentOf(cur);
   }
+}
+
+/**
+ * De qué capas salen los colores que se comparan (ver `Finding.uses`): estas y todas las que les pueden hacer de fondo, que
+ * en otro modo la primera opaca puede no serlo. Una instancia toma el suyo de su componente.
+ */
+export async function usesOf(nodes: readonly SceneNode[], ctx: AuditContext): Promise<string[]> {
+  const out = new Set<string>();
+  const add = async (node: SceneNode) => {
+    out.add(sourceIdOf(node.id));
+    const main = node.type === 'INSTANCE' ? await ctx.mainComponent(node) : null;
+    if (main) out.add(main.id);
+  };
+  for (const node of nodes) {
+    await add(node);
+    for (const layer of backgroundLayers(node, ctx)) if (layer.kind === 'fill') await add(layer.node);
+  }
+  return [...out];
 }
 
 /** Cómo se llama en un aviso la capa que hace de fondo. En Simple Design System, varias se llaman « ». */
@@ -347,7 +370,7 @@ export async function measureModes<T extends { ratio: number }>(
   if (!current) return null;
   if (current.ratio < enough && exempt()) return [];
   const results: InMode<T>[] = [{ ...current, modes: null, label: '' }];
-  const axes = ctx.insideComponent(node) ? await ctx.modeAxes(node, met) : [];
+  const axes = inComponent(node, ctx) ? await ctx.modeAxes(node, met) : [];
   if (!axes.length) return results;
   const combos = combosFor(node, axes, ctx);
   results[0].label = combos.current;
@@ -397,7 +420,7 @@ function sameBackground(): typeof findBackground {
   };
 }
 
-/** Una variable con la que una capa sí llega, y a cuánto en el peor de sus modos. */
+/** Una variable con la que una capa sí llega, y a cuánto en el modo en el que no llegaba. */
 type Passing = NearColor & { ratio: number };
 
 /** Lo que se ve de una capa con otras pinturas. */
@@ -414,22 +437,31 @@ const SAME_TINT = 10;
 /**
  * De unas variables, ya en orden, con cuáles llegaría al mínimo una capa que no llega: tienen que pasar en todos los modos en
  * los que se mide, también en los que solo dependan de ellas. La primera medida es en el modo en el que falla, que descarta
- * casi todas las que no sirven.
+ * casi todas las que no sirven. Un modo en el que tampoco se puede medir el color que tiene (`measurable`) no cuenta, como
+ * en `measureModes`.
  */
-async function passingColors(colors: readonly NearColor[], node: SceneNode, min: number, failsIn: ModeOverride, ctx: AuditContext, tryColor: TryColor): Promise<Passing[]> {
+async function passingColors(
+  colors: readonly NearColor[],
+  node: SceneNode,
+  min: number,
+  failsIn: ModeOverride,
+  ctx: AuditContext,
+  tryColor: TryColor,
+  measurable: (modes: ModeOverride) => Promise<boolean>,
+): Promise<Passing[]> {
   const out: Passing[] = [];
   for (const near of colors) {
     if (isTooFar(near, out)) break;
     const met: Variable[] = [];
-    let ratio = Infinity;
-    const passes = async (modes: ModeOverride) => {
+    const passesIn = async (modes: ModeOverride) => {
       const m = await tryColor(near.variable, modes, met);
-      return (ratio = Math.min(ratio, m?.ratio ?? 0)) >= min;
+      return m ? m.ratio >= min : !(await measurable(modes));
     };
-    if (!(await passes(failsIn)) || !(await passes(null))) continue;
-    const axes = ctx.insideComponent(node) ? await ctx.modeAxes(node, met) : [];
-    for (const { modes } of axes.length ? combosFor(node, axes, ctx).others : []) if (!(await passes(modes))) break;
-    if (ratio >= min) out.push({ ...near, ratio });
+    const ratio = (await tryColor(near.variable, failsIn, met))?.ratio ?? 0;
+    let passes = ratio >= min && (!failsIn || (await passesIn(null)));
+    const axes = passes && inComponent(node, ctx) ? await ctx.modeAxes(node, met) : [];
+    for (const { modes } of axes.length ? combosFor(node, axes, ctx).others : []) if (!(passes = await passesIn(modes))) break;
+    if (passes) out.push({ ...near, ratio });
   }
   return out;
 }
@@ -437,10 +469,11 @@ async function passingColors(colors: readonly NearColor[], node: SceneNode, min:
 /**
  * Entre qué se elige para que un texto o un borde lleguen: las variables que valen para ese uso, de más a menos parecidas al
  * color que tiene. Son de su mismo tono, y si ninguna de esas llega, de otro. Solo si el color es suyo, uno y opaco: el de
- * un estilo se cambia en el estilo, y el de una instancia, en su componente.
+ * un estilo se cambia en el estilo, y el de una instancia, en su componente. Cada una dice el color y la razón que daría en
+ * el modo que falla, el del aviso: en el de la capa, a un texto sobre #1E1E1E le salía #1C1C1C, 14.63:1.
  */
 export async function choicesFor(node: SceneNode, target: PaintTarget, paints: readonly Paint[], min: number, failsIn: ModeOverride, ctx: AuditContext, measureWith: MeasureWith): Promise<Array<Omit<Choice, 'to'>>> {
-  if (node.type === 'INSTANCE' || ctx.placed.has(node.id) || styleIdOf(node, target, ctx)) return [];
+  if (node.type === 'INSTANCE' || ctx.fromComponent(node) || styleIdOf(node, target, ctx)) return [];
   const shown = paints.filter((p) => p.visible !== false);
   const [paint] = shown;
   if (shown.length !== 1 || paint.type !== 'SOLID') return [];
@@ -451,13 +484,23 @@ export async function choicesFor(node: SceneNode, target: PaintTarget, paints: r
   if (!color || Math.min(color.a, paint.opacity ?? 1) < 0.99) return [];
   const paintsWith = (v: Variable) => paints.map((p) => (p === paint ? { ...paint, opacity: undefined, boundVariables: { color: { type: 'VARIABLE_ALIAS', id: v.id } } } : p) as Paint);
   const like = ctx.colorsLike(node, color, colorUse(node, target, ctx)).filter((c) => c.color.a >= 0.99);
-  const passingOf = (colors: NearColor[]) => passingColors(colors, node, min, failsIn, ctx, (v, modes, met) => measureWith(paintsWith(v), modes, met));
+  const known = new Map<string, Promise<boolean>>();
+  const measurable = (modes: ModeOverride) => {
+    const key = JSON.stringify(modes);
+    let out = known.get(key);
+    if (!out) known.set(key, (out = measureWith(paints, modes, []).then((m) => !!m)));
+    return out;
+  };
+  const passingOf = (colors: NearColor[]) => passingColors(colors, node, min, failsIn, ctx, (v, modes, met) => measureWith(paintsWith(v), modes, met), measurable);
   let passing = await passingOf(like.filter((c) => c.tint < SAME_TINT));
   if (!passing.length) passing = await passingOf(like.filter((c) => c.tint >= SAME_TINT));
   const from = alias ? { variableId: alias.id, color } : { color };
+  const inFailing = (v: Variable | null, own: RGBA) => (v && failsIn && ctx.resolveColorIn(v, node, failsIn)) || own;
+  const was = inFailing(bound, color);
   return passing.map(({ variable, color: to, ratio }) => {
-    const fix: FixHint = { kind: 'bind-color', target, index, variableId: variable.id, from, to };
-    return { fix, changes: [toHex(to), `${ratioText(ratio, min)}:1`] };
+    const now = inFailing(variable, to);
+    const fix: FixHint = { kind: 'bind-color', target, index, variableId: variable.id, from, to, ...(failsIn ? { inMode: { modes: { ...failsIn }, color: now } } : {}) };
+    return { fix, changes: [toHex(now), `${ratioText(ratio, min)}:1`], ...(failsIn ? { seen: { was, now } } : {}) };
   });
 }
 
@@ -516,10 +559,12 @@ export const contrastCheck: Check = {
     const disabled = ctx.inDisabledState(node);
     const behind = sameBackground();
     const choices = disabled ? [] : await choicesFor(node, 'fills', fills, min, worst.modes, ctx, (paints, modes, met) => measure(node, paints, 'fills', ctx, modes, met, behind));
+    const uses = await usesOf([node], ctx);
     if (colorEq(worst.fg, bg.color)) {
       return [
         ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Text is the same color as its background${inMode} (on ${bg.source})` }) + also, {
           choices,
+          uses,
           problem: { es: `Texto del mismo color que el fondo${inMode}`, en: `Text is the same color as its background${inMode}` },
           detail: ctx.tx({ es: `sobre ${bg.source}`, en: `on ${bg.source}` }) + also,
         }),
@@ -538,6 +583,7 @@ export const contrastCheck: Check = {
       ctx.finding(node, page, this.meta, detail + ctx.tx(waived) + also, {
         severity: disabled ? 'info' : ratio < min * 0.75 ? 'error' : 'warning',
         choices,
+        uses,
         // Los mismos dos colores son un solo problema, sea cual sea el modo, el tamaño del texto y la capa del fondo.
         problem: { es: `Contraste ${r}:1, mínimo ${min}:1 sobre ${hex}${waived.es}`, en: `Contrast ${r}:1, minimum ${min}:1 on ${hex}${waived.en}` },
         detail: ctx.tx({ es: `${px} px${bold ? ' negrita' : ''} sobre ${bg.source}`, en: `${px} px${bold ? ' bold' : ''} on ${bg.source}` }) + inMode + also,

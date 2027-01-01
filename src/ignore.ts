@@ -27,11 +27,14 @@ export function keyAt(key: string, nodeId: string): string {
 /** Con qué clave se ignora un hallazgo, si está entre estas: con la suya o con la de su regla entera en la capa. */
 export const ignoredBy = (keys: ReadonlySet<string>, key: string): string | undefined => [key, key.split('|', 2).join('|')].find((k) => keys.has(k));
 
+/** La capa original del componente, si es de una instancia: el último tramo del id. */
+export const sourceIdOf = (nodeId: string): string => nodeId.slice(nodeId.lastIndexOf(';') + 1);
+
 /**
- * Clave de una capa de instancia revisada donde está colocada: la capa original del componente, que es el
- * último tramo del id. Ignorarlo lo ignora en todas las instancias, igual que sale una sola vez en la lista.
+ * Clave de una capa de instancia revisada donde está colocada: la capa original del componente. Ignorarlo lo ignora en
+ * todas las instancias, igual que sale una sola vez en la lista.
  */
-export const placedKeyOf = (checkId: string, nodeId: string) => ignoreKeyOf(checkId, `src:${nodeId.slice(nodeId.lastIndexOf(';') + 1)}`);
+export const placedKeyOf = (checkId: string, nodeId: string) => ignoreKeyOf(checkId, `src:${sourceIdOf(nodeId)}`);
 
 /** ¿Es la clave de una capa de instancia, que se ignora en todas? */
 export const isPlacedKey = (key: string) => key.includes('|src:');

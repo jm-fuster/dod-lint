@@ -182,6 +182,12 @@ export async function textStyleChanges(node: TextNode, style: TextStyle, ctx: Au
   return signature([...mainDifferences(text, wanted), ...detailDifferences(text, wanted)], text, wanted);
 }
 
+/** La fuente con la que un estilo deja un texto, en el modo de este. Null si la decide un peso en número, que no dice su nombre. */
+export async function fontIn(style: TextStyle, node: SceneNode, ctx: AuditContext): Promise<FontName | null> {
+  const font = (await valuesIn(read(style), node, ctx))?.fontName;
+  return font && font.weight === undefined ? { family: font.family, style: font.style } : null;
+}
+
 /** Hasta dónde se parecen dos tamaños: un 15%. De 13 llega a 12 y a 14; de 12 no llega a 14. */
 const NEAR = 0.15;
 /** Entre cuántos estilos parecidos se puede elegir. Si empatan más, entre todos ellos. */

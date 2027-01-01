@@ -298,6 +298,29 @@ test('las fuentes de una tanda se piden una vez cada una y todas a la vez, y la 
   }
 });
 
+test('con la fuente del estilo en una variable, se carga también la del modo del texto', async () => {
+  reset();
+  useVariables([collection('CM', 'Brand', ['base', 'otra'])], [string('VF', 'title/style', 'CM', { base: 'Semi Bold', otra: 'Bold' }, ['FONT_STYLE'])]);
+  addTextStyle('Title', 'Title', inter('Semi Bold', 16, 24, { boundVariables: { fontStyle: alias('VF') } }));
+  const layer = text(inter('Regular', 16, 24, { resolvedVariableModes: { CM: 'otra' } }));
+  put(layer);
+  const [found] = await run();
+  assert.equal(found.message, 'Inter Regular 16 sin estilo (el más cercano es Title: Bold)');
+  const api = (globalThis as any).figma;
+  const load = api.loadFontAsync;
+  const asked: string[] = [];
+  api.loadFontAsync = async (font: FontName) => {
+    asked.push(font.style);
+    await load(font);
+  };
+  try {
+    assert.equal(await applyFix(layer, found.choices![0].fix, await context()), true);
+    assert.deepEqual(asked, ['Regular', 'Semi Bold', 'Bold']);
+  } finally {
+    api.loadFontAsync = load;
+  }
+});
+
 test('de un texto que no se parece a ningún estilo solo se leen la fuente y el tamaño', async () => {
   scale();
   const layers = [text(inter('Regular', 40, 48)), text(inter('Regular', 15, 20)), text(inter('Regular', 14, 20))];
