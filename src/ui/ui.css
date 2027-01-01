@@ -293,7 +293,7 @@ button { cursor: pointer; }
 /* Con más de siete, se desplazan ellas: el título del valor, que las lleva, se queda fijo arriba. El margen deja ver el foco. */
 .options { display: grid; gap: 3px; max-height: min(216px, 31vh); margin: -3px; padding: 3px; overflow: auto; }
 .choice {
-  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 26px; padding: 4px 8px; border-radius: var(--radius); text-align: left;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 26px; padding: 4px 8px; border-radius: var(--radius); text-align: left;
   border: 1px solid color-mix(in srgb, var(--success-fg) 30%, transparent); background: color-mix(in srgb, var(--success) 8%, var(--bg)); color: var(--text);
 }
 .choice:hover { border-color: var(--success-fg); background: color-mix(in srgb, var(--success) 20%, var(--bg)); }
@@ -301,6 +301,11 @@ button { cursor: pointer; }
 .choice > span { text-wrap: pretty; }
 .choice b { font-weight: 600; }
 .choice .changes, .choice .some { color: var(--text-2); font-size: 10px; }
+/* A la izquierda el color que hay y a la derecha el que quedaría; los cuadros se ven si alguno transparenta. */
+.swatch {
+  width: 24px; height: 14px; border: 1px solid var(--field-border); border-radius: 4px; forced-color-adjust: none;
+  background: linear-gradient(90deg, var(--was) 50%, var(--now) 50%), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 6px 6px;
+}
 
 /* Las capas de un valor: solo su nombre y dónde están, colgadas de una línea. */
 .layers { position: relative; padding-bottom: 6px; }

@@ -1,6 +1,7 @@
 // Interfaz del plugin. Se renderiza entera a partir de `state` en cada cambio,
 // conservando scroll y foco para que el re-render sea invisible.
-import type { CategoryId, CheckId, CheckMeta, CodeToUI, CollectionInfo, ComponentInfo, Finding, FixItem, Scope, Settings, Severity, UIToCode } from '../types';
+import type { CategoryId, CheckId, CheckMeta, CodeToUI, CollectionInfo, ComponentInfo, Finding, FixHint, FixItem, Scope, Settings, Severity, UIToCode } from '../types';
+import type { RGBA } from '../context';
 import { DEFAULT_SETTINGS, changesAudit, countEdits, mergeSettings, settingsEdits, settingsFromText, settingsToText } from '../settings';
 import { resolveLang } from '../i18n';
 import type { Lang, LanguageSetting, Text } from '../i18n';
@@ -686,6 +687,7 @@ function fixLabel(fix: FixItem['fix'], target?: string): { label: string; title:
       return target ? { label: short, title: tx({ es: `Enlazar ${target}`, en: `Bind ${target}` }) + where } : { label: tx({ es: 'Corregir', en: 'Fix' }), title: tx({ es: 'Enlazar la variable', en: 'Bind the variable' }) + where };
     }
     case 'bind-color':
+      if (fix.to && target) return { label: short, title: tx({ es: `Cambiar el color y enlazar ${target}`, en: `Change the color and bind ${target}` }) };
       return target ? { label: short, title: tx({ es: `Enlazar ${target}`, en: `Bind ${target}` }) } : { label: tx({ es: 'Corregir', en: 'Fix' }), title: tx({ es: 'Enlazar la variable', en: 'Bind the variable' }) };
     case 'apply-style':
       return target ? { label: short, title: tx({ es: `Aplicar el estilo ${target}`, en: `Apply the ${target} style` }) } : { label: tx({ es: 'Corregir', en: 'Fix' }), title: tx({ es: 'Aplicar el estilo', en: 'Apply the style' }) };
@@ -1511,6 +1513,13 @@ function renderChoose(row: Row, about: string, brief = false): string {
   return `<button class="row-choose" data-action="choose" data-key="${esc(row.key)}" aria-expanded="${state.choosing === row.key}" title="${title}" aria-label="${esc(`${title}: ${about}`)}">${brief ? ICON.fix : `<span>${tx({ es: 'Elegir', en: 'Choose' })}</span>`}${ICON.down}</button>`;
 }
 
+/** Lo que lleva delante una opción: la llave inglesa o, si cambia el color, el que hay junto al que quedaría. */
+function renderSwatch(fix: FixHint): string {
+  if (fix.kind !== 'bind-color' || !fix.to || !fix.from.color) return ICON.fix;
+  const css = ({ r, g, b, a }: RGBA) => `rgb(${[r, g, b].map((v) => Math.round(v * 255)).join(' ')} / ${a})`;
+  return `<span class="swatch" aria-hidden="true" style="--was:${css(fix.from.color)};--now:${css(fix.to)}"></span>`;
+}
+
 /** Las opciones de una línea, si las tiene abiertas. Al pulsar una se corrigen con ella todas las capas que la admiten. */
 function renderChoices(row: Row, about: string): string {
   if (state.choosing !== row.key || state.showIgnored) return '';
@@ -1521,7 +1530,7 @@ function renderChoices(row: Row, about: string): string {
     const { title } = fixLabel(fix.kind === 'bind-float' && items.length > 1 ? { ...fix, fields: undefined } : fix, to);
     const name = 'snapTo' in fix ? `${fix.snapTo} · ${to}` : to;
     const some = layers < total ? ` <span class="some">${tx({ es: `en ${num(layers)} de ${num(total)}`, en: `on ${num(layers)} of ${num(total)}` })}</span>` : '';
-    return `<button class="choice" data-action="apply-choice" data-key="${esc(row.key)}" data-id="${esc(key)}" title="${esc(title)}">${ICON.fix}<span><b>${esc(name)}</b>${changes.length ? ` <span class="changes">${esc(changes.join(', '))}</span>` : ''}</span>${some}</button>`;
+    return `<button class="choice" data-action="apply-choice" data-key="${esc(row.key)}" data-id="${esc(key)}" title="${esc(title)}">${renderSwatch(fix)}<span><b>${esc(name)}</b>${changes.length ? ` <span class="changes">${esc(changes.join(', '))}</span>` : ''}</span>${some}</button>`;
   };
   const what = total > 1 ? tx({ es: `Corregir las ${num(total)} capas con:`, en: `Fix all ${num(total)} layers with:` }) : tx({ es: 'Corregir con:', en: 'Fix with:' });
   return `<div class="choices" role="group" aria-label="${esc(`${tx({ es: 'Elegir la corrección', en: 'Choose the fix' })}: ${about}`)}"><p>${what}</p><div class="options">${options.map(option).join('')}</div></div>`;

@@ -29,7 +29,7 @@ What it checks (18 rules)
 • Auto layout at every level: frames and groups with several children and no auto layout.
 • Padding, gap and radius use tokens and stay on your scale.
 • Text styles and resizing: text without a style or typography variables, with the style that matches or the closest one, and fixed boxes that overflow.
-• Colors use tokens: literal fills and strokes, with the matching variable when there is one.
+• Colors use tokens: literal fills and strokes, with the variable that matches or the closest one.
 • Semantic tokens, not primitives: layers bound straight to a primitive collection.
 • Shadows and blurs use styles: effects typed by hand, with the matching effect style when there is one.
 • Complete states: buttons missing Hover, Pressed, Focus or Disabled, and fields and selection controls missing Hover, Focus or Disabled.
@@ -49,7 +49,7 @@ Built for slots
 Content placed in an instance's slots is audited like any other layer, and a slot's default content is checked once, in its component. Figma's own slot limits (minimum, maximum, preferred instances) show up as findings on the slot that breaks them.
 
 Safe fixes
-Fixes never invent values. They bind a variable that already has the exact value, from the file or from a library or Figma UI kit it uses, apply a text or effect style with the same values, snap to the nearest step of your scale if you allow it, or remove a reference that no longer resolves. When there are several answers, you choose: variables with the same value, the nearest steps of your scale, or the closest text styles and what each one would change. Each batch is a single undo step, and you can undo it from the plugin right away. A slot's default content inside an instance is never touched, because editing it would override the whole slot.
+Fixes never invent values. They bind a variable that already has the exact value, from the file or from a library or Figma UI kit it uses, apply a text or effect style with the same values, snap to the nearest step of your scale if you allow it, or remove a reference that no longer resolves. When there are several answers, you choose: variables with the same value, the nearest steps of your scale, the closest colors next to the current one, or the closest text styles and what each one would change. Each batch is a single undo step, and you can undo it from the plugin right away. A slot's default content inside an instance is never touched, because editing it would override the whole slot.
 
 Free
 Everything is free: selection, page and whole-file audits with all 18 checks, fixes and the Markdown report.

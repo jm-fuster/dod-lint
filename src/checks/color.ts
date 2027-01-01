@@ -1,7 +1,8 @@
 import type { Check } from './index';
 import type { Finding, FixHint } from '../types';
-import { AuditContext, OVERRIDE_NOTE, RGBA, toHex } from '../context';
-import type { ColorUse } from '../context';
+import { AuditContext, OVERRIDE_NOTE, RGBA, colorEq, toHex } from '../context';
+import type { ColorUse, NearColor } from '../context';
+import { listOf } from '../i18n';
 import type { Text } from '../i18n';
 
 export type PaintTarget = 'fills' | 'strokes';
@@ -62,6 +63,10 @@ const USE: Record<ColorUse, Text> = {
 /** De las que no se eligen solas para un uso, las que lo cubren por tener todos los ámbitos. */
 const generic = (vars: Variable[], use: ColorUse, ctx: AuditContext) => vars.filter((v) => ctx.colorRank(v, use) === 1);
 
+/** Entre qué elegir: las que dan ese color o, sin ninguna, las más parecidas, con el que quedaría. */
+const choicesOf = (same: Variable[], near: readonly NearColor[], bindTo: (v: Variable, to?: RGBA) => FixHint) =>
+  same.length ? same.map((v) => ({ fix: bindTo(v) })) : near.map(({ variable, color }) => ({ fix: bindTo(variable, color), changes: [toHex(color)] }));
+
 const STYLE_FIELD: Record<PaintTarget, string> = { fills: 'fillStyleId', strokes: 'strokeStyleId' };
 /** Campos sobrescritos que miran las reglas de color en las capas de una instancia. */
 const PAINT_FIELDS = ['fills', 'strokes', 'fillStyleId', 'strokeStyleId'];
@@ -89,8 +94,8 @@ export const colorCheck: Check = {
     category: 'tokens',
     title: { es: 'Colores con token', en: 'Colors use tokens' },
     description: {
-      es: 'Rellenos y trazos con un color escrito a mano, sin variable ni estilo. Si una variable semántica vale lo mismo y su ámbito lo permite, se ofrece enlazarla; si son varias, eliges una. En las instancias, solo lo que sobrescriben.',
-      en: 'Fills and strokes with a hand-typed color and no variable or style. If a semantic variable has that color and its scope allows it, binding it is offered; if several do, you choose one. On instances, only what they override.',
+      es: 'Rellenos y trazos con un color escrito a mano, sin variable ni estilo. Si una sola variable semántica vale lo mismo y su ámbito lo permite, se ofrece enlazarla; si no, eliges entre las que valen lo mismo o las más parecidas. En las instancias, solo lo que sobrescriben.',
+      en: 'Fills and strokes with a hand-typed color and no variable or style. If exactly one semantic variable has that color and its scope allows it, binding it is offered; otherwise you choose from those with the same color or the closest ones. On instances, only what they override.',
     },
     severity: 'error',
     fixable: true,
@@ -134,11 +139,13 @@ export const colorCheck: Check = {
           const use = colorUse(node, target);
           const { preferred, others } = ctx.semanticColorMatches(node, rgba, use);
           const n = preferred.length;
-          const bindTo = (v: Variable): FixHint => ({ kind: 'bind-color', target, index, variableId: v.id, from: { color: rgba } });
+          const bindTo = (v: Variable, to?: RGBA): FixHint => ({ kind: 'bind-color', target, index, variableId: v.id, from: { color: rgba }, ...(to ? { to } : {}) });
           const fix = n === 1 ? bindTo(preferred[0]) : undefined;
           // Empate: varias valen, o la única que vale es genérica y otras coincidencias tienen ámbito propio.
           const tied = n ? preferred : generic(others, use, ctx);
           const tie = n !== 1 && tied.length > 0;
+          const near = tied.length ? [] : ctx.nearestColors(node, rgba, use);
+          const choices = choicesOf(tied, near, bindTo);
           let hint = '';
           if (n === 1) {
             const name = ctx.varName(preferred[0]);
@@ -150,10 +157,16 @@ export const colorCheck: Check = {
           } else if (others.length) {
             const name = ctx.varName(others[0]);
             hint = ctx.tx({ es: ` (${name} coincide, pero su ámbito no cubre ${USE[use].es})`, en: ` (${name} matches, but its scope doesn’t cover ${USE[use].en})` });
+          } else if (near.length) {
+            const [{ color }] = near;
+            const closest = near.filter((c) => colorEq(c.color, color)).map((c) => ctx.varName(c.variable));
+            const names = listOf(closest);
+            const one = closest.length === 1;
+            hint = ctx.tx({ es: ` (${one ? 'el más cercano es' : 'los más cercanos son'} ${names.es}: ${toHex(color)})`, en: ` (closest ${one ? 'is' : 'are'} ${names.en}: ${toHex(color)})` });
           }
           const label = ctx.tx(LABEL[target]);
           const hex = toHex(rgba);
-          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} ${hex} sin token${hint}${scope.suffix}`, en: `${label} ${hex} is hard-coded${hint}${scope.suffix}` }), { fix, choices: tied.map((v) => ({ fix: bindTo(v) })), what: `${target}=${hex}` }));
+          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} ${hex} sin token${hint}${scope.suffix}`, en: `${label} ${hex} is hard-coded${hint}${scope.suffix}` }), { fix, choices, what: `${target}=${hex}` }));
         } else if (paint.type.startsWith('GRADIENT')) {
           const g = paint as GradientPaint;
           const unbound = g.gradientStops.filter((s) => !s.boundVariables?.color).length;
@@ -178,8 +191,8 @@ export const primitiveCheck: Check = {
     category: 'tokens',
     title: { es: 'Semántica, no primitivas', en: 'Semantic tokens, not primitives' },
     description: {
-      es: 'Rellenos y trazos enlazados directamente a una primitiva. Si una variable semántica apunta a ella y su ámbito lo permite, se ofrece cambiarla; si son varias, eliges una. En las instancias, solo lo que sobrescriben. Las muestras de una paleta no cuentan.',
-      en: 'Fills and strokes bound straight to a primitive. If a semantic variable points to it and its scope allows it, rebinding is offered; if several do, you choose one. On instances, only what they override. Palette swatches don’t count.',
+      es: 'Rellenos y trazos enlazados directamente a una primitiva. Si una sola variable semántica apunta a ella y su ámbito lo permite, se ofrece cambiarla; si no, eliges entre las que apuntan a ella o las de color más parecido. En las instancias, solo lo que sobrescriben. Las muestras de una paleta no cuentan.',
+      en: 'Fills and strokes bound straight to a primitive. If exactly one semantic variable points to it and its scope allows it, rebinding is offered; otherwise you choose from those that point to it or the closest in color. On instances, only what they override. Palette swatches don’t count.',
     },
     severity: 'warning',
     fixable: true,
@@ -227,11 +240,13 @@ export const primitiveCheck: Check = {
         const n = preferred.length;
         // Con un estilo, la pintura es la del estilo: enlazar una variable en la capa lo soltaría.
         const styled = !!styleIdOf(node, target, ctx);
-        const bindTo = (to: Variable): FixHint => ({ kind: 'bind-color', target, index, variableId: to.id, from: { variableId: v.id } });
+        const was = ctx.resolveColor(v, node);
+        const bindTo = (sem: Variable, to?: RGBA): FixHint => ({ kind: 'bind-color', target, index, variableId: sem.id, from: { variableId: v.id, ...(to && was ? { color: was } : {}) }, ...(to ? { to } : {}) });
         const fix = n === 1 && !styled ? bindTo(preferred[0]) : undefined;
         const tied = n ? preferred : generic(others, use, ctx);
         const tie = n !== 1 && tied.length > 0;
-        const choices = styled ? [] : tied.map((to) => ({ fix: bindTo(to) }));
+        const near = styled || tied.length || !was ? [] : ctx.nearestColors(node, was, use);
+        const choices = styled ? [] : choicesOf(tied, near, bindTo);
         let hint: string;
         if (n === 1) hint = ` → ${ctx.varName(preferred[0])}`;
         else if (tie) {

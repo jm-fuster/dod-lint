@@ -51,7 +51,7 @@ test('la auditoría marca cada hallazgo con su set, su variante y la ruta desde 
   const rows = rowsOf(colorFindings);
   assert.deepEqual(rows.map((r) => [r.finding.message, r.variants, r.nodeIds, r.fixes.length]), [
     ['Relleno #E6E6E6 sin token (coincide con text/primary)', 2, ['2:11', '2:21'], 2],
-    ['Relleno #FFFFFF sin token', 1, ['2:31'], 0],
+    ['Relleno #FFFFFF sin token (el más cercano es text/primary: #E6E6E6)', 1, ['2:31'], 0],
   ]);
 });
 

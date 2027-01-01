@@ -48,8 +48,10 @@ export type FixHint =
       target: 'fills' | 'strokes';
       index: number;
       variableId: string;
-      /** Color literal de la pintura, o la primitiva a la que estaba enlazada. */
-      from: { color: RGBA } | { variableId: string };
+      /** Color literal de la pintura, o la primitiva a la que estaba enlazada, con el color que daba si cambia. */
+      from: { color: RGBA } | { variableId: string; color?: RGBA };
+      /** El color de la variable, si no es el que había: la elige quien corrige, sabiendo que cambia. */
+      to?: RGBA;
     }
   | { kind: 'unbind'; field: string; variableId: string }
   | { kind: 'unbind-paint'; target: 'fills' | 'strokes'; index: number; variableId: string }
@@ -66,7 +68,7 @@ export interface Choice {
   fix: FixHint;
   /** La variable que enlaza o el estilo que aplica. */
   to: string;
-  /** Lo que cambiaría en el texto al aplicarle el estilo: «tamaño 16» e «interlineado 24». */
+  /** Lo que cambiaría: «tamaño 16» e «interlineado 24» en un texto al aplicarle el estilo, o el color que quedaría. */
   changes?: string[];
 }
 

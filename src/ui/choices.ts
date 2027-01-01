@@ -14,8 +14,8 @@ export interface Option {
   layers: number;
 }
 
-/** Qué pone una corrección, sin contar la capa ni lo que tenía: la variable, con el paso al que ajusta, o el estilo. */
-const putBy = (fix: FixHint) => ['variableId' in fix ? fix.variableId : 'styleId' in fix ? fix.styleId : '', 'snapTo' in fix ? fix.snapTo : ''].join('|');
+/** Qué pone una corrección, sin contar la capa ni lo que tenía: la variable, con el paso o el color al que cambia, o el estilo. */
+const putBy = (fix: FixHint) => ['variableId' in fix ? fix.variableId : 'styleId' in fix ? fix.styleId : '', 'snapTo' in fix ? fix.snapTo : 'to' in fix ? JSON.stringify(fix.to) : ''].join('|');
 
 /** ¿Se puede corregir desde la lista, sola o eligiendo cómo? */
 export const canFix = (f: Finding): boolean => !!f.fix || !!f.choices;

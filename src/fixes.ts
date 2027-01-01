@@ -150,12 +150,13 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
         // Reenlace de una primitiva: la pintura sigue en ella y la semántica da el mismo color en este modo.
         if (p.boundVariables?.color?.id !== fix.from.variableId) return false;
         const primitive = await ctx.getVariable(fix.from.variableId);
-        const was = primitive ? ctx.resolveColor(primitive, node) : null;
+        const was = fix.to ?? (primitive ? ctx.resolveColor(primitive, node) : null);
         if (!was || !colorEq(was, now)) return false;
       } else {
-        // Color literal: sigue sin variable y con el mismo color, que es también el de la variable.
+        // Color literal: sigue sin variable y con el mismo color, que es también el de la variable o, si se eligió una
+        // parecida, el que se dijo.
         const current = { r: p.color.r, g: p.color.g, b: p.color.b, a: p.opacity ?? 1 };
-        if (p.boundVariables?.color || !colorEq(current, fix.from.color) || !colorEq(now, fix.from.color)) return false;
+        if (p.boundVariables?.color || !colorEq(current, fix.from.color) || !colorEq(now, fix.to ?? fix.from.color)) return false;
       }
       const next = [...paints];
       next[fix.index] = figma.variables.setBoundVariableForPaint(p, 'color', v);

@@ -58,7 +58,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 |---|---|---|:---:|:---:|
 | **Layout** | Auto layout en todos los niveles<br>`auto-layout` | Frames y grupos con dos o más hijos sin auto layout | 🟠 | |
 | | Padding, gap y radio con token<br>`spacing` | Padding, gap y radio sin variable; fuera de escala si el archivo tiene variables de espaciado o de radio. Si no se usa ninguna de un tipo, una nota en vez de un aviso por capa | 🔴 🟠 | ✓ |
-| **Tokens** | Colores con token<br>`color` | Rellenos y trazos con color literal; no el marco de los sets de variantes, que ninguna instancia hereda | 🔴 | ✓ |
+| **Tokens** | Colores con token<br>`color` | Rellenos y trazos con color literal. Si una variable semántica vale lo mismo, el aviso la nombra, y si no, la más cercana. No cuenta el marco de los sets de variantes, que ninguna instancia hereda | 🔴 | ✓ |
 | | Semántica, no primitivas<br>`primitive` | Color enlazado a una primitiva en vez de a la capa semántica; no las muestras de una paleta, que llevan su nombre | 🟠 | ✓ |
 | | Sombras y desenfoques con estilo<br>`effects` | Sombras y desenfoques escritos a mano, sin estilo de efecto ni variables. Si un estilo del archivo tiene justo los mismos valores, el aviso lo nombra | 🟠 | ✓ |
 | **Texto** | Texto con estilo y tamaño correcto<br>`text` | Texto sin estilo ni variables tipográficas. Si un estilo del archivo vale justo lo mismo, el aviso lo nombra, y si no, el más cercano. También cajas fijas sin truncado | 🟠 ⚪ | ✓ |
@@ -84,7 +84,7 @@ Es gratis, todo: auditar la selección, la página o el archivo entero, aplicar 
 </p>
 
 - **Nunca inventan valores.** Solo enlazan una variable que ya existe y vale exactamente lo mismo, aplican un estilo de texto o de efecto con los mismos valores, ajustan al paso de escala más cercano si se activa en ajustes (viene desactivado, porque cambia la medida), o quitan una referencia que ya no resuelve.
-- **Eliges tú cuando hay varias respuestas.** Si varias variables valen lo mismo, un valor está fuera de tu escala o ningún estilo de texto coincide del todo, la fila lleva un botón «Elegir»: abre las variables, los pasos más cercanos o los estilos más parecidos, con lo que cambiaría cada estilo.
+- **Eliges tú cuando hay varias respuestas.** Si varias variables valen lo mismo, un valor está fuera de tu escala, un color no es el de ninguna variable o ningún estilo de texto coincide del todo, la fila lleva un botón «Elegir». Abre las variables que coinciden o lo que más se acerca: los pasos de los dos lados, los colores más parecidos junto al que hay, o los estilos de texto, con lo que cambiaría cada uno.
 - **Comprueban antes de tocar.** Antes de aplicar cada una comprueban que la capa y la variable o el estilo siguen como en la auditoría; si algo ha cambiado, la omiten.
 - **Por regla o por fila.** «Corregir las N», en la cabecera de cada regla, aplica las de esa regla que deja ver el filtro. El botón de cada fila, con la llave inglesa y la variable o el estilo que usa («space/sm», «12 · space/3»), aplica solo las de esa fila. Si un valor se repite en varias capas («Gap 8 sin token», 137 capas), va en una sola línea y se corrige entero.
 - **Un paso de deshacer por tanda.** Cada tanda queda en un único paso de deshacer, y un aviso abajo del panel ofrece «Deshacer» durante unos segundos. Con el foco en el plugin, Ctrl+Z (Cmd+Z en Mac) también la deshace.

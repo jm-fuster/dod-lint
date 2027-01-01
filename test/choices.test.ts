@@ -125,6 +125,78 @@ test('si ninguna es de ese uso, solo se puede elegir una que valga para todos', 
   assert.deepEqual((await run('color', [filled()])).map(choicesOf), [undefined]);
 });
 
+const grey = (hex: string, a = 1): Color => ({ r: parseInt(hex, 16) / 255, g: parseInt(hex, 16) / 255, b: parseInt(hex, 16) / 255, a });
+const semantic = (values: Record<string, Color>, scopes: string[]) => Object.entries(values).map(([name, value]) => color(name, name, 'C', { value }, scopes));
+
+test('un color que no es de ninguna puede llevar una parecida que sirva para ese uso, y se dice cuál quedaría', async () => {
+  reset();
+  const variables = [...semantic({ 'text/primary': grey('2E'), 'text/secondary': grey('5C') }, ['TEXT_FILL']), ...semantic({ 'bg/inverse': grey('15'), 'bg/raised': WHITE }, ['FRAME_FILL'])];
+  useVariables([SEMANTIC], variables);
+  const [text, frame] = [filled('TEXT', solid(grey('1C'))), filled('FRAME', solid(grey('1C')))];
+  const found = await run('color', [text, frame, filled('RECTANGLE', solid(grey('1C')))]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Relleno #1C1C1C sin token (el más cercano es text/primary: #2E2E2E)', ['text/primary · #2E2E2E']],
+    ['Relleno #1C1C1C sin token (el más cercano es bg/inverse: #151515)', ['bg/inverse · #151515']],
+    // En una forma no sirve ninguna.
+    ['Relleno #1C1C1C sin token', undefined],
+  ]);
+  assert.equal(await apply(text, found[0], 0), true);
+  assert.equal(text.fills[0].boundVariables.color.id, 'text/primary');
+  assert.equal(fixApplied(text, found[0].choices![0].fix), true);
+  // Si la capa o la variable han cambiado desde la auditoría, ya no quedaría como se dijo.
+  frame.fills = [solid(grey('1D'))];
+  assert.equal(await apply(frame, found[1], 0), true);
+  frame.fills = [solid(grey('30'))];
+  assert.equal(await apply(frame, found[1], 0), false);
+  frame.fills = [solid(grey('1C'))];
+  useVariables([SEMANTIC], semantic({ 'bg/inverse': grey('1C') }, ['FRAME_FILL']));
+  assert.equal(await apply(frame, found[1], 0), false);
+});
+
+test('de los colores parecidos salen cuatro, y los que valen lo mismo que el cuarto; los que quedan mucho más lejos que el primero, no', async () => {
+  reset();
+  const list = (values: Record<string, Color>, fill: Color) => {
+    useVariables([SEMANTIC], semantic(values, ['ALL_FILLS']));
+    return run('color', [filled('FRAME', solid(fill))]).then(([f]) => [f.message.split(' (')[1], choicesOf(f)]);
+  };
+  assert.deepEqual(await list({ e: grey('F6'), d2: grey('F2'), d1: grey('F2'), c: grey('E0'), b: grey('E4'), a: grey('EB') }, grey('E8')), [
+    'el más cercano es a: #EBEBEB)',
+    ['a · #EBEBEB', 'b · #E4E4E4', 'c · #E0E0E0', 'd2 · #F2F2F2', 'd1 · #F2F2F2'],
+  ]);
+  // A 2,2 el casi negro, a 7,3 el gris y a 17,3 el azul marino.
+  const navy = { r: 0x17 / 255, g: 0x33 / 255, b: 0x56 / 255, a: 1 };
+  assert.deepEqual(await list({ navy, icon: grey('33'), inverse: grey('15') }, grey('1C')), ['el más cercano es inverse: #151515)', ['inverse · #151515', 'icon · #333333']]);
+  // Los que empatan se dicen todos.
+  assert.deepEqual(await list({ tertiary: grey('6B'), disabled: grey('6B') }, grey('76')), ['los más cercanos son tertiary y disabled: #6B6B6B)', ['tertiary · #6B6B6B', 'disabled · #6B6B6B']]);
+  // Un rojo no se parece a un azul.
+  assert.deepEqual(await list({ blue: BLUE }, { r: 1, g: 0, b: 0, a: 1 }), [undefined, undefined]);
+});
+
+test('un color con transparencia solo se parece a los que tienen la misma', async () => {
+  reset();
+  useVariables([SEMANTIC], semantic({ scrim: grey('10', 0.4), 'scrim/soft': grey('00', 0.2), black: grey('00') }, ['ALL_FILLS']));
+  const found = await run('color', [filled('FRAME', solid(grey('00'), { opacity: 0.4 })), filled('FRAME', solid(grey('00'), { opacity: 0.6 }))]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Relleno #000000 40% sin token (el más cercano es scrim: #101010 40%)', ['scrim · #101010 40%']],
+    ['Relleno #000000 60% sin token', undefined],
+  ]);
+});
+
+test('el parecido se busca en el modo de la capa, y también si lo que coincide es de otro uso', async () => {
+  reset();
+  useVariables([collection('C', 'Semantic', ['light', 'dark'])], [
+    color('text/primary', 'text/primary', 'C', { light: grey('2E'), dark: grey('F0') }, ['TEXT_FILL']),
+    color('icon/default', 'icon/default', 'C', { light: grey('1C'), dark: grey('1C') }, ['SHAPE_FILL']),
+  ]);
+  const text = (fill: Color, props: Record<string, unknown> = {}) => node('TEXT', { name: 'Label', fills: [solid(fill)], ...props });
+  const found = await run('color', [text(grey('1C')), text(grey('E8'), { resolvedVariableModes: { C: 'dark' } }), text(grey('E8'))]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Relleno #1C1C1C sin token (icon/default coincide, pero su ámbito no cubre los rellenos de texto)', ['text/primary · #2E2E2E']],
+    ['Relleno #E8E8E8 sin token (el más cercano es text/primary: #F0F0F0)', ['text/primary · #F0F0F0']],
+    ['Relleno #E8E8E8 sin token', undefined],
+  ]);
+});
+
 test('una primitiva se puede cambiar por cualquiera de las semánticas que la usan, salvo si viene de un estilo', async () => {
   reset();
   useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [
@@ -141,6 +213,29 @@ test('una primitiva se puede cambiar por cualquiera de las semánticas que la us
   ]);
   assert.equal(await apply(layer, found[0], 1), true);
   assert.equal(layer.fills[0].boundVariables.color.id, 'link');
+});
+
+test('una primitiva sin semántica para ese uso se puede cambiar por la de color más parecido', async () => {
+  reset();
+  const primitives = [color('slate', 'slate/400', 'P', { value: grey('80') }), color('ink', 'slate/900', 'P', { value: grey('1C') })];
+  const texts = semantic({ 'text/primary': grey('2E'), 'text/secondary': grey('77') }, ['TEXT_FILL']);
+  useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [...primitives, ...texts, color('bg', 'bg/muted', 'C', { value: alias('slate') }, ['FRAME_FILL'])]);
+  const bound = (id: string, hex: string, props: Record<string, unknown> = {}) => node('TEXT', { name: 'Label', fills: [solid(grey(hex), { boundVariables: { color: alias(id) } })], ...props });
+  const layer = bound('slate', '80');
+  const found = await run('primitive', [layer, bound('ink', '1C'), bound('ink', '1C', { fillStyleId: 'S:9' })]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Relleno enlazado a la primitiva slate/400 (bg/muted la usa, pero su ámbito no cubre los rellenos de texto)', ['text/secondary · #777777']],
+    ['Relleno enlazado a la primitiva slate/900 (ninguna semántica la usa)', ['text/primary · #2E2E2E']],
+    ['Relleno enlazado a la primitiva slate/900 (ninguna semántica la usa) (del estilo)', undefined],
+  ]);
+  // Lleva el color que daba la primitiva, para enseñarlo junto al que quedaría.
+  assert.deepEqual(found[0].choices![0].fix.kind === 'bind-color' && found[0].choices![0].fix.from, { variableId: 'slate', color: grey('80') });
+  assert.equal(await apply(layer, found[0], 0), true);
+  assert.equal(layer.fills[0].boundVariables.color.id, 'text/secondary');
+  // Si la semántica ha cambiado de color desde la auditoría, ya no quedaría como se dijo.
+  useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [...primitives, ...semantic({ 'text/secondary': grey('5C') }, ['TEXT_FILL'])]);
+  layer.fills = [solid(grey('80'), { boundVariables: { color: alias('slate') } })];
+  assert.equal(await apply(layer, found[0], 0), false);
 });
 
 // ---------- Estilos ----------
@@ -240,6 +335,8 @@ test('las opciones de una línea juntan las de sus capas: primero la que sirve e
   assert.deepEqual(shown([inLayer('a', [small]), inLayer('a', [small])]), [['radius/sm', 1, 'a a']]);
   // La misma variable con otro valor, en una capa con otro modo, no pone lo mismo.
   assert.equal(optionsOf([inLayer('a', [small]), inLayer('b', [bind('sm', 2)])]).length, 2);
+  const paint = (to: Color): Choice => ({ fix: { kind: 'bind-color', target: 'fills', index: 0, variableId: 'text', from: { color: BLUE }, to }, to: 'text/primary' });
+  assert.equal(optionsOf([inLayer('a', [paint(grey('2E'))]), inLayer('b', [paint(grey('F0'))]), inLayer('c', [paint(grey('2E'))])]).length, 2);
   assert.deepEqual(shown([inLayer('a')]), []);
 });
 

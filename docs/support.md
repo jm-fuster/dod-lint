@@ -19,8 +19,8 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Auto layout at every level | Frames and groups with two or more children and no auto layout. Top-level artboards, icons and vector art are skipped. |
 | Padding, gap and radius use tokens | Values typed by hand, and values off your spacing and radius scale, which you fix with the nearest step below or above. A radius that already makes a pill is bound to the scale’s largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer. The gap of a container with a single child, and negative gaps that match no variable, aren’t flagged. |
 | Text styles and resizing | Text without a text style or typography variables. If exactly one text style in the file has the same values, the fix applies it. If none does, the finding names the closest one, and you can apply any of the four closest. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Also, fixed-size text boxes without truncation. |
-| Colors use tokens | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn’t checked, and neither are masks or the shapes inside a boolean operation, which aren’t visible. |
-| Semantic tokens, not primitives | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped. |
+| Colors use tokens | Solid fills and strokes with a literal color and no variable or style. If exactly one semantic variable has the same color and its scope covers that use, the fix binds it. If none has it, the finding names the closest one, and you can choose from the four closest. The frame of a variant set, which no instance inherits, isn’t checked, and neither are masks or the shapes inside a boolean operation, which aren’t visible. |
+| Semantic tokens, not primitives | Fills and strokes bound straight to a variable from a primitive collection. If exactly one semantic variable points to it and covers that use, the fix binds that one. If none does, you can choose from the four closest in color. Palette swatches named after the primitive they show are skipped. |
 | Shadows and blurs use styles | Shadows and blurs typed by hand, with no effect style and no variable in any of their fields. If exactly one effect style in the file has the same values, in the same order, the fix applies it; if several do, you choose one. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Noise, texture and glass effects, and effects you can’t see, aren’t checked. |
 | Complete states | Sets whose State axis is missing states, combinations that lack a state the rest of the set has (Size=sm with only Default), and interactive components without a State axis. A Disabled=True/False axis counts as having that state. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. States are recognized in English, Spanish, French, German, Portuguese and Italian, with their synonyms (Enabled = Default, Active = Pressed). |
 | Variants don’t overlap | Variants in a set that overlap on the canvas. If one covers half or more of another, they’re stacked and the one below goes unnoticed. |
@@ -144,11 +144,12 @@ If there are several answers, or the fix would change how the layer looks, the r
 
 - the variables or styles with the same value;
 - for a value off your scale, the nearest step below and the nearest one above;
+- for a color, when no semantic variable has it, the four closest ones that cover that use, each with a swatch of the current color next to the new one;
 - for text, the four closest styles, with everything each one would change.
 
 Click one to apply it to every layer in the row that can take it. That's a single undo step, like any other fix. **Fix all** leaves these findings alone.
 
-With no button at all, nothing in the file fits, or the problem has to be solved by hand, like a missing state.
+With no button at all, nothing in the file is close enough, or the problem has to be solved by hand, like a missing state.
 
 **Some fixes were skipped.**
 Before applying a fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If you edited the layer, applied a style or changed the variable or style since then, that fix is skipped. Click **Update the list**, in the bar above the results, to see where those layers stand now.

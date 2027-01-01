@@ -78,7 +78,7 @@ test('un campo que Figma marca como sobrescrito pero vale lo mismo que en el com
     instance('2:2', main, [changed], [['I2:2;1:2', ['fills', 'textAutoResize']]]),
   ]);
   const { findings } = await audit();
-  assert.deepEqual(of(findings, 'color'), [['I2:2;1:2', `Relleno #E6E6E6 sin token${NOTE}`]]);
+  assert.deepEqual(of(findings, 'color'), [['I2:2;1:2', `Relleno #E6E6E6 sin token (el más cercano es surface/default: #FFFFFF)${NOTE}`]]);
   assert.deepEqual(of(findings, 'text'), []);
 });
 
@@ -93,7 +93,7 @@ test('en lo que la instancia intercambió, se compara con el componente de lo in
   place([instance('2:1', main, [swapped], [['I2:1;1:5;9:2', ['fills']]])]);
   assert.deepEqual(of((await audit()).findings, 'color'), []);
   vector.fills = [solid(GREY)];
-  assert.deepEqual(of((await audit()).findings, 'color'), [['I2:1;1:5;9:2', `Relleno #E6E6E6 sin token${NOTE}`]]);
+  assert.deepEqual(of((await audit()).findings, 'color'), [['I2:1;1:5;9:2', `Relleno #E6E6E6 sin token (el más cercano es surface/default: #FFFFFF)${NOTE}`]]);
 });
 
 test('lo que el componente tiene oculto y la instancia muestra también se compara con el componente', async () => {
@@ -107,7 +107,7 @@ test('lo que el componente tiene oculto y la instancia muestra también se compa
   const shown = (id: string, fill: typeof WHITE) => instance(id, main, [icon(`I${id};1:5`, `I${id};1:5;9:2`, fill)], [[`I${id};1:5;9:2`, ['fills']]]);
   place([shown('2:1', WHITE), shown('2:2', GREY)]);
   // El primero vale lo mismo que en Button, donde ya se avisa. El segundo lo cambia, aunque sea igual que en Icon/Star.
-  assert.deepEqual(of((await audit()).findings, 'color'), [['I2:2;1:5;9:2', `Relleno #E6E6E6 sin token${NOTE}`]]);
+  assert.deepEqual(of((await audit()).findings, 'color'), [['I2:2;1:5;9:2', `Relleno #E6E6E6 sin token (el más cercano es surface/default: #FFFFFF)${NOTE}`]]);
 });
 
 test('en la raíz de una instancia, lo marcado que vale lo mismo que en el componente tampoco cuenta', async () => {
@@ -116,7 +116,7 @@ test('en la raíz de una instancia, lo marcado que vale lo mismo que en el compo
   place([main], library);
   const card = (id: string, fill: typeof WHITE) => node('INSTANCE', { id, name: 'Card', main, fills: [solid(fill)], overrides: [{ id, overriddenFields: ['fills'] }] });
   place([card('2:1', WHITE), card('2:2', GREY)]);
-  assert.deepEqual(of((await audit()).findings, 'color'), [['2:2', `Relleno #E6E6E6 sin token${NOTE}`]]);
+  assert.deepEqual(of((await audit()).findings, 'color'), [['2:2', `Relleno #E6E6E6 sin token (el más cercano es surface/default: #FFFFFF)${NOTE}`]]);
 });
 
 test('las capas de las instancias anidadas salen de la exterior, sin entrar en ellas', async () => {
