@@ -51,13 +51,13 @@ Con otro color, otra medida u otro estilo, la capa ya no es la que se auditó, a
 - **Cuánto tarda.** Entre 0,1 y 0,2 s con una capa, y unos 2 s con las tandas más grandes: 208 capas en FlySplit y 183 en Simple Design System (01-01-2027). Mientras tanto la lista funciona igual. Otra corrección espera a que acabe, y el aviso de abajo lo dice. Deshacer lo cancela.
 - **Probado dentro de Figma** el 01-01-2027, en «Try DoD Lint»: con cada opción de siete hallazgos y con las correcciones en bloque de cuatro reglas, la lista queda como la de una auditoría nueva, y al deshacer, el archivo como estaba.
 
-| Archivo (31-12-2026) | Hallazgos | Se corrigen solos | Eligiendo |
+| Archivo (01-01-2027) | Hallazgos | Se corrigen solos | Eligiendo |
 |---|---:|---:|---:|
 | FlySplit | 3.426 | 703 | 2.099 |
 | Simple Design System | 1.029 | 233 | 112 |
 | Material 3 (10 páginas) | 9.743 | 4.641 | 406 |
 
-Los hallazgos son los mismos que con la octava versión, y la auditoría tarda lo mismo: 60, 24 y 64 s, frente a 69, 24 y 62 (01-01-2027). Todo esto se midió antes de sacar de su pantalla el modo de lo escrito a mano, que puede cambiar alguna propuesta. En FlySplit se corregían solos 73 más, los iconos a los que se les ponía un color de fondo. De sus 457 colores sin una variable que valga lo mismo y sirva para ese uso, 381 tienen alguna parecida: al negro y al #1C1C1C de sus textos les sale text/primary. De los otros 76, 69 son bordes casi negros, y ninguna variable de borde es tan oscura; los 7 que quedan son translúcidos o no se parecen a ninguna.
+Los hallazgos son los mismos que con la octava versión, y la auditoría tarda lo mismo, midiéndolos de uno en uno: 35, 23 y 67 s, frente a 34, 23 y 67. Comparar lo escrito a mano en el modo de su pantalla no cambia ninguna propuesta en estos tres archivos. Figma confirma, con `resolveForConsumer`, que las 5.333 correcciones automáticas y las 5.164 opciones que enlazan una variable dan en su capa el valor que dicen. En FlySplit se corregían solos 73 más, los iconos a los que se les ponía un color de fondo. De sus 457 colores sin una variable que valga lo mismo y sirva para ese uso, 381 tienen alguna parecida: al negro y al #1C1C1C de sus textos les sale text/primary. De los otros 76, 69 son bordes casi negros, y ninguna variable de borde es tan oscura; los 7 que quedan son translúcidos o no se parecen a ninguna.
 
 > [!NOTE]
 > Rehacer no se puede desde el plugin: la API no tiene `triggerRedo`.
