@@ -32,8 +32,8 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Description and documentation | Components without a useful description and, if you turn it on in settings, without a documentation link. Icons don’t count. |
 | No detached instances | Frames detached from their component, which no longer get its changes. The component is named if it’s local. If it was deleted, it’s listed as info: there’s nothing to relink. |
 | Broken references | Variables, styles and main components that were deleted or no longer resolve, and modes set on layers or pages for collections that no longer exist. On an instance of a component in the same file, only what it overrides: the rest is checked in the component. From a library or a deleted component, the whole instance is checked. |
-| Text contrast | WCAG contrast against the effective background, in each text's own mode and, inside components, in every mode its colors depend on (light and dark, roles, brands). A mode set on a frame or the page is respected. |
-| Icon and border contrast | Icons, and borders of fields, checkboxes, radios and switches, below 3:1 against what's next to them (WCAG 1.4.11), in the same modes as text. See [Icons and borders](#icons-and-borders). |
+| Text contrast | WCAG contrast against the effective background, in each text's own mode and, inside components, in every mode its colors depend on (light and dark, roles, brands). A mode set on a frame or the page is respected. If the color is the text's own, you can choose from the closest variables that pass. |
+| Icon and border contrast | Icons, and borders of fields, checkboxes, radios and switches, below 3:1 against what's next to them (WCAG 1.4.11), in the same modes as text. For a border, you can choose from the closest variables that pass. See [Icons and borders](#icons-and-borders). |
 
 ## Icons and borders
 
@@ -145,9 +145,10 @@ If there are several answers, or the fix would change how the layer looks, the r
 - the variables or styles with the same value;
 - for a value off your scale, the nearest step below and the nearest one above;
 - for a color, when no semantic variable has it, the four closest ones that cover that use, each with a swatch of the current color next to the new one;
+- for text or a border without enough contrast, the closest ones that pass in every mode it's checked in, with the lowest ratio each one gives;
 - for text, the four closest styles, with everything each one would change.
 
-Click one to apply it to every layer in the row that can take it. That's a single undo step, like any other fix. **Fix all** leaves these findings alone.
+Click one to apply it to every layer in the row that can take it. That's a single undo step, like any other fix. If it changes how those layers look, DoD Lint checks them again right away, because a new color can also solve their contrast, or break it. **Fix all** leaves these findings alone.
 
 With no button at all, nothing in the file is close enough, or the problem has to be solved by hand, like a missing state.
 

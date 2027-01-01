@@ -20,6 +20,9 @@ const putBy = (fix: FixHint) => ['variableId' in fix ? fix.variableId : 'styleId
 /** ¿Se puede corregir desde la lista, sola o eligiendo cómo? */
 export const canFix = (f: Finding): boolean => !!f.fix || !!f.choices;
 
+/** ¿Deja la capa distinta? Enlazar una variable o un estilo que vale lo mismo, no. */
+export const changesLayer = (fix: FixHint): boolean => ('snapTo' in fix && fix.snapTo !== undefined) || ('to' in fix && !!fix.to) || ('changes' in fix && !!fix.changes);
+
 /** Las opciones de unos hallazgos, juntas las que ponen lo mismo: primero la que sirve en más capas y, si empatan, la más cercana. */
 export function optionsOf(findings: readonly Finding[]): Option[] {
   const options = new Map<string, Option>();

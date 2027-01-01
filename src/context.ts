@@ -25,17 +25,22 @@ export interface RGBA {
 /** Uso de un color, con el nombre del ámbito de Figma que lo cubre. */
 export type ColorUse = 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL' | 'STROKE_COLOR';
 
-/** Una variable de color parecida a otro color, y lo que vale en el modo de la capa. */
+/** Una variable de color, lo que vale en el modo de la capa y cuánto se distingue de otro color (CIEDE2000). */
 export interface NearColor {
   variable: Variable;
   color: RGBA;
+  far: number;
 }
 /** Hasta dónde se parecen dos colores (CIEDE2000): del negro llega a #333333, y de #A1A1A1 a #6B6B6B. */
 const NEAR = 20;
 /** Cuánto más lejos que la más cercana pueden quedar las demás: a #1C1C1C, con un #151515, no le sale un azul marino. */
 const SPREAD = 10;
-/** Entre cuántas se puede elegir. Las que valen lo mismo que la última van también. */
+/** Entre cuántas se puede elegir. Las que empatan con la última, que suelen valer lo mismo, van también. */
 const CHOICES = 4;
+
+/** Recorriéndolas por orden de parecido, ¿sobra ya esta, y las que siguen? */
+export const isTooFar = (next: NearColor, chosen: readonly NearColor[]): boolean =>
+  chosen.length > 0 && (next.far > chosen[0].far + SPREAD || (chosen.length >= CHOICES && next.far > chosen[CHOICES - 1].far));
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -287,7 +292,7 @@ export class AuditContext {
   private colorMemo = new Map<string, RGBA | null>();
   private valueMemo = new Map<string, string | number | null>();
   private fieldMemo = new Map<string, { preferred: Variable[]; others: Variable[] }>();
-  private nearColorsMemo = new Map<string, NearColor[]>();
+  private likeMemo = new Map<string, NearColor[]>();
   private sigMemo = new Map<string, string>();
   private infoMemo = new Map<string, VarInfo>();
   /** Propiedades ya leídas de cada capa en esta auditoría (ver `prop`). */
@@ -321,6 +326,8 @@ export class AuditContext {
   private variantsMemo = new Map<string, number>();
   private componentMemo = new Map<string, ComponentNode | ComponentSetNode | null>();
   private nodeMemo = new Map<string, BaseNode | null>();
+  /** Las capas de una instancia que se miden donde está colocada (ver `Check.placed`). */
+  readonly placed = new Set<string>();
   /** Campos que una instancia sobrescribe en las capas de dentro a las que se llega por eso. */
   private overridden = new Map<string, Set<string>>();
   /** Campos que la raíz de cada instancia sobrescribe y que cambian de verdad (ver `compareRoot`). */
@@ -985,28 +992,34 @@ export class AuditContext {
   }
 
   /**
-   * Las semánticas más parecidas a un color que no tiene ninguna, primero la más cercana, entre las que valen para ese uso y
-   * tienen la misma transparencia. Se calculan una vez por color, uso y modos. Las opciones de una capa intermedia
-   * (brand/light) no salen: enlazarlas congelaría el eje claro/oscuro (ver `rebindTargets`).
+   * Las semánticas que valen para un uso, de más a menos parecidas a un color. Se ordenan una vez por color, uso y modos.
+   * Las opciones de una capa intermedia (brand/light) no salen: enlazarlas congelaría el eje claro/oscuro (ver
+   * `rebindTargets`).
    */
-  nearestColors(node: SceneNode, target: RGBA, use: ColorUse): readonly NearColor[] {
+  colorsLike(node: SceneNode, target: RGBA, use: ColorUse): readonly NearColor[] {
     const key = `${toHex(target)}|${use}|${this.modeSignature(node)}`;
-    const known = this.nearColorsMemo.get(key);
-    if (known) return known;
+    let out = this.likeMemo.get(key);
+    if (out) return out;
     const lab = toLab(target);
-    const found: Array<NearColor & { far: number }> = [];
+    out = [];
     for (const variable of this.semanticColorVars) {
       if (this.colorRank(variable, use) < 0 || (this.modeOptions.has(variable.id) && this.intermediate.has(this.infoOf(variable).collectionId))) continue;
       const color = this.resolveColor(variable, node);
-      if (!color || Math.abs(color.a - target.a) > 0.011) continue;
-      const far = round2(deltaE(lab, toLab(color)));
-      if (far <= NEAR) found.push({ variable, color, far });
+      if (color) out.push({ variable, color, far: round2(deltaE(lab, toLab(color))) });
     }
-    found.sort((a, b) => a.far - b.far || this.colorRank(a.variable, use) - this.colorRank(b.variable, use));
-    const last = found[Math.min(CHOICES, found.length) - 1];
-    const near = found.filter(({ far, color }, i) => far <= found[0].far + SPREAD && (i < CHOICES || colorEq(color, last.color))).map(({ variable, color }) => ({ variable, color }));
-    this.nearColorsMemo.set(key, near);
-    return near;
+    out.sort((a, b) => a.far - b.far || this.colorRank(a.variable, use) - this.colorRank(b.variable, use));
+    this.likeMemo.set(key, out);
+    return out;
+  }
+
+  /** Entre las que se elige para un color que no tiene ninguna: las más parecidas, con su misma transparencia. */
+  nearestColors(node: SceneNode, target: RGBA, use: ColorUse): NearColor[] {
+    const out: NearColor[] = [];
+    for (const near of this.colorsLike(node, target, use)) {
+      if (near.far > NEAR || isTooFar(near, out)) break;
+      if (Math.abs(near.color.a - target.a) <= 0.011) out.push(near);
+    }
+    return out;
   }
 
   /** Variables de la lista cuyo valor crudo, en el modo del nodo, es un alias a la variable dada. */

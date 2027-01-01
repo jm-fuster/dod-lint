@@ -461,6 +461,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
           continue;
         }
         visited.add(node.id);
+        if (entry.placed) ctx.placed.add(node.id);
         scanned++;
         const unreadBefore = ctx.unread;
         if (entry.anchor) looseNodes++;

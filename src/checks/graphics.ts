@@ -7,8 +7,8 @@ import type { Text } from '../i18n';
 import { ARTWORK, ART_NAME, NOT_AN_ICON, SELECTION_NAME, STRUCTURAL_GLYPH, isBoxedControl, named } from '../names';
 import { hasFills, hasStrokes, paintsOf } from './color';
 import type { PaintTarget } from './color';
-import { findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, sourceName, worstOf } from './contrast';
-import type { Background, Measure, ModeOverride } from './contrast';
+import { choicesFor, findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, sourceName, worstOf } from './contrast';
+import type { Background, InMode, Measure, ModeOverride } from './contrast';
 import { VECTORISH } from './layout';
 
 const MIN = 3;
@@ -238,9 +238,9 @@ interface EdgeMeasure extends Measure {
  * Lo que más separa un control de lo que tiene alrededor: su borde o su relleno contra lo de fuera, o el borde contra el
  * relleno. En un componente sin fondo propio no se sabe qué habrá fuera, y vale el borde contra el relleno: un campo
  * blanco casi siempre va sobre blanco. Si no llega, cuenta también lo de dentro (ver `insideOf`). Null si no se puede
- * medir.
+ * medir. Con `strokes`, como si el borde de la primera fuera ese.
  */
-async function measureEdge(edges: readonly SceneNode[], inside: () => readonly SceneNode[], ctx: AuditContext, modes: ModeOverride, met?: Variable[]): Promise<EdgeMeasure | null> {
+async function measureEdge(edges: readonly SceneNode[], inside: () => readonly SceneNode[], ctx: AuditContext, modes: ModeOverride, met?: Variable[], strokes?: readonly Paint[]): Promise<EdgeMeasure | null> {
   let best: EdgeMeasure | null = null;
   const take = (fg: RGBA, bg: Background, part: Part) => {
     const ratio = contrastRatio(fg, bg.color);
@@ -248,7 +248,7 @@ async function measureEdge(edges: readonly SceneNode[], inside: () => readonly S
   };
   for (const edge of edges) {
     const fill = await ownSolid(shownPaints(edge, 'fills', ctx), edge, ctx, 'fills', modes, met);
-    const stroke = await ownSolid(shownPaints(edge, 'strokes', ctx), edge, ctx, 'strokes', modes, met);
+    const stroke = await ownSolid(strokes && edge === edges[0] ? strokes : shownPaints(edge, 'strokes', ctx), edge, ctx, 'strokes', modes, met);
     if (fill === 'non-solid' || stroke === 'non-solid') return null;
     const outside = await findBackground(edge, ctx, modes, met);
     let inner: RGBA | null = null;
@@ -281,8 +281,8 @@ export const graphicsCheck: Check = {
     category: 'accessibility',
     title: { es: 'Contraste de iconos y bordes', en: 'Icon and border contrast' },
     description: {
-      es: 'Iconos y bordes de campos, casillas, radios e interruptores que no llegan a 3:1 con lo que tienen al lado (WCAG 1.4.11), en los mismos modos que el texto. No cuentan los estados deshabilitados, los logos ni las ilustraciones. Si un icono solo adorna un texto, ignóralo.',
-      en: 'Icons, and borders of fields, checkboxes, radios and switches, below 3:1 against what’s next to them (WCAG 1.4.11), in the same modes as text. Disabled states, logos and illustrations don’t count. If an icon only decorates some text, ignore it.',
+      es: 'Iconos y bordes de campos, casillas, radios e interruptores que no llegan a 3:1 con lo que tienen al lado (WCAG 1.4.11), en los mismos modos que el texto. Para el borde de un campo, eliges entre las variables que sí llegan. No cuentan los estados deshabilitados, los logos ni las ilustraciones. Si un icono solo adorna un texto, ignóralo.',
+      en: 'Icons, and borders of fields, checkboxes, radios and switches, below 3:1 against what’s next to them (WCAG 1.4.11), in the same modes as text. For a field’s border, you choose from the variables that pass. Disabled states, logos and illustrations don’t count. If an icon only decorates some text, ignore it.',
     },
     severity: 'warning',
     fixable: false,
@@ -311,11 +311,14 @@ export const graphicsCheck: Check = {
     // iconos es el que no toca.
     if ((shapes ?? [node]).every((n) => ctx.faded(n))) return null;
     const exempt = () => ctx.inDisabledState(node) || (!!shapes && isArtwork(node, ctx)) || ctx.unpainted(node);
-    let results: Array<EdgeMeasure & { label: string }> | null;
+    let results: InMode<EdgeMeasure>[] | null;
+    /** El control con otro borde. */
+    let withStrokes: ((strokes: readonly Paint[], modes: ModeOverride, met: Variable[]) => Promise<Measure | null>) | undefined;
     if (control) {
       const edges = edgesOf(control, ctx);
       let found: readonly SceneNode[] | undefined;
       const inside = () => (found ??= insideOf(control, edges, ctx));
+      withStrokes = (strokes, modes, met) => measureEdge(edges, inside, ctx, modes, met, strokes);
       results = await measureModes(node, ctx, MIN, situationOf(() => [...edges, ...inside()], ctx), (modes, met) => measureEdge(edges, inside, ctx, modes, met), exempt);
     } else {
       const inMode = async (modes: ModeOverride, met?: Variable[]) => {
@@ -344,7 +347,8 @@ export const graphicsCheck: Check = {
     const ratio = ratioText(worst.ratio, MIN);
     const hex = toHex(bg.color);
     const says = (mode: string, layer: string): Text => ({ es: `${what} ${ratio}:1${mode}, mínimo ${MIN}:1 sobre ${layer}`, en: `${what} ${ratio}:1${mode}, minimum ${MIN}:1 on ${layer}` });
-    const finding = ctx.finding(node, page, this.meta, ctx.tx(says(inMode, `${bg.source} (${hex})`)) + also, { problem: says('', hex), detail: on + inMode + also });
+    const choices = withStrokes && part === 'border' ? await choicesFor(node, 'strokes', shownPaints(node, 'strokes', ctx), MIN, worst.modes, ctx, withStrokes) : [];
+    const finding = ctx.finding(node, page, this.meta, ctx.tx(says(inMode, `${bg.source} (${hex})`)) + also, { choices, problem: says('', hex), detail: on + inMode + also });
     // Un campo cuyo recuadro es el propio componente sale una vez con todas sus instancias, como lo de dentro de ellas.
     const main = control && node.type === 'INSTANCE' ? await ctx.mainComponent(node) : null;
     if (main) finding.ignoreKey = placedKeyOf(this.meta.id, main.id);

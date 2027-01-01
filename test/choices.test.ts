@@ -5,7 +5,8 @@ import { BLUE, WHITE, addEffectStyle, addTextStyle, alias, audit, choicesOf, col
 import type { Color } from './figma';
 import { applyFix, fixApplied } from '../src/fixes';
 import { ALL_CHECKS } from '../src/settings';
-import { canFix, fixedBy, optionsOf } from '../src/ui/choices';
+import { canFix, changesLayer, fixedBy, optionsOf } from '../src/ui/choices';
+import { mergeRechecked, recheckTargets } from '../src/recheck';
 import type { CheckId, Choice, Finding, FixHint, Settings } from '../src/types';
 
 /** Los hallazgos de una regla en unas capas, dentro de un frame: un texto suelto en la página es un rótulo del lienzo. */
@@ -238,6 +239,98 @@ test('una primitiva sin semántica para ese uso se puede cambiar por la de color
   assert.equal(await apply(layer, found[0], 0), false);
 });
 
+// ---------- Contraste ----------
+
+const letters = (fill: any, props: Record<string, unknown> = {}) => node('TEXT', { name: 'Label', fontWeight: 400, fills: [fill], ...props });
+const on = (fill: Color, ...layers: any[]) => node('FRAME', { name: 'Input', fills: [solid(fill)] }, layers);
+
+test('a un texto que no llega se le ofrecen las variables con las que sí, las más parecidas primero y con lo que daría cada una', async () => {
+  reset();
+  // Los campos de FlySplit: #A1A1A1 sobre blanco. #949494 se parece más, pero tampoco llega.
+  const texts = { 'text/primary': grey('2E'), 'text/secondary': grey('5C'), 'text/tertiary': grey('6B'), 'text/placeholder': grey('94') };
+  const variables = [...semantic(texts, ['TEXT_FILL']), ...semantic({ 'bg/muted': grey('70') }, ['FRAME_FILL'])];
+  useVariables([SEMANTIC], variables);
+  const [literal, bound] = [letters(solid(grey('A1'))), letters(solid(grey('94'), { boundVariables: { color: alias('text/placeholder') } }))];
+  const found = await run('contrast', [on(WHITE, literal), on(WHITE, bound)]);
+  const passing = ['text/tertiary · #6B6B6B · 5.33:1', 'text/secondary · #5C5C5C · 6.69:1'];
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Contraste 2.58:1, mínimo 4.5:1 para 14 px sobre Input (#FFFFFF)', passing],
+    ['Contraste 3.03:1, mínimo 4.5:1 para 14 px sobre Input (#FFFFFF)', passing],
+  ]);
+  for (const [layer, f] of [[literal, found[0]], [bound, found[1]]]) {
+    assert.equal(await apply(layer, f, 1), true);
+    assert.equal(layer.fills[0].boundVariables.color.id, 'text/secondary');
+    // Ya no está como en la auditoría: la otra opción no se aplica encima.
+    assert.equal(await apply(layer, f, 0), false);
+  }
+  // A uno grande le basta con 3:1, y con eso ya llega el más parecido; los demás quedan mucho más lejos.
+  assert.deepEqual((await run('contrast', [on(WHITE, letters(solid(grey('A1')), { fontSize: 24 }))])).map(choicesOf), [['text/placeholder · #949494 · 3.03:1']]);
+});
+
+test('dentro de un componente solo se ofrecen las que llegan en todos sus modos, con la peor de sus razones', async () => {
+  reset();
+  const both = (name: string, light: string, dark: string, scopes: string[]) => color(name, name, 'C', { light: grey(light), dark: grey(dark) }, scopes);
+  // El fondo cambia con el modo y el texto, escrito a mano, no. text/fixed es el más parecido, y en oscuro tampoco llega.
+  useVariables([collection('C', 'Semantic', ['light', 'dark'])], [both('text/fixed', '2E', '2E', ['TEXT_FILL']), both('text/primary', '1C', 'F0', ['TEXT_FILL']), both('bg/surface', 'FF', '1E', ['FRAME_FILL'])]);
+  const surface = () => ({ name: 'Card', fills: [solid(WHITE, { boundVariables: { color: alias('bg/surface') } })] });
+  const found = await run('contrast', [node('COMPONENT', surface(), [letters(solid(grey('33')))]), node('FRAME', surface(), [letters(solid(grey('33')))])]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [['Contraste 1.32:1 en dark, mínimo 4.5:1 para 14 px sobre Card (#1E1E1E)', ['text/primary · #1C1C1C · 14.63:1']]]);
+});
+
+test('a un texto del color del fondo también se le ofrecen, y no hay nada que elegir si su color no es suyo', async () => {
+  reset();
+  useVariables([SEMANTIC], semantic({ 'text/secondary': grey('5C') }, ['TEXT_FILL']));
+  const pale = solid(grey('A1'));
+  const found = await run('contrast', [
+    on(WHITE, letters(solid(WHITE))),
+    // Con un estilo, con dos pinturas, translúcido o deshabilitado, que WCAG exime.
+    on(WHITE, letters(pale, { fillStyleId: 'S:9' })),
+    on(WHITE, letters(pale, { fills: [solid(grey('C0')), solid(grey('A1'), { opacity: 0.9 })] })),
+    on(WHITE, letters(solid(grey('60'), { opacity: 0.4 }))),
+    node('COMPONENT', { name: 'State=Disabled', fills: [solid(WHITE)] }, [letters(pale)]),
+  ]);
+  assert.deepEqual(found.map((f) => [f.message.split(',')[0].split(' (')[0], choicesOf(f)]), [
+    ['Texto del mismo color que el fondo', ['text/secondary · #5C5C5C · 6.69:1']],
+    ['Contraste 2.58:1', undefined],
+    ['Contraste 2.49:1', undefined],
+    ['Contraste 1.83:1', undefined],
+    ['Contraste 2.58:1', undefined],
+  ]);
+  // El de una instancia se arregla en su componente.
+  const main = node('COMPONENT', { id: '1:1', name: 'Chip' }, []);
+  place([main], library);
+  place([on(WHITE, node('INSTANCE', { id: '2:1', name: 'Chip', main, overrides: [] }, [letters(pale, { id: 'I2:1;1:2' })]))]);
+  const inside = (await audit({}, withTokens)).findings.filter((f) => f.checkId === 'contrast');
+  assert.deepEqual(inside.map((f) => [f.nodeId, choicesOf(f)]), [['I2:1;1:2', undefined]]);
+});
+
+test('al borde de un campo que no llega se le ofrecen los trazos con los que sí, si el borde es suyo', async () => {
+  reset();
+  useVariables([SEMANTIC], [...semantic({ 'border/default': grey('D9'), 'border/medium': grey('8A'), 'border/strong': grey('7A'), 'border/soft': grey('A1') }, ['STROKE_COLOR']), ...semantic({ 'bg/muted': grey('70') }, ['FRAME_FILL'])]);
+  const size = { width: 320, height: 50, absoluteBoundingBox: { x: 0, y: 0, width: 320, height: 50 } };
+  const box = (type: string, props: Record<string, unknown>) =>
+    node(type, { ...size, fills: [solid(WHITE)], strokes: [solid(grey('D9'), { boundVariables: { color: alias('border/default') } })], strokeWeight: 1, ...props }, [letters(solid(grey('1C')))]);
+  const input = (props: Record<string, unknown> = {}) => node('COMPONENT', { name: 'Input', ...size, fills: [] }, [box('FRAME', { name: 'field', ...props })]);
+  const layer = input();
+  const found = await run('graphics', [
+    layer,
+    // Con un estilo, sin borde, o en una instancia, que se arregla en su componente.
+    input({ strokeStyleId: 'S:9' }),
+    node('FRAME', { name: 'Pantalla', ...size, fills: [solid(WHITE)] }, [box('INSTANCE', { name: 'Input', strokes: [], fills: [solid(grey('F2'))] })]),
+    node('FRAME', { name: 'Pantalla', ...size, fills: [solid(WHITE)] }, [box('INSTANCE', { name: 'Input' })]),
+  ]);
+  assert.deepEqual(found.map((f) => [f.message.split(',')[0], choicesOf(f)]), [
+    ['Contraste del borde 1.41:1', ['border/medium · #8A8A8A · 3.45:1', 'border/strong · #7A7A7A · 4.29:1']],
+    ['Contraste del borde 1.41:1', undefined],
+    ['Contraste del relleno 1.12:1', undefined],
+    ['Contraste del borde 1.41:1', undefined],
+  ]);
+  const [field] = layer.children;
+  assert.equal(await apply(field, found[0], 1), true);
+  assert.equal(field.strokes[0].boundVariables.color.id, 'border/strong');
+  assert.deepEqual(await run('graphics', [layer]), []);
+});
+
 // ---------- Estilos ----------
 
 test('entre los estilos de sombra con los mismos valores se elige uno', async () => {
@@ -321,6 +414,21 @@ test('lo que solo se puede leer, porque se arregla en el componente, no da a ele
   assert.deepEqual((await run('spacing', [box({ paddingLeft: 16 })])).map(choicesOf), [['space/16', 'layout/gutter']]);
 });
 
+test('con otro color, lo demás que se decía de esa capa se vuelve a mirar', async () => {
+  reset();
+  useVariables([SEMANTIC], semantic({ 'text/secondary': grey('6B') }, ['TEXT_FILL']));
+  const only = { enabled: Object.fromEntries(ALL_CHECKS.map((c) => [c, c === 'color' || c === 'contrast'])) as any };
+  const text = node('TEXT', { name: 'Label', characters: 'Hola', fontSize: 14, fontWeight: 400, fills: [solid(grey('8A'))] });
+  place([node('FRAME', { name: 'Pantalla', fills: [solid(WHITE)] }, [text])]);
+  const { findings } = await audit(only, withTokens);
+  const own = findings.filter((f) => f.nodeId === text.id);
+  assert.deepEqual(own.map((f) => f.checkId), ['color', 'contrast']);
+  assert.equal(await apply(text, own[0], 0), true);
+  assert.equal(changesLayer(own[0].choices![0].fix), true);
+  const again = await audit(only, { ...withTokens, recheck: recheckTargets(own) });
+  assert.deepEqual(mergeRechecked(findings.filter((f) => f !== own[0]), [text.id], again.findings).filter((f) => f.nodeId === text.id), []);
+});
+
 // ---------- En el panel ----------
 
 const bind = (variableId: string, snapTo: number): Choice => ({ fix: { kind: 'bind-float', field: 'cornerRadius', variableId, from: 6, snapTo }, to: `radius/${variableId}` });
@@ -346,6 +454,14 @@ test('una opción dice todo lo que cambiaría en alguna de sus capas', () => {
   assert.deepEqual([option.changes, option.layers, rest], [['tamaño 16', 'interlineado 24'], 2, []]);
   // Cada capa se corrige con lo suyo, que es lo que se comprueba al aplicarlo.
   assert.deepEqual(option.items.map(({ fix }) => fix.kind === 'apply-style' && fix.changes), ['tamaño 16', 'tamaño 16|interlineado 24']);
+});
+
+test('una corrección cambia la capa si pone otro color, otra medida u otro estilo', () => {
+  const paint = (to?: Color): FixHint => ({ kind: 'bind-color', target: 'fills', index: 0, variableId: 'text', from: { color: BLUE }, ...(to ? { to } : {}) });
+  const style = (changes?: string): FixHint => ({ kind: 'apply-style', field: 'textStyleId', styleId: 'Body', ...(changes ? { changes } : {}) });
+  const step = (snapTo?: number): FixHint => ({ kind: 'bind-float', field: 'itemSpacing', variableId: 'gap', from: 2, ...(snapTo === undefined ? {} : { snapTo }) });
+  assert.deepEqual([paint(grey('2E')), style('tamaño 16'), step(4), step(0)].map(changesLayer), [true, true, true, true]);
+  assert.deepEqual([paint(), style(), step(), { kind: 'clear-style', field: 'fillStyleId', styleId: 'S:1' } as FixHint].map(changesLayer), [false, false, false, false]);
 });
 
 test('un hallazgo está corregido si se le aplicó su corrección o una de sus opciones', () => {

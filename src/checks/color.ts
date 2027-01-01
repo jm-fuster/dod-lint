@@ -47,7 +47,7 @@ export function styleIdOf(node: SceneNode, target: PaintTarget, ctx?: AuditConte
 const FRAMES = new Set<string>(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SLOT']);
 
 /** Ámbito de Figma que cubre una pintura: el relleno de un frame, de una forma o de un texto, o un trazo. */
-function colorUse(node: SceneNode, target: PaintTarget): ColorUse {
+export function colorUse(node: SceneNode, target: PaintTarget): ColorUse {
   if (target === 'strokes') return 'STROKE_COLOR';
   if (node.type === 'TEXT') return 'TEXT_FILL';
   return FRAMES.has(node.type) ? 'FRAME_FILL' : 'SHAPE_FILL';

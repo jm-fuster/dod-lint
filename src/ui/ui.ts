@@ -11,7 +11,7 @@ import { findingsByComponent, mergeComponents, statusOf } from '../components';
 import type { ComponentStatus } from '../components';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
-import { canFix, fixedBy, optionsOf } from './choices';
+import { canFix, changesLayer, fixedBy, optionsOf } from './choices';
 import type { Option } from './choices';
 import { neighbours, selectorOf } from './focus';
 import { detailOf, problemsOf, shareOf } from './impact';
@@ -367,6 +367,10 @@ window.onmessage = (event: MessageEvent) => {
         const applied = n === 1 ? tx({ es: '1 corrección aplicada', en: '1 fix applied' }) : tx({ es: `${num(n)} correcciones aplicadas`, en: `${num(n)} fixes applied` });
         announce(s && state.notice ? `${applied}. ${state.notice}` : applied);
       }
+      // Con otro color, otra medida u otro estilo, lo demás que se decía de esas capas puede haber cambiado: el contraste
+      // de un texto, por ejemplo.
+      const changed = new Set(msg.fixed.filter((item) => changesLayer(item.fix)).map((item) => item.nodeId));
+      if (changed.size && !outdatedSettings()) post({ type: 'recheck', targets: recheckTargets(before.filter((f) => changed.has(f.nodeId))), components: [], after: 'fix' });
       break;
     }
     case 'undone': {
@@ -403,6 +407,13 @@ window.onmessage = (event: MessageEvent) => {
       if (state.view !== 'main') return;
       break;
     case 'rechecked': {
+      if (msg.after === 'fix') {
+        // Se pone al día sola, sin mover nada de sitio ni quitar el aviso con «Deshacer».
+        if (msg.cancelled) return;
+        state.findings = mergeRechecked(state.findings, msg.targets, msg.findings);
+        if (state.results) state.results.failed = mergeFailed(state.results.failed, msg.failed);
+        break;
+      }
       state.running = false;
       state.cancelling = false;
       state.progress = null;

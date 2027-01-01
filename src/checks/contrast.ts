@@ -1,7 +1,8 @@
 import type { Check } from './index';
-import { AuditContext, colorEq, composite, contrastRatio, over, toHex } from '../context';
-import type { ModeAxis, RGBA } from '../context';
-import { hasFills, paintAlias, solidRGBA } from './color';
+import type { Choice, FixHint } from '../types';
+import { AuditContext, colorEq, composite, contrastRatio, isTooFar, over, toHex } from '../context';
+import type { ColorUse, ModeAxis, NearColor, RGBA } from '../context';
+import { colorUse, hasFills, paintAlias, solidRGBA, styleIdOf } from './color';
 import type { PaintTarget } from './color';
 import { listOf } from '../i18n';
 import type { Text } from '../i18n';
@@ -193,7 +194,7 @@ export interface Measure {
 }
 
 /** Una medida en unos modos, con su nombre si hay más de uno que revisar. */
-export type InMode<T> = T & { label: string };
+export type InMode<T> = T & { modes: ModeOverride; label: string };
 
 /** El color con el que se ve una capa sobre su fondo, con su opacidad y la de sus ancestros. */
 export function flatten(fg: RGBA, node: SceneNode, bg: Background, ctx: AuditContext): RGBA {
@@ -202,10 +203,10 @@ export function flatten(fg: RGBA, node: SceneNode, bg: Background, ctx: AuditCon
 }
 
 /** El contraste de una pintura contra su fondo, en los modos de cada capa o en `modes`. Null si no se puede medir. */
-export async function measure(node: SceneNode, paints: readonly Paint[], target: PaintTarget, ctx: AuditContext, modes: ModeOverride, met?: Variable[]): Promise<Measure | null> {
+export async function measure(node: SceneNode, paints: readonly Paint[], target: PaintTarget, ctx: AuditContext, modes: ModeOverride, met?: Variable[], behind = findBackground): Promise<Measure | null> {
   const own = await ownSolid(paints, node, ctx, target, modes, met);
   if (!own || own === 'non-solid' || own.a <= 0.01) return null;
-  const bg = await findBackground(node, ctx, modes, met);
+  const bg = await behind(node, ctx, modes, met);
   if (!bg) return null;
   const fg = flatten(own, node, bg, ctx);
   return { ratio: contrastRatio(fg, bg.color), fg, bg };
@@ -345,7 +346,7 @@ export async function measureModes<T extends { ratio: number }>(
   const current = await measureIn(null, met);
   if (!current) return null;
   if (current.ratio < enough && exempt()) return [];
-  const results: InMode<T>[] = [{ ...current, label: '' }];
+  const results: InMode<T>[] = [{ ...current, modes: null, label: '' }];
   const axes = ctx.insideComponent(node) ? await ctx.modeAxes(node, met) : [];
   if (!axes.length) return results;
   const combos = combosFor(node, axes, ctx);
@@ -358,7 +359,7 @@ export async function measureModes<T extends { ratio: number }>(
   if (key && current.ratio >= enough && passing.has(key)) return results;
   for (const combo of combos.others) {
     const m = await measureIn(combo.modes);
-    if (m) results.push({ ...m, label: combo.label });
+    if (m) results.push({ ...m, ...combo });
   }
   if (key && results.every((r) => r.ratio >= enough)) passing.add(key);
   return results;
@@ -380,6 +381,75 @@ export function ratioText(ratio: number, min: number): string {
   return ratio < min && Number(text) >= min ? (Math.floor(ratio * 100) / 100).toFixed(2) : text;
 }
 
+/** `findBackground` para una capa, una vez en cada modo: al probarle colores, lo de detrás no cambia. */
+function sameBackground(): typeof findBackground {
+  const known = new Map<string, { bg: Background | null; met: Variable[] }>();
+  return async (node, ctx, modes = null, met) => {
+    const key = JSON.stringify(modes);
+    let entry = known.get(key);
+    if (!entry) {
+      const own: Variable[] = [];
+      entry = { bg: await findBackground(node, ctx, modes, own), met: own };
+      known.set(key, entry);
+    }
+    met?.push(...entry.met);
+    return entry.bg;
+  };
+}
+
+/** Una variable con la que una capa sí llega, y a cuánto en el peor de sus modos. */
+type Passing = NearColor & { ratio: number };
+
+/** Lo que se ve de una capa con otras pinturas. */
+type MeasureWith = (paints: readonly Paint[], modes: ModeOverride, met: Variable[]) => Promise<{ ratio: number } | null>;
+
+/**
+ * Con qué variables llegaría al mínimo una capa que no llega, de más a menos parecidas al color que tiene: las que valen para
+ * ese uso y pasan en todos los modos en los que se mide, también en los que solo dependan de ellas. La primera medida es en
+ * el modo en el que falla, que descarta casi todas las que no sirven.
+ */
+async function passingColors(node: SceneNode, from: RGBA, use: ColorUse, min: number, failsIn: ModeOverride, ctx: AuditContext, measureWith: (v: Variable, modes: ModeOverride, met: Variable[]) => ReturnType<MeasureWith>): Promise<Passing[]> {
+  const out: Passing[] = [];
+  for (const near of ctx.colorsLike(node, from, use)) {
+    if (isTooFar(near, out)) break;
+    if (near.color.a < 0.99) continue;
+    const met: Variable[] = [];
+    let ratio = Infinity;
+    const passes = async (modes: ModeOverride) => {
+      const m = await measureWith(near.variable, modes, met);
+      return (ratio = Math.min(ratio, m?.ratio ?? 0)) >= min;
+    };
+    if (!(await passes(failsIn)) || !(await passes(null))) continue;
+    const axes = ctx.insideComponent(node) ? await ctx.modeAxes(node, met) : [];
+    for (const { modes } of axes.length ? combosFor(node, axes, ctx).others : []) if (!(await passes(modes))) break;
+    if (ratio >= min) out.push({ ...near, ratio });
+  }
+  return out;
+}
+
+/**
+ * Entre qué se elige para que un texto o un borde lleguen. Solo si el color es suyo, uno y opaco: el de un estilo se cambia
+ * en el estilo, y el de una instancia, en su componente.
+ */
+export async function choicesFor(node: SceneNode, target: PaintTarget, paints: readonly Paint[], min: number, failsIn: ModeOverride, ctx: AuditContext, measureWith: MeasureWith): Promise<Array<Omit<Choice, 'to'>>> {
+  if (node.type === 'INSTANCE' || ctx.placed.has(node.id) || styleIdOf(node, target, ctx)) return [];
+  const shown = paints.filter((p) => p.visible !== false);
+  const [paint] = shown;
+  if (shown.length !== 1 || paint.type !== 'SOLID') return [];
+  const index = paints.indexOf(paint);
+  const alias = paintAlias(paint, node, target, index, paints.length, ctx);
+  const bound = alias ? await ctx.getVariable(alias.id) : null;
+  const color = alias ? bound && ctx.resolveColor(bound, node) : solidRGBA(paint);
+  if (!color || Math.min(color.a, paint.opacity ?? 1) < 0.99) return [];
+  const paintsWith = (v: Variable) => paints.map((p) => (p === paint ? { ...paint, opacity: undefined, boundVariables: { color: { type: 'VARIABLE_ALIAS', id: v.id } } } : p) as Paint);
+  const passing = await passingColors(node, color, colorUse(node, target), min, failsIn, ctx, (v, modes, met) => measureWith(paintsWith(v), modes, met));
+  const from = alias ? { variableId: alias.id, color } : { color };
+  return passing.map(({ variable, color: to, ratio }) => {
+    const fix: FixHint = { kind: 'bind-color', target, index, variableId: variable.id, from, to };
+    return { fix, changes: [toHex(to), `${ratioText(ratio, min)}:1`] };
+  });
+}
+
 /** El texto conserva al menos 4,5:1 (3:1 si es grande) en cada modo en el que se puede ver. */
 export const contrastCheck: Check = {
   meta: {
@@ -387,8 +457,8 @@ export const contrastCheck: Check = {
     category: 'accessibility',
     title: { es: 'Contraste de texto', en: 'Text contrast' },
     description: {
-      es: 'Contraste WCAG del texto contra su fondo. Dentro de los componentes se mira en cada modo del que dependen sus colores (claro, oscuro, roles, marcas), y el aviso dice en cuál falla. Las pantallas y sus instancias, en el modo que tienen.',
-      en: 'WCAG contrast of text against its background. Inside components it’s checked in every mode its colors depend on (light, dark, roles, brands), and the finding says which one fails. Screens and their instances, in the mode they have.',
+      es: 'Contraste WCAG del texto contra su fondo. Dentro de los componentes se mira en cada modo del que dependen sus colores (claro, oscuro, roles, marcas), y el aviso dice en cuál falla. Las pantallas y sus instancias, en el modo que tienen. Si el color es del propio texto, eliges entre las variables que sí llegan.',
+      en: 'WCAG contrast of text against its background. Inside components it’s checked in every mode its colors depend on (light, dark, roles, brands), and the finding says which one fails. Screens and their instances, in the mode they have. If the color is the text’s own, you choose from the variables that pass.',
     },
     severity: 'error',
     fixable: false,
@@ -432,16 +502,19 @@ export const contrastCheck: Check = {
     if (!failing.length || exempt()) return null;
     const { worst, inMode, also } = worstOf(failing, ctx);
     const { bg, ratio } = worst;
+    const disabled = ctx.inDisabledState(node);
+    const behind = sameBackground();
+    const choices = disabled ? [] : await choicesFor(node, 'fills', fills, min, worst.modes, ctx, (paints, modes, met) => measure(node, paints, 'fills', ctx, modes, met, behind));
     if (colorEq(worst.fg, bg.color)) {
       return [
         ctx.finding(node, page, this.meta, ctx.tx({ es: `Texto del mismo color que el fondo${inMode} (sobre ${bg.source})`, en: `Text is the same color as its background${inMode} (on ${bg.source})` }) + also, {
+          choices,
           problem: { es: `Texto del mismo color que el fondo${inMode}`, en: `Text is the same color as its background${inMode}` },
           detail: ctx.tx({ es: `sobre ${bg.source}`, en: `on ${bg.source}` }) + also,
         }),
       ];
     }
     // WCAG 1.4.3 exime al texto de componentes inactivos; se informa sin penalizar.
-    const disabled = ctx.inDisabledState(node);
     const r = ratioText(ratio, min);
     const hex = toHex(bg.color);
     const bold = weight() >= 700;
@@ -453,6 +526,7 @@ export const contrastCheck: Check = {
     return [
       ctx.finding(node, page, this.meta, detail + ctx.tx(waived) + also, {
         severity: disabled ? 'info' : ratio < min * 0.75 ? 'error' : 'warning',
+        choices,
         // Los mismos dos colores son un solo problema, sea cual sea el modo, el tamaño del texto y la capa del fondo.
         problem: { es: `Contraste ${r}:1, mínimo ${min}:1 sobre ${hex}${waived.es}`, en: `Contrast ${r}:1, minimum ${min}:1 on ${hex}${waived.en}` },
         detail: ctx.tx({ es: `${px} px${bold ? ' negrita' : ''} sobre ${bg.source}`, en: `${px} px${bold ? ' bold' : ''} on ${bg.source}` }) + inMode + also,

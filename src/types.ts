@@ -199,8 +199,8 @@ export type UIToCode =
   /** Ctrl+Z con el foco en el plugin y nada que deshacer desde el aviso: el deshacer de siempre de Figma. */
   | { type: 'undo-last' }
   | { type: 'ignore'; keys: string[]; ignore: boolean }
-  /** components: los de la lista, para saber cuáles siguen existiendo. */
-  | { type: 'recheck'; targets: RecheckTarget[]; components: string[] }
+  /** components: los de la lista, para saber cuáles siguen existiendo. after: las capas que acaba de cambiar una corrección. */
+  | { type: 'recheck'; targets: RecheckTarget[]; components: string[]; after?: 'fix' }
   /** Solo lo que cambia el borrador, para no pisar lo que otra persona haya guardado en el archivo. */
   | { type: 'save-settings'; edits: Partial<Settings>; silent?: boolean }
   | { type: 'notify'; message: string }
@@ -258,7 +258,7 @@ export type CodeToUI =
   | { type: 'undo-gone'; id: number }
   | { type: 'ignored'; keys: string[]; ignore: boolean }
   /** Los hallazgos nuevos de las capas revisadas otra vez, que sustituyen a los suyos. */
-  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; locked?: string[]; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
+  | { type: 'rechecked'; after?: 'fix'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; locked?: string[]; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
   /** La página ha cambiado desde los últimos resultados. */
   | { type: 'stale' }
   /** Los ajustes que valen: tras guardar, o al auditar si alguien los ha cambiado en el archivo. */

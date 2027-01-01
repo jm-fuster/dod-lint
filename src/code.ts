@@ -205,7 +205,7 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
       pause: pauser.pause,
       patience: { ...patience, stop: shouldStop },
     });
-    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), ...result });
+    post({ type: 'rechecked', after: msg.after, targets: msg.targets.map((t) => t.nodeId), ...result });
     watchChanges();
   } finally {
     busy = false;
