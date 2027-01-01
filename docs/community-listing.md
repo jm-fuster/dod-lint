@@ -104,7 +104,7 @@ Gratis. Decisión del 02-10-2026: todo gratis desde el primer día, sin acceso a
 
 - **Por qué:** el plugin es una muestra de los servicios y del contenido propio, no el negocio.
 - **Lo que se pierde:** el 28-09-2026, «En tendencia» solo mostraba plugins de pago, y favorecía los recién publicados. Los usuarios tendrán que llegar desde el contenido propio.
-- **Punto de control:** a los 90 días, con menos de 1.000 usuarios, pasa a mantenimiento.
+- **Punto de control:** a los 90 días, con menos de 1.000 usuarios, pasa a mantenimiento. El 01-01-2027 tenía 12, así que está en mantenimiento desde ese día: se corrigen los fallos que salgan, y la migración a Slots y el informe para MCP se quedan sin empezar. A finales de febrero de 2027 se vuelven a mirar los usuarios.
 
 ## Imágenes
 
@@ -112,11 +112,11 @@ Medidas: icono 128 × 128 px; miniatura 1920 × 1080 px. El carrusel admite hast
 
 1. **Miniatura:** el logotipo, el lema ("Your design system has lint.") y los resultados, con la regla de espaciado abierta y tres pelusas alrededor del panel.
 2. **Slots:** el grupo "Slots defined and respected" abierto, con límites incumplidos y contenido no preferido.
-3. **Correcciones:** espaciado y color abiertos, con la llave inglesa y la variable que enlaza, "Fix all" y filas que unen "18 of 36 variants".
-4. **Modos:** el contraste en todos los modos de un componente ("in Dark", "also in Brand B · Dark").
+3. **Correcciones:** la regla de color abierta, con la llave inglesa y la variable que enlaza, "Fix all", la fila que une "18 of 36 variants" y un "Choose" abierto con los tres colores más parecidos.
+4. **Modos:** el contraste en todos los modos de un componente ("in Dark", "also in Brand B · Dark"), con las variables que llegan al mínimo.
 5. **Gratis:** todo es gratis, y todo se queda en Figma, con el informe en Markdown.
 
-Rehechas el 31-12-2026 con el panel actual y la marca de la pelusa (`docs/brand.md`).
+Rehechas el 01-01-2027 con el panel de la novena versión y la marca de la pelusa (`docs/brand.md`).
 
 Las capturas de la UI salen del banco de pruebas (la UI compilada con datos simulados de un "Acme Design System" ficticio), en inglés.
 
@@ -129,7 +129,7 @@ Dónde están:
 
 El archivo «Try DoD Lint» (30-12-2026), para el campo «Incluir un archivo de área de pruebas» del formulario. Una página con los pasos, los componentes de una tienda de plantas inventada y una pantalla que los usa, con fallos puestos a propósito.
 
-Con los ajustes por defecto y el código del 31-12-2026, auditar la página da 61 hallazgos de las 18 reglas. 30 se corrigen solos sin que cambie el diseño, y quedan 28. El de iconos y bordes es el de Plant card: el fondo de la planta está escrito a mano y en oscuro el icono pasa a ser de su mismo color. Se va al corregir ese fondo. La sombra de Plant card está escrita a mano y vale lo mismo que el estilo `shadow/card`. Plant row no tiene ninguno. Si cambia una regla, conviene volver a auditarlo.
+Con los ajustes por defecto y el código del 31-12-2026, auditar la página da 61 hallazgos de las 18 reglas. 30 se corrigen solos sin que cambie el diseño, y quedan 28. El de iconos y bordes es el de Plant card: el fondo de la planta está escrito a mano y en oscuro el icono pasa a ser de su mismo color. Se va al corregir ese fondo. La sombra de Plant card está escrita a mano y vale lo mismo que el estilo `shadow/card`. Plant row no tiene ninguno. Con la novena versión (01-01-2027) salen los mismos hallazgos y las mismas correcciones, y en 8 de los demás se puede elegir. Si cambia una regla, conviene volver a auditarlo.
 
 ## Antes de enviar
 
@@ -141,4 +141,5 @@ Con los ajustes por defecto y el código del 31-12-2026, auditar la página da 6
 - [x] Página de soporte publicada en https://jm-fuster.github.io/dod-lint/. La publica `.github/workflows/pages.yml`, que la regenera desde `docs/support.md`, en cuanto el repositorio sea público y Pages esté activado: ver «Abrir el repositorio» en `docs/desarrollo.md`. El contacto son los issues del repositorio.
 - [x] Icono, miniatura e imágenes del carrusel con la pelusa: subidos el 30-12-2026 con la tercera versión. Con la sexta se volvieron a subir las cinco imágenes, ya con la lista por secciones. El icono, `docs/listing/icon-128.png`.
 - [x] Con la octava versión (31-12-2026): pegada la descripción, que ya cuenta la vista por impacto, y subidas otra vez las imágenes 1 a 4, porque la cabecera de la lista ha cambiado. La 5 es la misma.
+- [x] Con la novena versión (01-01-2027): pegada la descripción, que ya cuenta que se puede elegir entre varias correcciones, y subidas otra vez las cinco imágenes.
 - [x] Formulario de seguridad de datos, con las respuestas de [su sección](#formulario-de-seguridad-de-datos), rellenado al publicar.
