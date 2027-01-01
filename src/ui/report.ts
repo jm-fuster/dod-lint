@@ -35,7 +35,7 @@ export function reportLines(findings: Finding[], lang: Lang): string[] {
     return `${count}${[...steps.slice(0, -1), `**${steps[steps.length - 1]}**`].join(' / ')}${!v && all.length > 1 ? ` ×${all.length}` : ''}`;
   };
   const fixable = ({ fixes, findings: all }: Row) => {
-    if (!fixes.length) return '';
+    if (!fixes.length) return all.some((f) => f.choices) ? tx({ es: ' _(corrección a elegir)_', en: ' _(choose the fix)_' }) : '';
     return fixes.length === all.length ? tx({ es: ' _(corregible)_', en: ' _(fixable)_' }) : ` _(${num(fixes.length)} ${tx(fixes.length === 1 ? { es: 'corregible', en: 'fixable' } : { es: 'corregibles', en: 'fixable' })})_`;
   };
   const byPage = (rows: Row[]) => {

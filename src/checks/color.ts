@@ -59,6 +59,9 @@ const USE: Record<ColorUse, Text> = {
   STROKE_COLOR: { es: 'los trazos', en: 'strokes' },
 };
 
+/** De las que no se eligen solas para un uso, las que lo cubren por tener todos los ámbitos. */
+const generic = (vars: Variable[], use: ColorUse, ctx: AuditContext) => vars.filter((v) => ctx.colorRank(v, use) === 1);
+
 const STYLE_FIELD: Record<PaintTarget, string> = { fills: 'fillStyleId', strokes: 'strokeStyleId' };
 /** Campos sobrescritos que miran las reglas de color en las capas de una instancia. */
 const PAINT_FIELDS = ['fills', 'strokes', 'fillStyleId', 'strokeStyleId'];
@@ -86,8 +89,8 @@ export const colorCheck: Check = {
     category: 'tokens',
     title: { es: 'Colores con token', en: 'Colors use tokens' },
     description: {
-      es: 'Rellenos y trazos con un color escrito a mano, sin variable ni estilo. Si una sola variable semántica vale lo mismo y su ámbito lo permite, se ofrece enlazarla. En las instancias, solo lo que sobrescriben.',
-      en: 'Fills and strokes with a hand-typed color and no variable or style. If exactly one semantic variable has that color and its scope allows it, binding it is offered. On instances, only what they override.',
+      es: 'Rellenos y trazos con un color escrito a mano, sin variable ni estilo. Si una variable semántica vale lo mismo y su ámbito lo permite, se ofrece enlazarla; si son varias, eliges una. En las instancias, solo lo que sobrescriben.',
+      en: 'Fills and strokes with a hand-typed color and no variable or style. If a semantic variable has that color and its scope allows it, binding it is offered; if several do, you choose one. On instances, only what they override.',
     },
     severity: 'error',
     fixable: true,
@@ -131,9 +134,11 @@ export const colorCheck: Check = {
           const use = colorUse(node, target);
           const { preferred, others } = ctx.semanticColorMatches(node, rgba, use);
           const n = preferred.length;
-          const fix: FixHint | undefined = n === 1 ? { kind: 'bind-color', target, index, variableId: preferred[0].id, from: { color: rgba } } : undefined;
+          const bindTo = (v: Variable): FixHint => ({ kind: 'bind-color', target, index, variableId: v.id, from: { color: rgba } });
+          const fix = n === 1 ? bindTo(preferred[0]) : undefined;
           // Empate: varias valen, o la única que vale es genérica y otras coincidencias tienen ámbito propio.
-          const tie = n > 1 || (n === 0 && others.some((v) => ctx.colorRank(v, use) === 1));
+          const tied = n ? preferred : generic(others, use, ctx);
+          const tie = n !== 1 && tied.length > 0;
           let hint = '';
           if (n === 1) {
             const name = ctx.varName(preferred[0]);
@@ -148,7 +153,7 @@ export const colorCheck: Check = {
           }
           const label = ctx.tx(LABEL[target]);
           const hex = toHex(rgba);
-          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} ${hex} sin token${hint}${scope.suffix}`, en: `${label} ${hex} is hard-coded${hint}${scope.suffix}` }), { fix, what: `${target}=${hex}` }));
+          out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} ${hex} sin token${hint}${scope.suffix}`, en: `${label} ${hex} is hard-coded${hint}${scope.suffix}` }), { fix, choices: tied.map((v) => ({ fix: bindTo(v) })), what: `${target}=${hex}` }));
         } else if (paint.type.startsWith('GRADIENT')) {
           const g = paint as GradientPaint;
           const unbound = g.gradientStops.filter((s) => !s.boundVariables?.color).length;
@@ -173,8 +178,8 @@ export const primitiveCheck: Check = {
     category: 'tokens',
     title: { es: 'Semántica, no primitivas', en: 'Semantic tokens, not primitives' },
     description: {
-      es: 'Rellenos y trazos enlazados directamente a una primitiva. Si una sola variable semántica apunta a ella y su ámbito lo permite, se ofrece cambiarla. En las instancias, solo lo que sobrescriben. Las muestras de una paleta no cuentan.',
-      en: 'Fills and strokes bound straight to a primitive. If exactly one semantic variable points to it and its scope allows it, rebinding is offered. On instances, only what they override. Palette swatches don’t count.',
+      es: 'Rellenos y trazos enlazados directamente a una primitiva. Si una variable semántica apunta a ella y su ámbito lo permite, se ofrece cambiarla; si son varias, eliges una. En las instancias, solo lo que sobrescriben. Las muestras de una paleta no cuentan.',
+      en: 'Fills and strokes bound straight to a primitive. If a semantic variable points to it and its scope allows it, rebinding is offered; if several do, you choose one. On instances, only what they override. Palette swatches don’t count.',
     },
     severity: 'warning',
     fixable: true,
@@ -222,8 +227,11 @@ export const primitiveCheck: Check = {
         const n = preferred.length;
         // Con un estilo, la pintura es la del estilo: enlazar una variable en la capa lo soltaría.
         const styled = !!styleIdOf(node, target, ctx);
-        const fix: FixHint | undefined = n === 1 && !styled ? { kind: 'bind-color', target, index, variableId: preferred[0].id, from: { variableId: v.id } } : undefined;
-        const tie = n > 1 || (n === 0 && others.some((v) => ctx.colorRank(v, use) === 1));
+        const bindTo = (to: Variable): FixHint => ({ kind: 'bind-color', target, index, variableId: to.id, from: { variableId: v.id } });
+        const fix = n === 1 && !styled ? bindTo(preferred[0]) : undefined;
+        const tied = n ? preferred : generic(others, use, ctx);
+        const tie = n !== 1 && tied.length > 0;
+        const choices = styled ? [] : tied.map((to) => ({ fix: bindTo(to) }));
         let hint: string;
         if (n === 1) hint = ` → ${ctx.varName(preferred[0])}`;
         else if (tie) {
@@ -237,7 +245,7 @@ export const primitiveCheck: Check = {
         if (styled) hint += ctx.tx({ es: ' (del estilo)', en: ' (from its style)' });
         const label = ctx.tx(LABEL[target]);
         const name = ctx.varName(v);
-        out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} enlazado a la primitiva ${name}${hint}${scope.suffix}`, en: `${label} bound to the primitive ${name}${hint}${scope.suffix}` }), { fix, what: `${target}=${v.id}` }));
+        out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `${label} enlazado a la primitiva ${name}${hint}${scope.suffix}`, en: `${label} bound to the primitive ${name}${hint}${scope.suffix}` }), { fix, choices, what: `${target}=${v.id}` }));
       }
     }
     return out.length && !ctx.unpainted(node) ? out : null;

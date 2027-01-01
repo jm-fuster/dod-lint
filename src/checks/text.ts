@@ -23,8 +23,8 @@ export const textCheck: Check = {
     category: 'text',
     title: { es: 'Texto con estilo y tamaño correcto', en: 'Text styles and resizing' },
     description: {
-      es: 'Textos sin estilo de texto ni variables tipográficas: si un solo estilo del archivo vale lo mismo, se ofrece aplicarlo, y si no, se dice el más cercano. También cajas de tamaño fijo sin truncado, que desbordan si cambia el contenido. En las instancias, solo lo que cambian.',
-      en: 'Text without a text style or typography variables: if exactly one style in the file has the same values, applying it is offered; if none does, the closest one is named. Also fixed-size text boxes without truncation, which overflow when the content changes. On instances, only what they change.',
+      es: 'Textos sin estilo de texto ni variables tipográficas. Si un solo estilo del archivo vale lo mismo, se ofrece aplicarlo; si no, eliges entre los más parecidos. También cajas de tamaño fijo sin truncado, que desbordan si cambia el contenido. En las instancias, solo lo que cambian.',
+      en: 'Text without a text style or typography variables. If exactly one style in the file has the same values, applying it is offered; otherwise you choose from the closest ones. Also fixed-size text boxes without truncation, which overflow when the content changes. On instances, only what they change.',
     },
     severity: 'warning',
     fixable: true,
@@ -51,27 +51,28 @@ export const textCheck: Check = {
         const [fontName, fontSize] = [ctx.prop<TextNode['fontName']>(node, 'fontName'), ctx.prop<TextNode['fontSize']>(node, 'fontSize')];
         const mixed = typeof fontName === 'symbol' || typeof fontSize === 'symbol';
         const { names, several } = fontsOf(mixed ? node.getStyledTextSegments(['fontName', 'fontSize']) : [{ fontName, fontSize }]);
-        const { same, near } = await textStylesFor(node, ctx);
-        let fix: FixHint | undefined;
+        const { same, near, closest } = await textStylesFor(node, ctx);
+        const applying = (style: TextStyle, changes?: string): FixHint => ({ kind: 'apply-style', field: 'textStyleId', styleId: style.id, ...(changes ? { changes } : {}) });
+        let choices = same.length ? same.map((style) => ({ fix: applying(style) })) : near.map(({ style, changes, check }) => ({ fix: applying(style, check), changes }));
+        // Sin la fuente instalada, Figma no deja aplicar un estilo de texto.
+        const missing = choices.length > 0 && ctx.prop<boolean>(node, 'hasMissingFont');
+        if (missing) choices = [];
+        const fix = same.length === 1 ? choices[0]?.fix : undefined;
         let hint = '';
         if (same.length === 1) {
-          const [{ id, name }] = same;
-          // Sin la fuente instalada, Figma no deja aplicar un estilo de texto.
-          if (ctx.prop<boolean>(node, 'hasMissingFont')) hint = ctx.tx({ es: ` (coincide con ${name}, pero falta la fuente)`, en: ` (matches ${name}, but the font is missing)` });
-          else {
-            hint = ctx.tx({ es: ` (coincide con ${name})`, en: ` (matches ${name})` });
-            fix = { kind: 'apply-style', field: 'textStyleId', styleId: id };
-          }
+          const [{ name }] = same;
+          if (missing) hint = ctx.tx({ es: ` (coincide con ${name}, pero falta la fuente)`, en: ` (matches ${name}, but the font is missing)` });
+          else hint = ctx.tx({ es: ` (coincide con ${name})`, en: ` (matches ${name})` });
         } else if (same.length) {
           const names = listOf(same.map((s) => s.name));
           hint = ctx.tx({ es: ` (${same.length} estilos coinciden: ${names.es})`, en: ` (${same.length} styles match: ${names.en})` });
-        } else if (near) {
-          const names = listOf(near.names);
-          const one = near.names.length === 1;
-          hint = ctx.tx({ es: ` (${one ? 'el más cercano es' : 'los más cercanos son'} ${names.es}: ${near.changes})`, en: ` (closest ${one ? 'is' : 'are'} ${names.en}: ${near.changes})` });
+        } else if (closest) {
+          const names = listOf(closest.names);
+          const one = closest.names.length === 1;
+          hint = ctx.tx({ es: ` (${one ? 'el más cercano es' : 'los más cercanos son'} ${names.es}: ${closest.changes})`, en: ` (closest ${one ? 'is' : 'are'} ${names.en}: ${closest.changes})` });
         }
         const title = several ? ctx.tx({ es: `Varias tipografías sin estilo (${names})`, en: `Several fonts have no style (${names})` }) : ctx.tx({ es: `${names} sin estilo`, en: `${names} has no style` });
-        out.push(ctx.finding(node, page, this.meta, `${title}${hint}${suffix}`, { fix, what: `style=${names}` }));
+        out.push(ctx.finding(node, page, this.meta, `${title}${hint}${suffix}`, { fix, choices, what: `style=${names}` }));
       }
     }
 

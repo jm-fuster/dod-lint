@@ -91,8 +91,8 @@ export const effectsCheck: Check = {
     category: 'tokens',
     title: { es: 'Sombras y desenfoques con estilo', en: 'Shadows and blurs use styles' },
     description: {
-      es: 'Sombras y desenfoques escritos a mano, sin estilo de efecto ni variables. Si un solo estilo del archivo tiene los mismos valores, se ofrece aplicarlo. En las instancias, solo lo que sobrescriben.',
-      en: 'Shadows and blurs typed by hand, with no effect style or variables. If exactly one style in the file has the same values, applying it is offered. On instances, only what they override.',
+      es: 'Sombras y desenfoques escritos a mano, sin estilo de efecto ni variables. Si un estilo del archivo tiene los mismos valores, se ofrece aplicarlo; si son varios, eliges uno. En las instancias, solo lo que sobrescriben.',
+      en: 'Shadows and blurs typed by hand, with no effect style or variables. If a style in the file has the same values, applying it is offered; if several do, you choose one. On instances, only what they override.',
     },
     severity: 'warning',
     fixable: true,
@@ -110,7 +110,8 @@ export const effectsCheck: Check = {
 
     const styles: EffectStyle[] = [];
     for (const s of await ctx.effectStyles()) if (await matchesStyle(effects, s.effects, node, ctx)) styles.push(s.style);
-    const fix: FixHint | undefined = styles.length === 1 ? { kind: 'apply-style', field: 'effectStyleId', styleId: styles[0].id } : undefined;
+    const fixes = styles.map(({ id }): FixHint => ({ kind: 'apply-style', field: 'effectStyleId', styleId: id }));
+    const fix = fixes.length === 1 ? fixes[0] : undefined;
     let hint = '';
     if (styles.length === 1) hint = ctx.tx({ es: ` (coincide con ${styles[0].name})`, en: ` (matches ${styles[0].name})` });
     else if (styles.length) {
@@ -124,6 +125,6 @@ export const effectsCheck: Check = {
       list.length === 1
         ? ctx.tx({ es: `${list[0]} sin estilo`, en: `${list[0]} is hard-coded` })
         : ctx.tx({ es: `${list.length} efectos sin estilo (${list.join(', ')})`, en: `${list.length} effects are hard-coded (${list.join(', ')})` });
-    return [ctx.finding(node, page, this.meta, `${what}${hint}${own ? ctx.tx(OVERRIDE_NOTE) : ''}`, { fix, what: key })];
+    return [ctx.finding(node, page, this.meta, `${what}${hint}${own ? ctx.tx(OVERRIDE_NOTE) : ''}`, { fix, choices: fixes.map((choice) => ({ fix: choice })), what: key })];
   },
 };

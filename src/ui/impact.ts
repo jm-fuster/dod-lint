@@ -54,7 +54,7 @@ export function problemsOf(findings: Finding[], sizes: Map<string, number>): Pro
       differ,
     };
   });
-  const fixable = (p: Problem) => Number(p.fixes.length > 0);
+  const fixable = (p: Problem) => (p.fixes.length ? 2 : Number(p.findings.some((f) => f.choices)));
   return problems.sort((a, b) => sizes.get(b.key)! - sizes.get(a.key)! || WORST[a.finding.severity] - WORST[b.finding.severity] || fixable(b) - fixable(a));
 }
 

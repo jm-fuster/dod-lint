@@ -283,6 +283,25 @@ button { cursor: pointer; }
 .row-fix > span:not(.ico) { overflow: hidden; text-overflow: ellipsis; }
 .fix-slot { display: flex; justify-content: flex-end; width: var(--fix); }
 
+/* Elegir: sin una sola respuesta, el botón abre debajo las que hay. En gris, que todavía no corrige; las opciones, como «Corregir». */
+.row-choose { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 6px 0 9px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font-size: 10px; font-weight: 600; white-space: nowrap; }
+.row-choose:hover, .row-choose[aria-expanded='true'] { border-color: var(--field-border); }
+.row-choose[aria-expanded='true'] > .ico:last-child { transform: rotate(180deg); }
+.choices { padding: 0 8px 8px 64px; }
+.problem > .choices { grid-area: 2 / 1; }
+.choices > p { margin: 2px 0 4px; color: var(--text-2); font-size: 10px; line-height: 14px; }
+/* Con más de siete, se desplazan ellas: el título del valor, que las lleva, se queda fijo arriba. El margen deja ver el foco. */
+.options { display: grid; gap: 3px; max-height: min(216px, 31vh); margin: -3px; padding: 3px; overflow: auto; }
+.choice {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 26px; padding: 4px 8px; border-radius: var(--radius); text-align: left;
+  border: 1px solid color-mix(in srgb, var(--success-fg) 30%, transparent); background: color-mix(in srgb, var(--success) 8%, var(--bg)); color: var(--text);
+}
+.choice:hover { border-color: var(--success-fg); background: color-mix(in srgb, var(--success) 20%, var(--bg)); }
+.choice > .ico { color: var(--success-fg); }
+.choice > span { text-wrap: pretty; }
+.choice b { font-weight: 600; }
+.choice .changes, .choice .some { color: var(--text-2); font-size: 10px; }
+
 /* Las capas de un valor: solo su nombre y dónde están, colgadas de una línea. */
 .layers { position: relative; padding-bottom: 6px; }
 .layers::before { content: ''; position: absolute; top: 0; bottom: 8px; left: 36px; width: 1px; background: color-mix(in srgb, var(--text) 18%, var(--bg)); }
@@ -293,7 +312,9 @@ button { cursor: pointer; }
 .brief .where .flag { flex: none; margin-left: 2px; }
 .brief .row-actions { padding-top: 0; }
 .brief .row-fix { width: 24px; padding: 0; justify-content: center; }
-.brief .row-fix:not(:hover) { border-color: transparent; background: transparent; }
+.brief .row-choose { gap: 0; padding: 0 4px 0 6px; }
+.brief :is(.row-fix, .row-choose:not([aria-expanded='true'])):not(:hover) { border-color: transparent; background: transparent; }
+.brief > .choices { grid-column: 1 / -1; }
 
 /* Dónde está. Lo que no cabe se recorta por el medio de la ruta: se ven el número de variantes, el principio y la capa. */
 .finding .where { display: flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 10px; line-height: 14px; min-width: 0; }
@@ -327,7 +348,7 @@ button { cursor: pointer; }
 .impact .problem .finding { grid-template-columns: var(--reach) 10px minmax(0, 1fr); padding-left: 31px; }
 .reach { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .impact .layers::before { left: 18px; }
-.impact .brief .finding { padding-left: calc(51px + var(--reach)); }
+.impact :is(.brief .finding, .choices) { padding-left: calc(51px + var(--reach)); }
 
 /* Vista por componente: el título lleva debajo lo que le falta y, al lado, cuántas reglas cumple. */
 .component .group-toggle { padding: 6px 0; }

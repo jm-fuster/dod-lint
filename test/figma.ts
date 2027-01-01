@@ -6,7 +6,7 @@ import { mergeSettings } from '../src/settings';
 import { runAudit } from '../src/audit';
 import type { AuditOptions } from '../src/audit';
 import { clearLibraryCache } from '../src/library';
-import type { FixHint, Settings } from '../src/types';
+import type { Choice, FixHint, Settings } from '../src/types';
 
 export type Color = { r: number; g: number; b: number; a: number };
 export const WHITE: Color = { r: 1, g: 1, b: 1, a: 1 };
@@ -421,6 +421,10 @@ export const audit = (overrides: Partial<Settings> = {}, opts: AuditOptions = {}
  * avisa capa a capa aunque el simulado no tenga variables de ese tipo.
  */
 export const withTokens: AuditOptions = { withoutTokens: [] };
+
+/** Entre qué se puede elegir en un hallazgo: a qué se enlaza, y el paso al que se ajusta o lo que cambia si cambia algo. */
+export const choicesOf = (f: { choices?: Choice[] }) =>
+  f.choices?.map(({ fix, to, changes = [] }) => [to, ...('snapTo' in fix ? [fix.snapTo] : []), ...changes].join(' · '));
 
 /** Nombre de la variable a la que enlaza una corrección, para comparar sin ids. */
 export function fixTarget(f: { fix?: FixHint }): string | undefined {

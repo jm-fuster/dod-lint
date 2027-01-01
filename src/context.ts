@@ -1,4 +1,4 @@
-import type { CollectionInfo, ComponentInfo, Finding, FixHint, Severity, Settings } from './types';
+import type { Choice, CollectionInfo, ComponentInfo, Finding, FixHint, Severity, Settings } from './types';
 import type { CheckMeta } from './types';
 import { resolveLang } from './i18n';
 import type { Lang, Text } from './i18n';
@@ -1089,6 +1089,24 @@ export class AuditContext {
     return best;
   }
 
+  /**
+   * Los pasos de la escala a los lados de un valor, el más cercano primero, con las variables que los dan en el modo de la
+   * capa. El que en ese modo no da ninguna se salta: no habría a qué enlazarlo.
+   */
+  stepsAround(value: number, node: SceneNode, kind: FloatKind): Array<{ step: number; vars: Variable[] }> {
+    const steps = [...this.scaleFor(kind)].sort((a, b) => a - b);
+    const first = (side: number[]) => {
+      for (const step of side) {
+        const vars = this.floatVarsForField(step, node, kind).preferred;
+        if (vars.length) return [{ step, vars }];
+      }
+      return [];
+    };
+    const around = [...first(steps.filter((s) => s < value).reverse()), ...first(steps.filter((s) => s > value))];
+    // A la misma distancia, el menor va antes, como en `nearestScale`.
+    return around.sort((a, b) => Math.abs(a.step - value) - Math.abs(b.step - value));
+  }
+
   inScale(value: number, kind: FloatKind = 'spacing'): boolean {
     const scale = this.scaleFor(kind);
     if (!scale.size) return true;
@@ -1702,17 +1720,24 @@ export class AuditContext {
   }
 
   /** El nombre de lo que enlaza o aplica una corrección. */
-  private fixTarget(fix?: FixHint): Pick<Finding, 'fixTo'> {
-    if (fix?.kind === 'apply-style') return { fixTo: this.styleCache.get(fix.styleId)?.name };
-    const v = fix?.kind === 'bind-float' || fix?.kind === 'bind-color' ? this.varCache.get(fix.variableId) : undefined;
-    return v ? { fixTo: this.varName(v) } : {};
+  private fixTarget(fix: FixHint): string | undefined {
+    if (fix.kind === 'apply-style') return this.styleCache.get(fix.styleId)?.name;
+    const v = fix.kind === 'bind-float' || fix.kind === 'bind-color' ? this.varCache.get(fix.variableId) : undefined;
+    return v ? this.varName(v) : undefined;
   }
 
   /**
    * `what`: qué dice este hallazgo, si la regla puede dar varios en una capa, para ignorarlo sin los demás. Sin idioma:
    * se guarda en el archivo, y cada persona puede tener el plugin en el suyo. `problem` y `detail`: ver `Finding.problem`.
    */
-  finding(node: SceneNode | PageNode, page: PageNode, meta: CheckMeta, message: string, opts: { severity?: Severity; fix?: FixHint; what?: string; problem?: Text; detail?: string } = {}): Finding {
+  finding(
+    node: SceneNode | PageNode,
+    page: PageNode,
+    meta: CheckMeta,
+    message: string,
+    opts: { severity?: Severity; fix?: FixHint; choices?: ReadonlyArray<Omit<Choice, 'to'>>; what?: string; problem?: Text; detail?: string } = {},
+  ): Finding {
+    const fixTo = opts.fix && this.fixTarget(opts.fix);
     return {
       checkId: meta.id,
       nodeId: node.id,
@@ -1725,10 +1750,11 @@ export class AuditContext {
       ...(opts.problem ? { problem: { title: this.tx(opts.problem), detail: opts.detail } } : {}),
       severity: opts.severity ?? meta.severity,
       fix: opts.fix,
+      ...(!opts.fix && opts.choices?.length ? { choices: opts.choices.map((choice) => ({ ...choice, to: this.fixTarget(choice.fix) ?? '' })) } : {}),
       ignoreKey: ignoreKeyOf(meta.id, node.id, opts.what),
       variantOf: this.variantOf(node),
       componentId: this.componentOf(node)?.id,
-      ...this.fixTarget(opts.fix),
+      ...(fixTo ? { fixTo } : {}),
     };
   }
 

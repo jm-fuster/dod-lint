@@ -119,8 +119,8 @@ export const spacingCheck: Check = {
     category: 'layout',
     title: { es: 'Padding, gap y radio con token', en: 'Padding, gap and radius use tokens' },
     description: {
-      es: 'Padding, gap y radio escritos a mano, y valores fuera de tu escala, con el paso más cercano. En las instancias, solo lo que sobrescriben. Si no se usan variables de ese tipo, una nota los cuenta en vez de avisar uno a uno.',
-      en: 'Padding, gap and radius typed by hand, and values off your scale, with the nearest step. On instances, only what they override. If no variables of that kind are in use, a note counts them instead of flagging each one.',
+      es: 'Padding, gap y radio escritos a mano, y valores fuera de tu escala, que se corrigen con uno de los pasos más cercanos. En las instancias, solo lo que sobrescriben. Si no se usan variables de ese tipo, una nota los cuenta en vez de avisar uno a uno.',
+      en: 'Padding, gap and radius typed by hand, and values off your scale, which you fix with one of the nearest steps. On instances, only what they override. If no variables of that kind are in use, a note counts them instead of flagging each one.',
     },
     severity: 'warning',
     fixable: true,
@@ -174,6 +174,8 @@ export const spacingCheck: Check = {
       const label = ctx.tx(measure);
       const v = round2(value);
       let fix: FixHint | undefined;
+      // Sin una sola respuesta, las que hay, para que elija quien corrige.
+      let choices: FixHint[] = [];
       let message: string;
       if (preferred.length === 1) {
         fix = bindTo(preferred[0].id);
@@ -181,6 +183,7 @@ export const spacingCheck: Check = {
         message = ctx.tx({ es: `${label} ${v} sin token (existe ${name})`, en: `${label} ${v} is hard-coded (matches ${name})` });
       } else if (preferred.length > 1) {
         const n = preferred.length;
+        choices = preferred.map((p) => bindTo(p.id));
         const names = preferred.map((p) => ctx.varName(p)).join(', ');
         message = ctx.tx({ es: `${label} ${v} sin token (${n} variables valen lo mismo: ${names})`, en: `${label} ${v} is hard-coded (${n} variables have this value: ${names})` });
       } else if (pillSteps.length) {
@@ -192,6 +195,7 @@ export const spacingCheck: Check = {
           const name = ctx.varName(fullVars[0]);
           message = ctx.tx({ es: `${label} ${v} sin token: ya es una píldora (existe ${name})`, en: `${label} ${v} is hard-coded: it’s already a pill (matches ${name})` });
         } else {
+          choices = fullVars.map((p) => bindTo(p.id, full));
           message = ctx.tx({ es: `${label} ${v} sin token: ya es una píldora`, en: `${label} ${v} is hard-coded: it’s already a pill` });
         }
       } else if (others.length && !offScale) {
@@ -204,6 +208,12 @@ export const spacingCheck: Check = {
         // El paso más cercano se dice siempre; ajustarlo cambia la medida, y solo se corrige si se ha activado.
         const near = ctx.nearestScale(value, kind);
         const nearVars = near !== null ? ctx.floatVarsForField(near, node, kind).preferred : [];
+        // Se puede elegir entre los pasos de los dos lados. En un radio, sin cambiar la forma: ni deja de ser una píldora ni
+        // pasa a serlo.
+        if (!pill) {
+          const steps = ctx.stepsAround(value, node, kind).filter(({ step }) => kind !== 'radius' || step < half());
+          choices = steps.flatMap(({ step, vars }) => vars.map((p) => bindTo(p.id, step)));
+        }
         if (pill && near !== null) {
           // Ningún paso llega a la mitad: bajar al más cercano le cambiaría la forma, así que no se propone.
           message = ctx.tx({
@@ -229,7 +239,7 @@ export const spacingCheck: Check = {
       } else {
         message = ctx.tx({ es: `${label} ${v} sin token`, en: `${label} ${v} is hard-coded` });
       }
-      const finding = ctx.finding(node, page, this.meta, message + suffix, { severity: offScale ? 'error' : 'warning', fix, what: `${measure.id}=${v}` });
+      const finding = ctx.finding(node, page, this.meta, message + suffix, { severity: offScale ? 'error' : 'warning', fix, choices: choices.map((choice) => ({ fix: choice })), what: `${measure.id}=${v}` });
       // Sin variables de este tipo en el archivo no hay ningún token al que enlazarlo: la auditoría decide al final
       // si se avisa capa a capa (ver `AuditContext.unscaled`).
       if (!ctx.scaleFor(kind).size) ctx.unscaled.set(finding, kind);

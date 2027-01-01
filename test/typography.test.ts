@@ -298,7 +298,7 @@ test('las fuentes de una tanda se piden una vez cada una y todas a la vez, y la 
   }
 });
 
-test('los detalles de un texto se leen solo si lo principal coincide con un estilo', async () => {
+test('de un texto que no se parece a ningún estilo solo se leen la fuente y el tamaño', async () => {
   scale();
   const layers = [text(inter('Regular', 40, 48)), text(inter('Regular', 15, 20)), text(inter('Regular', 14, 20))];
   const reads = layers.map((layer) => {
@@ -311,5 +311,6 @@ test('los detalles de un texto se leen solo si lo principal coincide con un esti
   });
   put(...layers);
   await run();
-  assert.deepEqual(reads.map((seen) => [...seen]), [[], ['lineHeight', 'letterSpacing'], ['lineHeight', 'letterSpacing', 'paragraphSpacing', 'textWrapStyle']]);
+  const all = ['lineHeight', 'letterSpacing', 'paragraphSpacing', 'textWrapStyle'];
+  assert.deepEqual(reads.map((seen) => [...seen]), [[], all, all]);
 });

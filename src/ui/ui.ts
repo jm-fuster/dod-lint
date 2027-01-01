@@ -10,6 +10,8 @@ import { findingsByComponent, mergeComponents, statusOf } from '../components';
 import type { ComponentStatus } from '../components';
 import { rowsOf } from '../rows';
 import type { Row } from '../rows';
+import { canFix, fixedBy, optionsOf } from './choices';
+import type { Option } from './choices';
 import { neighbours, selectorOf } from './focus';
 import { detailOf, problemsOf, shareOf } from './impact';
 import type { Problem } from './impact';
@@ -87,6 +89,8 @@ interface State {
   query: string;
   /** Fila del último hallazgo seleccionado en el lienzo. */
   active: string | null;
+  /** La línea, por su clave, que tiene abiertas debajo las correcciones entre las que elegir. */
+  choosing: string | null;
 }
 
 const state: State = {
@@ -126,6 +130,7 @@ const state: State = {
   stale: false,
   query: '',
   active: null,
+  choosing: null,
 };
 
 const PAGE_SIZE = 150;
@@ -195,6 +200,7 @@ const ICON = {
   search: svg('<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13 13"/>', 'ico sm'),
   close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 'ico sm'),
   chevron: svg('<path d="M4.5 6.5L8 10l3.5-3.5"/>'),
+  down: svg('<path d="M4 6l4 4 4-4"/>', 'ico sm'),
   // Llave inglesa: corregir es reparar, no magia.
   fix: svg('<path d="M10.2 2.6a3.3 3.3 0 0 0-3.9 4.35L2.7 10.55a1.45 1.45 0 0 0 2.05 2.05l3.6-3.6a3.3 3.3 0 0 0 4.35-3.9l-2.05 2.05-1.75-.35-.35-1.75z"/>', 'ico sm'),
   info: svg('<circle cx="8" cy="8" r="5.75"/><path d="M8 7.5v3.5M8 5.25v.01"/>', 'ico sm'),
@@ -309,6 +315,7 @@ window.onmessage = (event: MessageEvent) => {
       valueSizes.clear();
       problemSizes.clear();
       state.active = null;
+      state.choosing = null;
       state.showIgnored = false;
       state.stale = false;
       state.fixedSince = [];
@@ -337,9 +344,10 @@ window.onmessage = (event: MessageEvent) => {
     case 'fixed': {
       state.fixing = false;
       clearTimeout(fixingTimer);
+      state.choosing = null;
       const before = state.findings;
-      const done = new Set(msg.fixed.map((i) => i.nodeId + '|' + JSON.stringify(i.fix)));
-      const isDone = (f: Finding) => f.checkId === msg.checkId && !!f.fix && done.has(f.nodeId + '|' + JSON.stringify(f.fix));
+      const applied = fixedBy(msg.fixed);
+      const isDone = (f: Finding) => f.checkId === msg.checkId && applied(f);
       state.fixedSince = [...state.fixedSince, ...state.findings.filter(isDone)];
       state.findings = state.findings.filter((f) => !isDone(f));
       const [n, s] = [msg.fixed.length, msg.skipped];
@@ -569,7 +577,7 @@ function visibleGroups(): Map<CheckId, Group> {
       values: valuesOf(rows),
       fixable: findings.filter((f) => f.fix).length,
       counts: countBySeverity(findings),
-      hasFixes: rows.some((row) => row.fixes.length > 0),
+      hasFixes: findings.some(canFix),
     });
   }
   groupsMemo = { key, groups };
@@ -658,7 +666,7 @@ function matches(f: Finding): boolean {
   // Los ignorados solo se ven con su filtro, y entonces solo ellos.
   if (!!f.ignored !== state.showIgnored) return false;
   if (!state.severities.has(f.severity)) return false;
-  if (state.fixableOnly && !state.showIgnored && !f.fix) return false;
+  if (state.fixableOnly && !state.showIgnored && !canFix(f)) return false;
   const q = state.query.trim().toLowerCase();
   return !q || `${f.message} ${f.problem?.title ?? ''} ${f.nodeName} ${f.path}`.toLowerCase().includes(q);
 }
@@ -739,6 +747,13 @@ function fixRow(key: string) {
   const row = rowIndex.get(key);
   if (!row?.fixes.length) return;
   sendFix(row.finding.checkId, row.fixes);
+}
+
+/** Corrige una línea con la opción elegida, en las capas que la admiten. */
+function applyChoice(key: string, option: string) {
+  const row = rowIndex.get(key);
+  const items = row && optionsOf(row.findings).find((o) => o.key === option)?.items;
+  if (items) sendFix(row.finding.checkId, items);
 }
 
 let fixingTimer = 0;
@@ -835,7 +850,7 @@ function buildReport(): string {
     lines.push('');
     for (const c of orderedChecks()) {
       // Sin su corrección: lo ignorado no se corrige.
-      const fs = ignored.filter((f) => f.checkId === c.id).map((f) => ({ ...f, fix: undefined }));
+      const fs = ignored.filter((f) => f.checkId === c.id).map((f) => ({ ...f, fix: undefined, choices: undefined }));
       if (fs.length) lines.push(`### ${tx(c.title)} (${num(fs.length)})`, '', ...reportLines(fs, lang()));
     }
   }
@@ -1108,6 +1123,8 @@ const selectorFor = (el: Element | null | undefined): string[] => {
 function placesFor(active: HTMLElement): string[] {
   const places = selectorFor(active);
   const row = active.closest('.finding-row, .value-head');
+  // De una opción que ya no está, a su línea, si le quedan capas.
+  if (active.closest('.choices')) places.push(...selectorFor(row!.querySelector('.finding, .value-toggle')));
   if (row) {
     // Al botón principal de la fila, no a su «Corregir» ni a su «Ignorar»: el lector dice qué hallazgo es, y otro
     // Intro solo lo selecciona.
@@ -1312,8 +1329,8 @@ function renderEmpty(enabledCount: number): string {
   return `<div class="empty">${MASCOT.empty}
       <h2>${tx({ es: 'Revisa componentes y pantallas contra tu Definición de hecho', en: 'Check components and screens against your Definition of Done' })}</h2>
       <p>${tx({
-        es: 'Elige qué auditar y pulsa Auditar. Cada hallazgo te lleva a su capa y, si tiene una única solución correcta, se corrige solo.',
-        en: 'Pick what to audit and press Audit. Each finding takes you to its layer and, when it has a single right answer, fixes itself.',
+        es: 'Elige qué auditar y pulsa Auditar. Cada hallazgo te lleva a su capa y, si tiene una única solución correcta, se corrige solo. Si tiene varias, eliges tú.',
+        en: 'Pick what to audit and press Audit. Each finding takes you to its layer and, when it has a single right answer, fixes itself. When it has several, you choose.',
       })}</p>
       <div class="tags">${Object.values(CATEGORIES).map((label) => `<span class="tag">${tx(label)}</span>`).join('')}</div>
       <button class="link rules-link" data-action="view" data-view="settings">${rules} · ${tx({ es: 'Elegir', en: 'Choose' })}</button>
@@ -1487,6 +1504,29 @@ const renderNote = (notes: string[]) => (notes.length ? `<span class="note" titl
 /** El nombre de un botón de corregir: lleva lo que se lee en él, para quien lo pulsa con la voz, y de qué hallazgo es. */
 const fixName = (label: string, title: string, about: string) => `${title.includes(label) ? '' : `${label}. `}${title}: ${about}`;
 
+/** El botón de una línea sin una sola respuesta: abre debajo las que hay. En las capas de un valor, solo el icono. */
+function renderChoose(row: Row, about: string, brief = false): string {
+  if (state.showIgnored || row.fixes.length || !row.findings.some((f) => f.choices)) return '';
+  const title = tx({ es: 'Elegir la corrección', en: 'Choose the fix' });
+  return `<button class="row-choose" data-action="choose" data-key="${esc(row.key)}" aria-expanded="${state.choosing === row.key}" title="${title}" aria-label="${esc(`${title}: ${about}`)}">${brief ? ICON.fix : `<span>${tx({ es: 'Elegir', en: 'Choose' })}</span>`}${ICON.down}</button>`;
+}
+
+/** Las opciones de una línea, si las tiene abiertas. Al pulsar una se corrigen con ella todas las capas que la admiten. */
+function renderChoices(row: Row, about: string): string {
+  if (state.choosing !== row.key || state.showIgnored) return '';
+  const options = optionsOf(row.findings);
+  const total = new Set(row.findings.flatMap((f) => (f.choices ? [f.nodeId] : []))).size;
+  const option = ({ key, fix, to, changes, items, layers }: Option) => {
+    // Los lados de un padding cambian de una capa a otra: con varias, no se dice cuántos.
+    const { title } = fixLabel(fix.kind === 'bind-float' && items.length > 1 ? { ...fix, fields: undefined } : fix, to);
+    const name = 'snapTo' in fix ? `${fix.snapTo} · ${to}` : to;
+    const some = layers < total ? ` <span class="some">${tx({ es: `en ${num(layers)} de ${num(total)}`, en: `on ${num(layers)} of ${num(total)}` })}</span>` : '';
+    return `<button class="choice" data-action="apply-choice" data-key="${esc(row.key)}" data-id="${esc(key)}" title="${esc(title)}">${ICON.fix}<span><b>${esc(name)}</b>${changes.length ? ` <span class="changes">${esc(changes.join(', '))}</span>` : ''}</span>${some}</button>`;
+  };
+  const what = total > 1 ? tx({ es: `Corregir las ${num(total)} capas con:`, en: `Fix all ${num(total)} layers with:` }) : tx({ es: 'Corregir con:', en: 'Fix with:' });
+  return `<div class="choices" role="group" aria-label="${esc(`${tx({ es: 'Elegir la corrección', en: 'Choose the fix' })}: ${about}`)}"><p>${what}</p><div class="options">${options.map(option).join('')}</div></div>`;
+}
+
 /** ¿Se cortó la regla de esta fila en su tope? Entonces sus capas son esas o más. */
 const isCut = (row: Row) => state.results!.truncated.includes(row.finding.checkId);
 const reachText = (row: Row) => `${num(row.nodeIds.length)}${isCut(row) ? '+' : ''}`;
@@ -1523,12 +1563,13 @@ function renderValue(value: Value | Problem): string {
   const about = esc(parts.title);
   const key = esc(value.key);
   const left = value.rows.length - shown;
-  return `<div class="value" role="listitem" data-open="${open}"><div class="value-head problem${fixer ? ' fixable' : ''}"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
+  const choose = renderChoose(value, parts.title);
+  return `<div class="value" role="listitem" data-open="${open}"><div class="value-head problem${fixer || choose ? ' fixable' : ''}"><button class="value-toggle" data-action="toggle-group" data-id="${key}" aria-expanded="${open}">
       ${ICON.chevron}${problem ? renderCount(value, 'reach') : ''}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
       <span class="said"><span class="msg">${about}</span>${problem ? '' : renderCount(value, 'pill')}</span>${renderNote(notes)}</button>
       <span class="row-actions"><button class="icon-btn" data-action="select-value" data-key="${key}" title="${selectLabel}" aria-label="${selectLabel}: ${about}">${ICON.locate}</button>
       <button class="icon-btn" data-action="ignore" data-key="${key}" title="${ignoreLabel}" aria-label="${ignoreLabel}: ${about}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, parts.title))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>
+      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${key}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, parts.title))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : choose}</span></span>${renderChoices(value, parts.title)}</div>
       ${open ? `<div class="layers">${rowList(value.rows.slice(0, shown).map((row) => renderRow(row, { brief: true, detail: problem?.differ ? detailOf(row.findings) : '' })))}${left > 0 ? renderMore(value.key, left) : ''}</div>` : ''}</div>`;
 }
 
@@ -1594,14 +1635,15 @@ function renderRow(row: Row, { within, brief, detail, problem }: RowLook = {}): 
     return `<div class="finding-row brief${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
       <span><span class="where" title="${esc(placeText)}"><span class="place">${place}</span>${flags}</span>${renderNote(detail ? [detail] : [])}</span>${times}</button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}</button>` : ''}</span></div>`;
+      ${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}</button>` : renderChoose(row, about, true)}</span>${renderChoices(row, about)}</div>`;
   }
-  return `<div class="finding-row problem${fixer ? ' fixable' : ''}${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
+  const choose = renderChoose(row, about);
+  return `<div class="finding-row problem${fixer || choose ? ' fixable' : ''}${current ? ' current' : ''}" role="listitem"><button class="finding" data-action="select" data-key="${esc(row.key)}" aria-current="${current}" title="${selectLabel}">
       ${problem ? renderCount(problem, 'reach') : ''}${mark(f.severity, tx(SEVERITY_LABEL[f.severity]))}
       <span class="said"><span class="msg">${esc(parts.title)}${flags}</span>${times}</span>
       <span class="where" title="${esc(placeText)}"><span class="place">${place}</span></span>${renderNote(notes)}</button>
       <span class="row-actions"><button class="icon-btn ignore" data-action="ignore" data-key="${esc(row.key)}" title="${ignoreLabel}" aria-label="${esc(`${ignoreLabel}: ${about}`)}">${state.showIgnored ? ICON.eye : ICON.eyeOff}</button>
-      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : ''}</span></span></div>`;
+      <span class="fix-slot">${fixer ? `<button class="row-fix" data-action="fix-row" data-key="${esc(row.key)}" title="${esc(fixTitle)}" aria-label="${esc(fixName(fixer.label, fixTitle, about))}">${ICON.fix}<span>${esc(fixer.label)}</span></button>` : choose}</span></span>${renderChoices(row, about)}</div>`;
 }
 
 const countText = (s: Severity, n: number) =>
@@ -1688,7 +1730,7 @@ function renderComponentRules(rules: ComponentGroup['rules'], group: string, wit
       const withFixes = rows.filter((row) => row.fixes.length).length;
       // Con una sola fila que corregir, ya está su botón.
       const fixable = check.fixable && withFixes > 1 ? findings.filter((f) => f.fix).length : 0;
-      return `<div class="${withFixes ? 'with-fixes' : ''}"><div class="rule-head"><h4 class="title">${esc(tx(check.title))}</h4>${within ? '' : renderTally({ counts: countBySeverity(findings) }, columns.shown)}${within && !fixable ? '' : `<span class="fix-col">${fixable ? renderFixAll(check, fixable, group) : ''}</span>`}</div>
+      return `<div class="${findings.some(canFix) ? 'with-fixes' : ''}"><div class="rule-head"><h4 class="title">${esc(tx(check.title))}</h4>${within ? '' : renderTally({ counts: countBySeverity(findings) }, columns.shown)}${within && !fixable ? '' : `<span class="fix-col">${fixable ? renderFixAll(check, fixable, group) : ''}</span>`}</div>
           ${rowList(visible.map((line) => renderLine(line, within)))}</div>`;
     })
     .join('');
@@ -1804,7 +1846,7 @@ function renderResults(): string {
     return `${bar ? `<div class="filters">${bar}</div>` : ''}${verdict(tx({ es: `${scannedText(r.scanned)} sin hallazgos`, en: `${scannedText(r.scanned)}, no findings` }))}`;
   }
   const count = (sev: Severity) => pool.filter((f) => f.severity === sev).length;
-  const fixableTotal = pool.filter((f) => f.fix && state.severities.has(f.severity)).length;
+  const fixableTotal = pool.filter((f) => canFix(f) && state.severities.has(f.severity)).length;
   // Cada severidad se enciende y se apaga sola: errores y avisos empiezan a la vista, y la información, no.
   const chip = (sev: Severity, label: string) =>
     `<button class="chip" data-action="sev" data-sev="${sev}" aria-pressed="${state.severities.has(sev)}">${mark(sev)}${label} <b>${num(count(sev))}</b></button>`;
@@ -1827,7 +1869,7 @@ function renderResults(): string {
       </div>
       <div class="find">
         <label class="search">${ICON.search}<input type="text" data-action="query" value="${esc(state.query)}" placeholder="${tx({ es: 'Buscar por capa o mensaje', en: 'Search layers or messages' })}" aria-label="${tx({ es: 'Buscar', en: 'Search' })}"/></label>
-        ${state.showIgnored ? '' : `<button class="chip" data-action="fixable" aria-pressed="${state.fixableOnly}" title="${tx({ es: 'Ver solo los hallazgos que se pueden corregir solos', en: 'Show only the findings that can be fixed automatically' })}">${state.fixableOnly ? ICON.checked : ICON.unchecked}${tx({ es: 'Solo corregibles', en: 'Fixable only' })} <b>${num(fixableTotal)}</b></button>`}
+        ${state.showIgnored ? '' : `<button class="chip" data-action="fixable" aria-pressed="${state.fixableOnly}" title="${tx({ es: 'Ver solo los hallazgos que se pueden corregir desde aquí', en: 'Show only the findings you can fix from here' })}">${state.fixableOnly ? ICON.checked : ICON.unchecked}${tx({ es: 'Solo corregibles', en: 'Fixable only' })} <b>${num(fixableTotal)}</b></button>`}
         ${ignoredTotal ? `<button class="chip" data-action="show-ignored" aria-pressed="${state.showIgnored}" title="${ignoredTitle}">${ICON.eyeOff}${tx({ es: 'Ignorados', en: 'Ignored' })} <b>${num(ignoredTotal)}</b></button>` : ''}
       </div>
     </div>`;
@@ -1958,8 +2000,8 @@ function renderSettings(): string {
         en: 'For library files: documentation, sketches and sample screens aren’t checked. In a product file, leave it off so its screens are checked too.',
       })}
       ${toggle('snapToScale', { es: 'Al corregir, ajustar al paso de escala más cercano', en: 'When fixing, snap to the nearest scale step' }, {
-        es: 'Si un padding de 10 no existe como variable pero sí 12, la corrección lo mueve a 12 y lo enlaza. Cambia la medida, así que viene desactivado: sin esto solo se enlazan coincidencias exactas, y del resto se dice el paso más cercano.',
-        en: 'If there’s no variable for a padding of 10 but there is one for 12, the fix moves it to 12 and binds it. It changes the measurement, so it’s off by default: without it, only exact matches are bound, and the rest show the nearest step.',
+        es: 'Si un padding de 10 no existe como variable pero sí 12, la corrección lo mueve a 12 y lo enlaza. Cambia la medida, así que viene desactivado: sin esto solo se enlazan solas las coincidencias exactas, y en el resto eliges tú el paso.',
+        en: 'If there’s no variable for a padding of 10 but there is one for 12, the fix moves it to 12 and binds it. It changes the measurement, so it’s off by default: without it, only exact matches are bound automatically, and you choose the step for the rest.',
       })}
     </div>
     <div class="section">
@@ -2101,8 +2143,21 @@ function selectRow(button: HTMLElement, wait = 0) {
   button.setAttribute('aria-current', 'true');
 }
 
-/** Por dónde pasan las flechas: los títulos de los grupos y los valores, que se abren con Intro, los hallazgos y «Mostrar más». */
-const STOPS = '.group-toggle:not(:disabled), .value-toggle, .finding, .more';
+/** Cierra las opciones de una línea; el foco, si estaba en ellas, vuelve al botón que las abrió. */
+function closeChoices() {
+  const open = app.querySelector('.choices');
+  if (open?.contains(document.activeElement)) focusNext = selectorFor(open.parentElement!.querySelector('.row-choose'));
+  state.choosing = null;
+  render();
+}
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape' || !state.choosing || state.view !== 'main' || !(ev.target as HTMLElement | null)?.closest?.('.finding-row, .value-head')?.querySelector('.choices')) return;
+  ev.preventDefault();
+  closeChoices();
+});
+
+/** Por dónde pasan las flechas: los títulos de los grupos y los valores, que se abren con Intro, los hallazgos, las opciones y «Mostrar más». */
+const STOPS = '.group-toggle:not(:disabled), .value-toggle, .finding, .choice, .more';
 
 // ↑ y ↓ van de hallazgo en hallazgo y lo seleccionan en el lienzo. Con el tabulador había que pasar por los dos o tres
 // botones de cada fila. También valen desde la búsqueda y los filtros, para bajar a la lista.
@@ -2164,7 +2219,7 @@ function bindAction(el: HTMLElement) {
     // El segundo clic de un doble clic cae en lo que la vista pone en su sitio: la fila de debajo de una corregida,
     // o «Cancelar» donde estaba «Auditar». Ninguna acción cuenta más que el primero.
     if (ev.detail > 1) return;
-    if (action === 'fix' || action === 'fix-row' || action === 'ignore') actedOn = selectorFor(el.closest('.finding-row, .value-head, .group')?.querySelector('.finding, .value-toggle, .group-toggle'));
+    if (action === 'fix' || action === 'fix-row' || action === 'apply-choice' || action === 'ignore') actedOn = selectorFor(el.closest('.finding-row, .value-head, .group')?.querySelector('.finding, .value-toggle, .group-toggle'));
     switch (action) {
       case 'scope':
         state.scope = el.dataset.scope as Scope;
@@ -2203,6 +2258,7 @@ function bindAction(el: HTMLElement) {
       }
       case 'group-by':
         state.groupBy = el.dataset.view as State['groupBy'];
+        state.choosing = null;
         // Otra lista: se empieza por el principio, y en orden aunque se haya corregido algo.
         problemSizes.clear();
         problemsMemo = null;
@@ -2270,6 +2326,19 @@ function bindAction(el: HTMLElement) {
         break;
       case 'fix-row':
         fixRow(el.dataset.key!);
+        break;
+      case 'choose':
+        if (state.choosing === el.dataset.key) {
+          closeChoices();
+          break;
+        }
+        state.choosing = el.dataset.key!;
+        render();
+        // En una fila del final de la lista, las opciones quedarían por debajo de lo que se ve.
+        app.querySelector('.choices')?.scrollIntoView({ block: 'nearest' });
+        break;
+      case 'apply-choice':
+        applyChoice(el.dataset.key!, el.dataset.id!);
         break;
       case 'dismiss':
         state.notice = null;

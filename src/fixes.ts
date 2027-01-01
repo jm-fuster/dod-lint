@@ -3,7 +3,7 @@ import type { AuditContext } from './context';
 import { colorEq } from './context';
 import { styleIdOf } from './checks/color';
 import { matchesStyle } from './checks/effects';
-import { matchesTextStyle } from './typography';
+import { textStyleChanges } from './typography';
 
 type PaintTarget = 'fills' | 'strokes';
 
@@ -110,11 +110,11 @@ async function clearMode(node: SceneNode | PageNode, fix: Extract<FixHint, { kin
 }
 
 /**
- * Aplica una corrección. Devuelve true solo si cambió algo.
- * Nunca inventa valores: enlaza variables existentes, aplica un estilo con los mismos valores, ajusta a un paso
- * de la escala declarado en la pista, o quita referencias que ya no resuelven. Antes comprueba que la capa y la
- * variable (o el estilo) siguen como en la auditoría: si algo ha cambiado desde entonces, no toca nada y la
- * corrección cuenta como omitida.
+ * Aplica una corrección, la única posible o la que se ha elegido. Devuelve true solo si cambió algo.
+ * Nunca inventa valores: enlaza variables existentes, aplica un estilo del archivo, ajusta a un paso de la escala
+ * declarado en la pista, o quita referencias que ya no resuelven. Antes comprueba que la capa y la variable (o el
+ * estilo) siguen como en la auditoría: si algo ha cambiado desde entonces, no toca nada y la corrección cuenta como
+ * omitida.
  */
 export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: AuditContext): Promise<boolean> {
   if (fix.kind === 'clear-mode') return clearMode(node, fix, ctx);
@@ -185,9 +185,10 @@ export async function applyFix(node: SceneNode | PageNode, fix: FixHint, ctx: Au
     }
     case 'apply-style': {
       const s = await ctx.getStyle(fix.styleId);
-      // Ni la capa ni el estilo han cambiado, o siguen valiendo lo mismo: aplicarlo no cambia lo que se ve.
+      // Ni la capa ni el estilo han cambiado, o siguen valiendo lo mismo: aplicarlo no cambia lo que se ve. Si el estilo es
+      // uno parecido, cambia lo que se dijo y nada más.
       if (fix.field === 'textStyleId') {
-        if (node.type !== 'TEXT' || node.textStyleId || s?.type !== 'TEXT' || !(await matchesTextStyle(node, s as TextStyle, ctx))) return false;
+        if (node.type !== 'TEXT' || node.textStyleId || s?.type !== 'TEXT' || (await textStyleChanges(node, s as TextStyle, ctx)) !== (fix.changes ?? '')) return false;
         await ensureFonts(node, fix, ctx);
         await node.setTextStyleIdAsync(s.id);
         return true;

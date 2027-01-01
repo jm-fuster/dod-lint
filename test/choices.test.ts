@@ -1,0 +1,259 @@
+// Un hallazgo con varias salidas posibles las lleva todas, para que elija quien corrige.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { BLUE, WHITE, addEffectStyle, addTextStyle, alias, audit, choicesOf, collection, color, context, float, library, node, place, reset, shadow, solid, useVariables, withTokens } from './figma';
+import type { Color } from './figma';
+import { applyFix, fixApplied } from '../src/fixes';
+import { ALL_CHECKS } from '../src/settings';
+import { canFix, fixedBy, optionsOf } from '../src/ui/choices';
+import type { CheckId, Choice, Finding, FixHint, Settings } from '../src/types';
+
+/** Los hallazgos de una regla en unas capas, dentro de un frame: un texto suelto en la página es un rótulo del lienzo. */
+async function run(id: CheckId, layers: any[], overrides: Partial<Settings> = {}): Promise<Finding[]> {
+  place([node('FRAME', { name: 'Pantalla' }, layers)]);
+  const only = { enabled: Object.fromEntries(ALL_CHECKS.map((c) => [c, c === id])) as any };
+  return (await audit({ ...only, ...overrides }, withTokens)).findings;
+}
+const apply = async (layer: any, f: Finding, at: number) => applyFix(layer, f.choices![at].fix, await context());
+
+// ---------- Espaciado y radio ----------
+
+/** Variables de espaciado o de radio con esos nombres y valores. */
+function steps(scope: 'GAP' | 'CORNER_RADIUS', values: Record<string, number>) {
+  reset();
+  useVariables([collection('S', 'Dimensions')], Object.entries(values).map(([name, value]) => float(name, name, 'S', { value }, [scope])));
+}
+const box = (props: Record<string, unknown>) => node('FRAME', { name: 'Caja', layoutMode: 'VERTICAL', ...props });
+const rounded = (width: number, height: number, radius: number) =>
+  node('FRAME', { name: 'Caja', width, height, cornerRadius: radius, topLeftRadius: radius, topRightRadius: radius, bottomLeftRadius: radius, bottomRightRadius: radius });
+
+test('con varias variables del mismo valor se elige una, y enlazarla no cambia la medida', async () => {
+  steps('GAP', { 'space/16': 16, 'layout/gutter': 16 });
+  const layer = box({ paddingLeft: 16, paddingRight: 16 });
+  const [found] = await run('spacing', [layer]);
+  assert.deepEqual([found.fix, choicesOf(found)], [undefined, ['space/16', 'layout/gutter']]);
+  assert.equal(await apply(layer, found, 1), true);
+  assert.deepEqual([layer.paddingLeft, layer.boundVariables.paddingLeft.id, layer.boundVariables.paddingRight.id], [16, 'layout/gutter', 'layout/gutter']);
+  assert.equal(fixApplied(layer, found.choices![1].fix), true);
+  assert.equal(fixApplied(layer, found.choices![0].fix), false);
+});
+
+test('fuera de la escala se elige entre los pasos de los dos lados, el más cercano primero', async () => {
+  steps('GAP', { 'space/16': 16, 'space/4': 4, 'space/8': 8, 'layout/gutter': 8 });
+  const layers = [9, 13, 12, 2, 40].map((paddingLeft) => box({ paddingLeft }));
+  const found = await run('spacing', layers);
+  assert.deepEqual(found.map(choicesOf), [
+    ['space/8 · 8', 'layout/gutter · 8', 'space/16 · 16'],
+    ['space/16 · 16', 'space/8 · 8', 'layout/gutter · 8'],
+    // A la misma distancia de los dos, el menor va antes, que es el que dice el mensaje.
+    ['space/8 · 8', 'layout/gutter · 8', 'space/16 · 16'],
+    ['space/4 · 4'],
+    ['space/16 · 16'],
+  ]);
+  assert.ok(found.every((f) => !f.fix));
+  assert.equal(await apply(layers[0], found[0], 2), true);
+  assert.deepEqual([layers[0].paddingLeft, layers[0].boundVariables.paddingLeft.id], [16, 'space/16']);
+});
+
+test('con «ajustar a la escala», el paso más cercano se corrige solo si lo da una sola variable', async () => {
+  steps('GAP', { 'space/4': 4, 'space/8': 8, 'layout/gutter': 8 });
+  const found = await run('spacing', [box({ paddingLeft: 5 }), box({ paddingLeft: 9 })], { snapToScale: true });
+  assert.deepEqual(found.map((f) => [f.fixTo, choicesOf(f)]), [['space/4', undefined], [undefined, ['space/8 · 8', 'layout/gutter · 8']]]);
+});
+
+test('un paso que solo existe en otro modo se salta: en el de la capa no hay variable que lo dé', async () => {
+  reset();
+  useVariables([collection('S', 'Spacing', ['compact', 'comfortable'])], [
+    float('sm', 'space/sm', 'S', { compact: 8, comfortable: 12 }, ['GAP']),
+    float('md', 'space/md', 'S', { compact: 16, comfortable: 24 }, ['GAP']),
+  ]);
+  const found = await run('spacing', [box({ paddingLeft: 11 }), box({ paddingLeft: 11, resolvedVariableModes: { S: 'comfortable' } })]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Padding 11 fuera de escala (paso más cercano: 12)', ['space/sm · 8', 'space/md · 16']],
+    ['Padding 11 fuera de escala (paso más cercano: 12, space/sm)', ['space/sm · 12']],
+  ]);
+});
+
+test('en un radio solo se ofrecen los pasos con los que la capa no cambia de forma', async () => {
+  steps('CORNER_RADIUS', { 'radius/sm': 4, 'radius/md': 8, 'radius/lg': 12 });
+  const found = await run('spacing', [rounded(100, 60, 10), rounded(40, 20, 9), rounded(20, 8, 1), rounded(100, 60, 40)]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Radio 10 fuera de escala (paso más cercano: 8, radius/md)', ['radius/md · 8', 'radius/lg · 12']],
+    // Con 12, una caja de 20 de alto sería una píldora.
+    ['Radio 9 fuera de escala (paso más cercano: 8, radius/md)', ['radius/md · 8']],
+    ['Radio 1 fuera de escala (el paso más cercano, 4, la convertiría en una píldora)', undefined],
+    // Ya lo es, y ningún paso llega a la mitad de su alto: con todos dejaría de serlo.
+    ['Radio 40 fuera de escala (el paso más cercano, 12, dejaría de ser una píldora)', undefined],
+  ]);
+  steps('CORNER_RADIUS', { 'radius/sm': 4, 'radius/full': 999, 'radius/pill': 999 });
+  const pill = rounded(40, 20, 100);
+  const [round] = await run('spacing', [pill]);
+  assert.deepEqual([round.message, choicesOf(round)], ['Radio 100 sin token: ya es una píldora', ['radius/full · 999', 'radius/pill · 999']]);
+  assert.equal(await apply(pill, round, 0), true);
+  assert.deepEqual([pill.cornerRadius, fixApplied(pill, round.choices![0].fix)], [999, true]);
+});
+
+test('no hay entre qué elegir con una sola respuesta, sin escala o si lo que coincide es de otra cosa', async () => {
+  steps('GAP', { 'space/16': 16 });
+  assert.deepEqual((await run('spacing', [box({ paddingLeft: 16 })])).map((f) => [f.fixTo, choicesOf(f)]), [['space/16', undefined]]);
+  reset();
+  useVariables([collection('T', 'Tokens')], [float('touch', 'touch-target/min', 'T', { value: 44 }, ['WIDTH_HEIGHT'])]);
+  assert.deepEqual((await run('spacing', [box({ paddingLeft: 44 }), box({ paddingLeft: 20 })])).map(choicesOf), [undefined, undefined]);
+});
+
+// ---------- Color ----------
+
+const SEMANTIC = collection('C', 'Semantic');
+const white = (name: string, scopes: string[]) => color(name, name, 'C', { value: WHITE }, scopes);
+const filled = (type = 'FRAME', fill: any = solid(WHITE)) => node(type, { name: 'Capa', fills: [fill] });
+
+test('entre los colores que coinciden se ofrecen los que sirven para ese uso', async () => {
+  reset();
+  useVariables([SEMANTIC], [white('surface/default', ['FRAME_FILL']), white('surface/raised', ['FRAME_FILL', 'SHAPE_FILL']), white('text/on-brand', ['TEXT_FILL'])]);
+  const frame = filled();
+  const found = await run('color', [frame, filled('TEXT'), filled('ELLIPSE')]);
+  assert.deepEqual(found.map((f) => [f.fixTo, choicesOf(f)]), [[undefined, ['surface/default', 'surface/raised']], ['text/on-brand', undefined], ['surface/raised', undefined]]);
+  assert.equal(await apply(frame, found[0], 1), true);
+  assert.equal(frame.fills[0].boundVariables.color.id, 'surface/raised');
+});
+
+test('si ninguna es de ese uso, solo se puede elegir una que valga para todos', async () => {
+  reset();
+  useVariables([SEMANTIC], [white('white', ['ALL_SCOPES']), white('text/on-brand', ['TEXT_FILL'])]);
+  assert.deepEqual((await run('color', [filled()])).map((f) => [f.message, choicesOf(f)]), [['Relleno #FFFFFF sin token (2 variables coinciden)', ['white']]]);
+  useVariables([SEMANTIC], [white('text/on-brand', ['TEXT_FILL'])]);
+  assert.deepEqual((await run('color', [filled()])).map(choicesOf), [undefined]);
+});
+
+test('una primitiva se puede cambiar por cualquiera de las semánticas que la usan, salvo si viene de un estilo', async () => {
+  reset();
+  useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [
+    color('blue', 'blue/500', 'P', { value: BLUE }),
+    color('brand', 'color/brand', 'C', { value: alias('blue') }),
+    color('link', 'color/link', 'C', { value: alias('blue') }),
+  ]);
+  const bound = (props: Record<string, unknown> = {}) => node('RECTANGLE', { name: 'Capa', fills: [solid(BLUE, { boundVariables: { color: alias('blue') } })], ...props });
+  const layer = bound();
+  const found = await run('primitive', [layer, bound({ fillStyleId: 'S:9' })]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    ['Relleno enlazado a la primitiva blue/500 (2 semánticas la usan)', ['color/brand', 'color/link']],
+    ['Relleno enlazado a la primitiva blue/500 (2 semánticas la usan) (del estilo)', undefined],
+  ]);
+  assert.equal(await apply(layer, found[0], 1), true);
+  assert.equal(layer.fills[0].boundVariables.color.id, 'link');
+});
+
+// ---------- Estilos ----------
+
+test('entre los estilos de sombra con los mismos valores se elige uno', async () => {
+  reset();
+  const soft: Color = { r: 0, g: 0, b: 0, a: 0.1 };
+  addEffectStyle('S1', 'elevation/sm', [shadow(0, 1, 3, soft)]);
+  addEffectStyle('S2', 'elevation/card', [shadow(0, 1, 3, soft)]);
+  addEffectStyle('S3', 'elevation/lg', [shadow(0, 8, 24, soft)]);
+  const card = node('FRAME', { name: 'Card', effects: [shadow(0, 1, 3, soft)] });
+  const [found] = await run('effects', [card]);
+  assert.deepEqual([found.fix, choicesOf(found)], [undefined, ['elevation/sm', 'elevation/card']]);
+  assert.equal(await apply(card, found, 1), true);
+  assert.equal(card.effectStyleId, 'S2');
+});
+
+const inter = (style: string, size: number, line: number, extra: Record<string, unknown> = {}) => ({ fontName: { family: 'Inter', style }, fontSize: size, lineHeight: { unit: 'PIXELS', value: line }, ...extra });
+const text = (props: Record<string, unknown>) => node('TEXT', { name: 'Label', ...props });
+function styles() {
+  reset();
+  addTextStyle('Title', 'Title', inter('Semi Bold', 16, 24));
+  addTextStyle('Label', 'Label', inter('Medium', 14, 20));
+  addTextStyle('Body', 'Body', inter('Regular', 14, 20, { paragraphSpacing: 8 }));
+  addTextStyle('Small', 'Small', inter('Regular', 13, 18));
+  addTextStyle('Caption', 'Caption', inter('Regular', 12, 16));
+}
+
+test('un texto que no es como ningún estilo puede llevar uno de los parecidos, y se dice todo lo que cambia', async () => {
+  styles();
+  const layer = text(inter('Regular', 14, 22));
+  const [found] = await run('text', [layer]);
+  assert.equal(found.message, 'Inter Regular 14 sin estilo (el más cercano es Body: interlineado 20)');
+  // El mensaje dice lo principal; aquí también los detalles.
+  assert.deepEqual(choicesOf(found), [
+    'Body · interlineado 20 · otro espaciado entre párrafos',
+    'Label · Medium · interlineado 20',
+    'Small · tamaño 13 · interlineado 18',
+    'Caption · tamaño 12 · interlineado 16',
+  ]);
+  assert.equal(await apply(layer, found, 1), true);
+  assert.equal(layer.textStyleId, 'Label');
+  assert.deepEqual(await run('text', [layer]), []);
+});
+
+test('entre los estilos que valen lo mismo que un texto se elige uno, y sin su fuente no se puede aplicar ninguno', async () => {
+  styles();
+  addTextStyle('Button', 'Button', inter('Medium', 14, 20));
+  const found = await run('text', [text(inter('Medium', 14, 20)), text(inter('Medium', 14, 20, { hasMissingFont: true })), text(inter('Medium', 13, 20, { hasMissingFont: true }))]);
+  assert.deepEqual(found.map((f) => [f.fix, choicesOf(f)]), [[undefined, ['Label', 'Button']], [undefined, undefined], [undefined, undefined]]);
+});
+
+test('el estilo parecido no se aplica si desde la auditoría ha cambiado algo de lo que se dijo', async () => {
+  styles();
+  const hint = async () => (await run('text', [text(inter('Regular', 14, 22))]))[0].choices![0].fix;
+  const attempt = async (layer: any) => {
+    const done = await applyFix(layer, await hint(), await context());
+    assert.equal(layer.textStyleId, done ? 'Body' : '');
+    return done;
+  };
+  assert.equal(await attempt(text(inter('Regular', 14, 22))), true);
+  assert.equal(await attempt(text(inter('Regular', 14, 24))), false);
+  assert.equal(await attempt(text(inter('Bold', 14, 22))), false);
+  assert.equal(await attempt(text(inter('Regular', 14, 22, { textCase: 'UPPER' }))), false);
+  assert.equal(await attempt(text(inter('Regular', 14, 22, { boundVariables: { letterSpacing: alias('V') } }))), false);
+  // Si ya vale lo mismo que el estilo, tampoco: se dijo que cambiaría.
+  assert.equal(await attempt(text(inter('Regular', 14, 20, { paragraphSpacing: 8 }))), false);
+  const layer = text(inter('Regular', 14, 22));
+  const before = await hint();
+  addTextStyle('Body', 'Body', inter('Regular', 16, 24, { paragraphSpacing: 8 }));
+  assert.equal(await applyFix(layer, before, await context()), false);
+});
+
+// ---------- Dónde no se ofrecen ----------
+
+test('lo que solo se puede leer, porque se arregla en el componente, no da a elegir', async () => {
+  steps('GAP', { 'space/16': 16, 'layout/gutter': 16 });
+  const main = node('COMPONENT', { id: '1:1', name: 'Card' }, [node('SLOT', { id: '1:2', name: 'Content' }, [box({ id: '1:3', paddingLeft: 16 })])]);
+  place([main], library);
+  const instance = node('INSTANCE', { id: '2:1', name: 'Card', main }, [node('SLOT', { id: 'I2:1;1:2', name: 'Content' }, [box({ id: 'I2:1;1:3', paddingLeft: 16 })])]);
+  const inside = await run('spacing', [instance], { includeInstanceInternals: true });
+  assert.deepEqual(inside.map((f) => [f.nodeId, choicesOf(f)]), [['I2:1;1:3', undefined]]);
+  assert.deepEqual((await run('spacing', [box({ paddingLeft: 16 })])).map(choicesOf), [['space/16', 'layout/gutter']]);
+});
+
+// ---------- En el panel ----------
+
+const bind = (variableId: string, snapTo: number): Choice => ({ fix: { kind: 'bind-float', field: 'cornerRadius', variableId, from: 6, snapTo }, to: `radius/${variableId}` });
+const [small, medium] = [bind('sm', 4), bind('md', 8)];
+const inLayer = (nodeId: string, choices?: Choice[], fix?: FixHint) => ({ nodeId, choices, fix }) as Finding;
+const shown = (findings: Finding[]) => optionsOf(findings).map((o) => [o.to, o.layers, o.items.map((i) => i.nodeId).join(' ')]);
+
+test('las opciones de una línea juntan las de sus capas: primero la que sirve en más y, si empatan, la más cercana', () => {
+  assert.deepEqual(shown([inLayer('a', [small]), inLayer('b', [small, medium]), inLayer('c', [medium]), inLayer('d', [medium]), inLayer('e')]), [['radius/md', 3, 'b c d'], ['radius/sm', 2, 'a b']]);
+  assert.deepEqual(shown([inLayer('a', [medium, small]), inLayer('b', [medium, small])]), [['radius/md', 2, 'a b'], ['radius/sm', 2, 'a b']]);
+  // Dos esquinas de una capa son una capa y dos correcciones.
+  assert.deepEqual(shown([inLayer('a', [small]), inLayer('a', [small])]), [['radius/sm', 1, 'a a']]);
+  // La misma variable con otro valor, en una capa con otro modo, no pone lo mismo.
+  assert.equal(optionsOf([inLayer('a', [small]), inLayer('b', [bind('sm', 2)])]).length, 2);
+  assert.deepEqual(shown([inLayer('a')]), []);
+});
+
+test('una opción dice todo lo que cambiaría en alguna de sus capas', () => {
+  const body = (changes: string[]): Choice => ({ fix: { kind: 'apply-style', field: 'textStyleId', styleId: 'Body', changes: changes.join('|') }, to: 'Body', changes });
+  const [option, ...rest] = optionsOf([inLayer('a', [body(['tamaño 16'])]), inLayer('b', [body(['tamaño 16', 'interlineado 24'])])]);
+  assert.deepEqual([option.changes, option.layers, rest], [['tamaño 16', 'interlineado 24'], 2, []]);
+  // Cada capa se corrige con lo suyo, que es lo que se comprueba al aplicarlo.
+  assert.deepEqual(option.items.map(({ fix }) => fix.kind === 'apply-style' && fix.changes), ['tamaño 16', 'tamaño 16|interlineado 24']);
+});
+
+test('un hallazgo está corregido si se le aplicó su corrección o una de sus opciones', () => {
+  const list = [inLayer('a', [small, medium]), inLayer('b', [small]), inLayer('c', undefined, medium.fix), inLayer('a'), inLayer('a', [bind('sm', 2)])];
+  const done = fixedBy([{ nodeId: 'a', fix: medium.fix }, { nodeId: 'c', fix: medium.fix }]);
+  assert.deepEqual(list.map(done), [true, false, true, false, false]);
+  assert.deepEqual(list.map(canFix), [true, true, true, false, true]);
+});

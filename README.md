@@ -84,6 +84,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 </p>
 
 - **They never invent values.** They bind a variable that already exists and has exactly the same value, apply a text or effect style with the same values, snap to the nearest step of your scale if you turn that on in settings (it's off by default, because it changes the measurement), or remove a reference that no longer resolves.
+- **You choose when there are several answers.** If several variables have the same value, a value is off your scale or no text style matches exactly, the row has a **Choose** button: it lists the variables, the nearest steps or the closest styles, and what each style would change.
 - **They check before touching anything.** Before each fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If something changed, that fix is skipped.
 - **By check or by row.** **Fix all** on a check applies the fixes the filter shows. The wrench on a row, which names the variable or style it uses ("space/sm", "12 · space/3"), fixes just that row. A value that repeats across layers ("Gap 8 is hard-coded", 137 layers) is a single line, and you can fix it everywhere at once.
 - **One undo step per batch.** A notice at the bottom offers **Undo** for a few seconds. While DoD Lint has the focus, Ctrl+Z (Cmd+Z on Mac) undoes the batch too.
@@ -94,7 +95,7 @@ It's free, all of it: selection, page and whole-file audits, fixes and the repor
 2. Choose what to audit: **Selection**, **Page** or **File** (every page).
 3. Click **Audit**. The checks that run are in **Settings** (the sliders icon), and they're saved in the file, so everyone who opens it with DoD Lint audits against the same Definition of Done. At the end of the settings you can copy them to another file.
 4. Click a finding to select its layer on the canvas.
-5. Fix it with **Fix all** or the wrench on its row, or ignore it with the crossed-out eye. Anything that repeats on three or more rows is one line; open it to see its layers.
+5. Fix it with **Fix all** or the button on its row (**Choose**, if there are several options), or ignore it with the crossed-out eye. Anything that repeats on three or more rows is one line; open it to see its layers.
 6. Switch the list from **Rules** to **Impact** to start with the problems on the most layers, or to **Components** to see how many meet the Definition of Done and what each one is missing.
 7. **Report** gives you the audit in Markdown, to copy or download.
 

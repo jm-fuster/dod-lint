@@ -93,13 +93,16 @@ function differs(field: Field, text: Read, style: Read): boolean {
   }
 }
 
-/** En qué campos no coinciden un texto y un estilo. Los detalles, solo si coincide lo principal: deciden si es el mismo. */
-function differences(text: Read, style: Read): Field[] {
-  const main = MAIN.filter((field) => differs(field, text, style));
-  if (main.length) return main;
-  const plain = text('textDecoration') === 'NONE';
-  return DETAILS.filter((field) => !(plain && (LINE as readonly Field[]).includes(field)) && differs(field, text, style));
+/** En qué no coinciden un texto y un estilo, sin los detalles: solo deciden si es el mismo cuando coincide todo esto. */
+const mainDifferences = (text: Read, style: Read): Field[] => MAIN.filter((field) => differs(field, text, style));
+/** En qué detalles no coinciden. Los del subrayado, si lo llevan los dos: si no, ya se dice que se pone o se quita. */
+function detailDifferences(text: Read, style: Read): Field[] {
+  const underlined = text('textDecoration') !== 'NONE' && style('textDecoration') !== 'NONE';
+  return DETAILS.filter((field) => (underlined || !(LINE as readonly Field[]).includes(field)) && differs(field, text, style));
 }
+
+/** Lo que cambiaría de un texto, sin idioma, para comprobarlo al aplicar el estilo: «fontSize:15>16». */
+const signature = (fields: Field[], text: Read, style: Read) => fields.map((field) => `${field}:${JSON.stringify(text(field))}>${JSON.stringify(style(field))}`).join('|');
 
 /** Un estilo de texto, con lo que fija y sus variables ya leídos. */
 interface Known {
@@ -167,18 +170,22 @@ const isPlain = (text: Read, bound: TextNode['boundVariables']) =>
   typeof text('fontName') !== 'symbol' && typeof text('fontSize') !== 'symbol' && !BINDABLE.some((field) => bound?.[field]);
 
 /**
- * ¿Se vería igual el texto con el estilo? Lee los dos como están ahora: es para la corrección, que llega después de la
- * auditoría.
+ * Lo que cambiaría en un texto al aplicarle un estilo, como en `NearStyle.check`: vacío si se vería igual, y null si no se
+ * puede comparar. Lee los dos como están ahora: es para la corrección, que llega después de la auditoría.
  */
-export async function matchesTextStyle(node: TextNode, style: TextStyle, ctx: AuditContext): Promise<boolean> {
+export async function textStyleChanges(node: TextNode, style: TextStyle, ctx: AuditContext): Promise<string | null> {
   const text = reader(node, (field) => node[field]);
-  if (!isPlain(text, node.boundVariables)) return false;
+  if (!isPlain(text, node.boundVariables)) return null;
   const values = await valuesIn(read(style), node, ctx);
-  return !!values && !differences(text, (field) => values[field]).length;
+  if (!values) return null;
+  const wanted: Read = (field) => values[field];
+  return signature([...mainDifferences(text, wanted), ...detailDifferences(text, wanted)], text, wanted);
 }
 
 /** Hasta dónde se parecen dos tamaños: un 15%. De 13 llega a 12 y a 14; de 12 no llega a 14. */
 const NEAR = 0.15;
+/** Entre cuántos estilos parecidos se puede elegir. Si empatan más, entre todos ellos. */
+const CHOICES = 4;
 
 const CASE: Record<TextCase, Text> = {
   ORIGINAL: { es: 'mayúsculas como se escriben', en: 'case as typed' },
@@ -205,8 +212,8 @@ const DETAIL: Record<(typeof DETAILS)[number], Text> = {
   openTypeFeatures: { es: 'puede cambiar las funciones OpenType', en: 'may change the OpenType features' },
 };
 
-/** Lo que tiene un estilo donde no coincide con el texto: «tamaño 16, interlineado 24». */
-function describe(fields: Field[], style: Values, ctx: AuditContext): string {
+/** Lo que tiene un estilo donde no coincide con el texto: «tamaño 16» e «interlineado 24». */
+function describe(fields: Field[], style: Values, ctx: AuditContext): string[] {
   const amount = (m: LetterSpacing, unit = '') => `${round2(m.value)}${m.unit === 'PERCENT' ? '%' : unit}`;
   const say = (field: Field): Text => {
     switch (field) {
@@ -230,39 +237,51 @@ function describe(fields: Field[], style: Values, ctx: AuditContext): string {
         return DETAIL[field];
     }
   };
-  return [...new Set(fields.map((field) => ctx.tx(say(field))))].join(', ');
+  return [...new Set(fields.map((field) => ctx.tx(say(field))))];
 }
 
 /** El primero de los dos que gana, campo a campo. */
 const compare = (a: number[], b: number[]) => a.map((n, i) => n - b[i]).find((d) => d !== 0) ?? 0;
 
+/** Un estilo parecido a un texto, con todo lo que cambiaría al aplicarlo: para leerlo y, sin idioma, para comprobarlo. */
+export interface NearStyle {
+  style: TextStyle;
+  changes: string[];
+  check: string;
+}
+
 /**
- * Los estilos del archivo que valen lo mismo que un texto o, si no hay ninguno, el que más se le parece y qué
- * cambiaría. Tiene que ser de la misma familia y de un tamaño cercano; entre esos, gana el de tamaño más parecido,
- * después el de peso más parecido, el que menos cosas cambie, el mayor, que se lee mejor, y el que menos px cambie. Los
- * repetidos empatan y se dicen todos (en Material 3, title/small y label/large).
+ * Los estilos del archivo que valen lo mismo que un texto o, si no hay ninguno, los que más se le parecen, del más cercano
+ * al menos. Tienen que ser de la misma familia y de un tamaño cercano; entre esos, gana el de tamaño más parecido,
+ * después el de peso más parecido, el que menos cosas cambie, el mayor, que se lee mejor, y el que menos px cambie.
+ * `closest` es el primero y qué cambiaría en lo principal. Los repetidos empatan y se dicen todos (en Material 3,
+ * title/small y label/large).
  */
-export async function textStylesFor(node: TextNode, ctx: AuditContext): Promise<{ same: TextStyle[]; near?: { names: string[]; changes: string } }> {
+export async function textStylesFor(node: TextNode, ctx: AuditContext): Promise<{ same: TextStyle[]; near: NearStyle[]; closest?: { names: string[]; changes: string } }> {
   const text = reader(node, (field) => ctx.prop(node, field));
-  if (!isPlain(text, ctx.prop(node, 'boundVariables'))) return { same: [] };
+  if (!isPlain(text, ctx.prop(node, 'boundVariables'))) return { same: [], near: [] };
   const [font, size] = [text('fontName'), text('fontSize')];
-  const candidates: Array<{ style: TextStyle; values: Values; fields: Field[]; rank: number[] }> = [];
+  const candidates: Array<{ style: TextStyle; values: Values; main: Field[]; details?: Field[]; rank: number[] }> = [];
   for (const { style, values } of await stylesIn(node, ctx)) {
     if (values.fontName.family !== font.family) continue;
     const distance = Math.abs(values.fontSize - size);
     if (distance > size * NEAR) continue;
-    const fields = differences(text, (field) => values[field]);
+    const main = mainDifferences(text, (field) => values[field]);
     const heavier = Math.abs((weightOf(values.fontName) ?? 400) - (weightOf(font) ?? 400));
     // El que solo cambia en un detalle está más cerca que cualquiera que cambie en lo principal.
-    const changes = fields.filter((field) => (MAIN as readonly Field[]).includes(field)).length;
-    candidates.push({ style, values, fields, rank: [round2(distance), heavier, changes, -values.fontSize, round2(shift(text, values))] });
+    candidates.push({ style, values, main, rank: [round2(distance), heavier, main.length, -values.fontSize, round2(shift(text, values))] });
   }
-  const same = candidates.filter((c) => !c.fields.length).map((c) => c.style);
-  if (same.length) return { same };
-  const [best, ...others] = candidates.sort((a, b) => compare(a.rank, b.rank));
-  if (!best) return { same };
-  const tied = [best, ...others.filter((c) => !compare(best.rank, c.rank))];
-  const [changes, ...rest] = new Set(tied.map((c) => describe(c.fields, c.values, ctx)));
-  // Si empatan y cada uno cambiaría una cosa, no se dice ninguno.
-  return rest.length ? { same } : { same, near: { names: tied.map((c) => c.style.name), changes } };
+  /** Los detalles se leen cuando hacen falta: si lo principal coincide, para saber si es el mismo, y en los que se ofrecen. */
+  const detailsOf = (c: (typeof candidates)[number]) => (c.details ??= detailDifferences(text, (field) => c.values[field]));
+  const same = candidates.filter((c) => !c.main.length && !detailsOf(c).length).map((c) => c.style);
+  if (same.length || !candidates.length) return { same, near: [] };
+  candidates.sort((a, b) => compare(a.rank, b.rank));
+  const tied = candidates.filter((c) => !compare(candidates[0].rank, c.rank));
+  const [changes, ...rest] = new Set(tied.map((c) => describe(c.main.length ? c.main : detailsOf(c), c.values, ctx).join(', ')));
+  const near = candidates.slice(0, Math.max(CHOICES, tied.length)).map((c): NearStyle => {
+    const fields = [...c.main, ...detailsOf(c)];
+    return { style: c.style, changes: describe(fields, c.values, ctx), check: signature(fields, text, (field) => c.values[field]) };
+  });
+  // Si empatan y cada uno cambiaría una cosa, no se dice cuál es el más cercano.
+  return { same, near, ...(rest.length ? {} : { closest: { names: tied.map((c) => c.style.name), changes } }) };
 }

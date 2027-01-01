@@ -8,7 +8,7 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 2. Choose what to audit: **Selection**, **Page** or **File** (every page).
 3. Click **Audit**. To choose which checks run, open **Settings** (the sliders icon): the rules are at the top. Settings are saved in the file, so everyone who opens it with DoD Lint audits with them; only the language is yours alone.
 4. Click a finding to select that layer on the canvas.
-5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable or style it uses, fixes just that row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
+5. **Fix all** on a check applies every safe fix of that check in one go, and the wrench button on a row, which names the variable or style it uses, fixes just that row. If a finding has several possible fixes, its button says **Choose** and lists them under the row. Each batch is a single undo step, and a notice at the bottom offers **Undo** for a few seconds. It removes the whole batch as long as nothing else has changed in the file since. While DoD Lint has the focus, Figma doesn't receive its shortcuts, so DoD Lint handles Ctrl+Z (Cmd+Z on Mac) itself: it does what the notice offers, or else passes the undo on to Figma. To redo, click the canvas and press Ctrl+Shift+Z (Cmd+Shift+Z on Mac).
 6. To see where to start, switch the list from **Rules** to **Impact**; to see what each component is missing, to **Components**. See [By impact](#by-impact) and [Component by component](#component-by-component).
 7. **Report** gives you the audit in Markdown, by check and with repeated values on one line, to copy or download.
 
@@ -17,11 +17,11 @@ DoD Lint is a Figma plugin that checks a design system against a Definition of D
 | Check | What it flags |
 |---|---|
 | Auto layout at every level | Frames and groups with two or more children and no auto layout. Top-level artboards, icons and vector art are skipped. |
-| Padding, gap and radius use tokens | Values typed by hand, and values off your spacing and radius scale. A radius that already makes a pill is bound to the scale’s largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer. The gap of a container with a single child, and negative gaps that match no variable, aren’t flagged. |
-| Text styles and resizing | Text without a text style or typography variables. If exactly one text style in the file has the same values, the fix applies it. If none does, the finding names the closest one and what would change. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Also, fixed-size text boxes without truncation. |
+| Padding, gap and radius use tokens | Values typed by hand, and values off your spacing and radius scale, which you fix with the nearest step below or above. A radius that already makes a pill is bound to the scale’s largest step, so it stays a pill at any size. If no spacing (or radius) variables are in use at all, a note says how many values were typed by hand instead of flagging every layer. The gap of a container with a single child, and negative gaps that match no variable, aren’t flagged. |
+| Text styles and resizing | Text without a text style or typography variables. If exactly one text style in the file has the same values, the fix applies it. If none does, the finding names the closest one, and you can apply any of the four closest. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Also, fixed-size text boxes without truncation. |
 | Colors use tokens | Solid fills and strokes with a literal color and no variable or style. The frame of a variant set, which no instance inherits, isn’t checked, and neither are masks or the shapes inside a boolean operation, which aren’t visible. |
 | Semantic tokens, not primitives | Fills and strokes bound straight to a variable from a primitive collection. Palette swatches named after the primitive they show are skipped. |
-| Shadows and blurs use styles | Shadows and blurs typed by hand, with no effect style and no variable in any of their fields. If exactly one effect style in the file has the same values, in the same order, the fix applies it. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Noise, texture and glass effects, and effects you can’t see, aren’t checked. |
+| Shadows and blurs use styles | Shadows and blurs typed by hand, with no effect style and no variable in any of their fields. If exactly one effect style in the file has the same values, in the same order, the fix applies it; if several do, you choose one. Styles from a library can’t be listed by a plugin, so they aren’t suggested. Noise, texture and glass effects, and effects you can’t see, aren’t checked. |
 | Complete states | Sets whose State axis is missing states, combinations that lack a state the rest of the set has (Size=sm with only Default), and interactive components without a State axis. A Disabled=True/False axis counts as having that state. Buttons need Default, Hover, Pressed, Focus and Disabled; fields and selection controls, the same without Pressed. States are recognized in English, Spanish, French, German, Portuguese and Italian, with their synonyms (Enabled = Default, Active = Pressed). |
 | Variants don’t overlap | Variants in a set that overlap on the canvas. If one covers half or more of another, they’re stacked and the one below goes unnoticed. |
 | Minimum touch target | Interactive components whose shorter side is below the minimum: 24 px by default, the WCAG 2.2 AA one. With a higher minimum, small sizes (Size=sm, xs, compact…) only need 24 px. |
@@ -138,7 +138,17 @@ Hidden layers are skipped, except those a boolean component property or a variab
 Yes, like any other. To leave some out, like illustrations, references or documentation, lock them in Figma and turn on "Skip locked layers" in settings. Each one is skipped with everything inside it, and the results and the report say how many were skipped. A lock inside a component counts in the component but not in its instances, which are checked as usual.
 
 **Why can't this finding be fixed automatically?**
-A fix is offered only when there's a single right answer. That means exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, exactly one text or effect style with the same values, or a broken reference to remove.
+DoD Lint only fixes on its own what has a single right answer: exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, exactly one text or effect style with the same values, or a broken reference to remove.
+
+If there are several answers, or the fix would change how the layer looks, the row has a **Choose** button. It lists:
+
+- the variables or styles with the same value;
+- for a value off your scale, the nearest step below and the nearest one above;
+- for text, the four closest styles, with everything each one would change.
+
+Click one to apply it to every layer in the row that can take it. That's a single undo step, like any other fix. **Fix all** leaves these findings alone.
+
+With no button at all, nothing in the file fits, or the problem has to be solved by hand, like a missing state.
 
 **Some fixes were skipped.**
 Before applying a fix, DoD Lint checks that the layer and the variable or style are still as they were during the audit. If you edited the layer, applied a style or changed the variable or style since then, that fix is skipped. Click **Update the list**, in the bar above the results, to see where those layers stand now.
@@ -155,7 +165,7 @@ Yes. The color and number variables of the libraries enabled in the file count l
 Figma's UI kits (Material 3, Simple Design System…) count too when the file uses one of their components, but only for what the file and its libraries don't have of their own: colors, spacing or radius. A stray Material 3 component in a file with its own colors doesn't change anything. The first time in a file, a large kit can take about ten seconds to load.
 
 **Can I use it with the keyboard or a screen reader?**
-Everything in the panel can be done with the keyboard. In the results, the up and down arrows go from one finding to the next and select it on the canvas; they also go through the headings, which open with Enter. After you fix or ignore a finding, the focus moves to the next one. To resize the window without dragging, go to its bottom right corner with Tab and use the arrow keys, or press Enter to switch between two sizes. Errors, warnings and info findings have different shapes as well as colors, and screen readers get their names. If something doesn't work with your setup, [open an issue](https://github.com/jm-fuster/dod-lint/issues).
+Everything in the panel can be done with the keyboard. In the results, the up and down arrows go from one finding to the next and select it on the canvas; they also go through the headings, which open with Enter, and through the fixes to choose from, which close with Escape. After you fix or ignore a finding, the focus moves to the next one. To resize the window without dragging, go to its bottom right corner with Tab and use the arrow keys, or press Enter to switch between two sizes. Errors, warnings and info findings have different shapes as well as colors, and screen readers get their names. If something doesn't work with your setup, [open an issue](https://github.com/jm-fuster/dod-lint/issues).
 
 **Is DoD Lint free?**
 Yes, all of it: selection, page and whole-file audits, with every check, fixes and the Markdown report.

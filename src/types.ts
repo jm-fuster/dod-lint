@@ -54,9 +54,21 @@ export type FixHint =
   | { kind: 'unbind'; field: string; variableId: string }
   | { kind: 'unbind-paint'; target: 'fills' | 'strokes'; index: number; variableId: string }
   | { kind: 'clear-style'; field: 'fillStyleId' | 'strokeStyleId' | 'textStyleId' | 'effectStyleId' | 'gridStyleId'; styleId: string }
-  /** Un estilo con los mismos valores que la capa: al aplicarlo se comprueba que siguen siéndolo. */
-  | { kind: 'apply-style'; field: 'effectStyleId' | 'textStyleId'; styleId: string }
+  /**
+   * Un estilo con los mismos valores que la capa: al aplicarlo se comprueba que siguen siéndolo. Si es uno parecido,
+   * `changes` dice qué cambia de la capa, sin idioma, y al aplicarlo tiene que cambiar justo eso.
+   */
+  | { kind: 'apply-style'; field: 'effectStyleId' | 'textStyleId'; styleId: string; changes?: string }
   | { kind: 'clear-mode'; collectionId: string; modeId: string };
+
+/** Una de las correcciones posibles de un hallazgo que no tiene una sola: la elige quien corrige. */
+export interface Choice {
+  fix: FixHint;
+  /** La variable que enlaza o el estilo que aplica. */
+  to: string;
+  /** Lo que cambiaría en el texto al aplicarle el estilo: «tamaño 16» e «interlineado 24». */
+  changes?: string[];
+}
 
 export interface Finding {
   checkId: CheckId;
@@ -75,6 +87,8 @@ export interface Finding {
   problem?: { title: string; detail?: string };
   severity: Severity;
   fix?: FixHint;
+  /** Las correcciones entre las que elegir cuando no hay una sola respuesta, con la más cercana primero. Sin `fix`. */
+  choices?: Choice[];
   /** Con qué se ignora (ver `ignoreKeyOf`). La capa es la original del componente si se revisó donde está colocada su instancia. */
   ignoreKey: string;
   /** Con qué clave está ignorado en este archivo: no cuenta ni se corrige, pero se puede ver y recuperar. */

@@ -31,8 +31,8 @@ test('los problemas de todas las reglas van en una lista, de los que están en m
 
 test('con las mismas capas, primero lo más grave y después lo que se corrige solo', () => {
   assert.deepEqual(
-    list([f('Aviso'), f('Aviso corregible', { fix }), f('Información', { severity: 'info' }), f('Error', { severity: 'error' }), f('Error corregible', { severity: 'error', fix })]),
-    ['1 Error corregible', '1 Error', '1 Aviso corregible', '1 Aviso', '1 Información'],
+    list([f('Aviso'), f('Aviso a elegir', { choices: [{ fix, to: 'space/2' }] }), f('Aviso corregible', { fix }), f('Información', { severity: 'info' }), f('Error', { severity: 'error' }), f('Error corregible', { severity: 'error', fix })]),
+    ['1 Error corregible', '1 Error', '1 Aviso corregible', '1 Aviso a elegir', '1 Aviso', '1 Información'],
   );
 });
 

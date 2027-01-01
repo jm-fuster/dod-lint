@@ -53,6 +53,9 @@
   const bindColor = (target = 'fills') => ({ kind: 'bind-color', target, index: 0, variableId: 'VariableID:1:1' });
   const applyStyle = { kind: 'apply-style', field: 'effectStyleId', styleId: 'S:1' };
   const bindFloat = (field) => ({ kind: 'bind-float', field, fields: [field], variableId: 'VariableID:1:2' });
+  /** Un paso de la escala, con lo que vale, y un estilo de texto, con lo que cambiaría: opciones de un hallazgo con varias salidas. */
+  const step = (n, value) => ({ fix: { ...bindFloat('paddingLeft'), variableId: 'space/' + n, snapTo: value }, to: 'space/' + n });
+  const style = (name, en, es) => ({ fix: { kind: 'apply-style', field: 'textStyleId', styleId: name }, to: name, changes: lang === 'es' ? es : en });
 
   const findings = [
     // Tokens: lo escrito a mano que vale lo mismo que una variable se corrige con la llave inglesa.
@@ -67,8 +70,9 @@
     ...V(12, 24, 'Input', '', 'spacing', 'Input', 'COMPONENT', 'warning', 'Padding 16 is hard-coded (matches space/4)', 'Padding 16 sin token (existe space/4)', { fix: bindFloat('paddingLeft'), fixTo: 'space/4' }),
     F('spacing', 'Actions', 'FRAME', 'Card / Variant=Elevated', 'warning', 'Gap 8 is hard-coded (matches space/2)', 'Gap 8 sin token (existe space/2)', { fix: bindFloat('itemSpacing'), fixTo: 'space/2' }),
     F('spacing', 'Chip', 'COMPONENT', 'Chip / Size=md', 'warning', 'Radius 100 is hard-coded: it’s already a pill (matches radius/full)', 'Radio 100 sin token: ya es una píldora (existe radius/full)', { fix: { ...bindFloat('cornerRadius'), snapTo: 999 }, fixTo: 'radius/full' }),
-    F('spacing', 'Variant=Elevated', 'COMPONENT', 'Card', 'error', 'Padding 10 is off the scale (nearest step: 12, space/3)', 'Padding 10 fuera de escala (paso más cercano: 12, space/3)'),
-    F('text', 'Price', 'TEXT', 'Checkout / Order summary / Card / Content', 'warning', 'Inter Semi Bold 16 has no style (closest is Heading/Small: size 18, line height 24)', 'Inter Semi Bold 16 sin estilo (el más cercano es Heading/Small: tamaño 18, interlineado 24)'),
+    F('spacing', 'Variant=Elevated', 'COMPONENT', 'Card', 'error', 'Padding 10 is off the scale (nearest step: 8, space/2)', 'Padding 10 fuera de escala (paso más cercano: 8, space/2)', { choices: [step(2, 8), step(3, 12)] }),
+    F('text', 'Price', 'TEXT', 'Checkout / Order summary / Card / Content', 'warning', 'Inter Semi Bold 16 has no style (closest is Heading/Small: size 18, line height 24)', 'Inter Semi Bold 16 sin estilo (el más cercano es Heading/Small: tamaño 18, interlineado 24)',
+      { choices: [style('Heading/Small', ['size 18', 'line height 24'], ['tamaño 18', 'interlineado 24']), style('Body/Small', ['Regular', 'size 14', 'line height 20'], ['Regular', 'tamaño 14', 'interlineado 20'])] }),
     // Contraste: dentro de un componente, en cada modo del que dependen sus colores.
     F('contrast', 'Label', 'TEXT', 'Tag / Tone=Brand', 'error', 'Contrast 2.91:1 in Dark, minimum 4.5:1 for 14 px text on Tag (#2A2A3A) (also in Brand B · Dark)', 'Contraste 2.91:1 en Oscuro, mínimo 4.5:1 para 14 px sobre Tag (#2A2A3A) (también en Marca B · Oscuro)',
       P('Contrast 2.91:1, minimum 4.5:1 on #2A2A3A', 'Contraste 2.91:1, mínimo 4.5:1 sobre #2A2A3A', '14 px on Tag in Dark (also in Brand B · Dark)', '14 px sobre Tag en Oscuro (también en Marca B · Oscuro)')),

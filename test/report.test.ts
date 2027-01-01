@@ -37,6 +37,19 @@ test('de un valor en muchas capas se nombran unas pocas y se cuentan las demás,
   ]);
 });
 
+test('lo que tiene varias salidas dice que hay que elegir', () => {
+  const choices = [{ fix, to: 'space/2' }, { fix, to: 'gap/sm' }];
+  const list = [...times(3, (i) => f('Gap 8 sin token', `Fila ${i + 1}`, { choices })), f('Gap 6 fuera de escala', 'Card', { choices }), f('Gap 5 fuera de escala', 'Card')];
+  const lines = reportLines(list, 'es');
+  assert.deepEqual([lines[0], ...lines.slice(4)], [
+    '- [Aviso] Gap 8 sin token · 3 capas _(corrección a elegir)_',
+    '- [Aviso] Cards / Plant card / **Card**: Gap 6 fuera de escala _(corrección a elegir)_',
+    '- [Aviso] Cards / Plant card / **Card**: Gap 5 fuera de escala',
+    '',
+  ]);
+  assert.match(reportLines([f('Gap 6 is off the scale', 'Card', { choices })], 'en')[0], / _\(choose the fix\)_$/);
+});
+
 test('la misma capa en varias variantes es una fila, y sus capas cuentan todas en el valor', () => {
   const inSet = (variant: number, layerPath: string) => ({ variantOf: { setId: 's', setName: 'Forms/Button', variantId: `v${variant}`, variants: 36, layerPath } });
   const list = [

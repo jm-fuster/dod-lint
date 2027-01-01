@@ -108,7 +108,13 @@ function anchorTo(f: Finding, anchor: SceneNode, ctx: AuditContext): void {
   f.ignoreKey = keyAt(f.ignoreKey, anchor.id);
   f.anchored = true;
   f.componentId = ctx.componentOf(anchor)?.id;
+  unfixable(f);
+}
+
+/** Un hallazgo que solo se puede leer: se arregla en otro sitio. */
+function unfixable(f: Finding): void {
   delete f.fix;
+  delete f.choices;
 }
 
 function pageOf(node: BaseNode): PageNode | null {
@@ -505,7 +511,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
             if (__DEV__) console.warn(`[dod-lint] ${check.meta.id} falló en ${node.name}:`, e);
           }
           if (result && result.length) {
-            if (entry.inherited) for (const f of result) delete f.fix;
+            if (entry.inherited) result.forEach(unfixable);
             if (entry.anchor) for (const f of result) if (f.nodeId === node.id) anchorTo(f, entry.anchor, ctx);
             if (entry.placed && check.placed) {
               for (const f of result) f.ignoreKey = placedKeyOf(f.checkId, f.nodeId);
