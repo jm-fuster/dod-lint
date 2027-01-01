@@ -85,21 +85,76 @@ function withModes(target: any, modes: Record<string, string> = {}) {
   return target;
 }
 
-const variableById = (id: string) => state.variables.find((v) => v.id === id) ?? state.remote.get(id) ?? null;
+export const variableById = (id: string) => state.variables.find((v) => v.id === id) ?? state.remote.get(id) ?? null;
 
 const isAliasValue = (value: any) => value && typeof value === 'object' && value.type === 'VARIABLE_ALIAS';
 
+/** Lo que el simulado lee por su cuenta: en Figma lo hace Figma, y no cuenta como una lectura del plugin (ver `countReads`). */
+let inside = 0;
+function byFigma<T>(job: () => T): T {
+  inside++;
+  try {
+    return job();
+  } finally {
+    inside--;
+  }
+}
+
+/** Cuenta las lecturas que hace el plugin de unas propiedades de una capa o de una variable. */
+export function countReads(target: any, keys: string[]): Record<string, number> {
+  const reads: Record<string, number> = {};
+  for (const key of keys) {
+    let value = target[key];
+    Object.defineProperty(target, key, {
+      get: () => {
+        if (!inside) reads[key] = (reads[key] ?? 0) + 1;
+        return value;
+      },
+      set: (v) => {
+        value = v;
+      },
+      configurable: true,
+    });
+  }
+  return reads;
+}
+
+/** El modo que fija para una colección la capa o su ancestro más cercano, la página incluida. */
+function pinnedMode(node: any, collectionId: string): string | undefined {
+  for (let n = bareOf(node); n; n = bareOf(n.parent)) if (n.explicitVariableModes?.[collectionId]) return n.explicitVariableModes[collectionId];
+  return undefined;
+}
+/** El modo en que una capa resuelve una variable: el fijado o, si no, el de por defecto de su colección. */
+const modeFor = (v: any, node: any): string =>
+  pinnedMode(node, v.variableCollectionId) ?? state.collections.find((c) => c.id === v.variableCollectionId)?.defaultModeId ?? Object.keys(v.valuesByMode)[0];
+
 /**
- * Valor de una variable para una capa: el modo de cada colección sale del nodo o, si no, el de por defecto. Un
- * color compuesto sale ya aplanado, con la opacidad (de 0 a 100) en el alfa, como en Figma (medido en Burger
- * King el 30-09-2026).
+ * Lo que da Figma en `resolvedVariableModes`: el modo de las colecciones a las que llegan las variables de una capa y de lo
+ * que lleva dentro, y de ninguna más. Una capa sin variables no dice ninguno, aunque su pantalla esté en oscuro (medido el
+ * 01-01-2027).
+ */
+function usedModes(node: any): Record<string, string> {
+  const modes: Record<string, string> = {};
+  const visit = (value: any, layer: any) => {
+    if (!value || typeof value !== 'object') return;
+    if (!isAliasValue(value)) return Object.values(value).forEach((inner) => visit(inner, layer));
+    const v = variableById(value.id);
+    if (!v) return;
+    modes[v.variableCollectionId] = modeFor(v, node);
+    visit(v.valuesByMode[modeFor(v, layer)], layer);
+  };
+  for (const n of [node, ...descendants(node)]) for (const key of ['boundVariables', 'fills', 'strokes', 'effects']) visit(bareOf(n)[key], n);
+  return modes;
+}
+
+/**
+ * Valor de una variable para una capa, en los modos que fijan ella y sus ancestros. Un color compuesto sale ya aplanado,
+ * con la opacidad (de 0 a 100) en el alfa, como en Figma (medido en Burger King el 30-09-2026).
  */
 export function resolve(v: any, node: any): { value: unknown; resolvedType: string } {
   let cur = v;
   for (let i = 0; i < 20 && cur; i++) {
-    const coll = state.collections.find((c) => c.id === cur.variableCollectionId);
-    const modeId = node?.resolvedVariableModes?.[cur.variableCollectionId] ?? coll?.defaultModeId ?? Object.keys(cur.valuesByMode)[0];
-    const value = cur.valuesByMode[modeId];
+    const value = cur.valuesByMode[modeFor(cur, node)];
     if (isAliasValue(value)) {
       cur = variableById(value.id);
       continue;
@@ -131,7 +186,7 @@ function makeVariable(id: string, name: string, collectionId: string, type: 'COL
   return {
     id, name, variableCollectionId: collectionId, resolvedType: type, valuesByMode, scopes,
     resolveForConsumer(node: any) {
-      return resolve(this, node);
+      return byFigma(() => resolve(this, node));
     },
   };
 }
@@ -233,7 +288,7 @@ function descendants(n: any, enter: (n: any) => boolean = () => true): any[] {
 export function node(type: string, props: Record<string, any> = {}, children: any[] = []): any {
   const n: any = {
     type, id: `n:${++counter}`, name: type, visible: true, locked: false, parent: null, opacity: 1,
-    boundVariables: {}, resolvedVariableModes: {}, fills: [], strokes: [], fillStyleId: '', strokeStyleId: '', effects: [], effectStyleId: '',
+    boundVariables: {}, fills: [], strokes: [], fillStyleId: '', strokeStyleId: '', effects: [], effectStyleId: '',
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 48 }, width: 100, height: 48,
   };
   if (FRAMES.has(type)) {
@@ -251,7 +306,10 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   }
   if (type === 'INSTANCE') Object.assign(n, { overrides: [], componentProperties: {} });
   withModes(n);
+  // Una prueba puede decir a mano qué colecciones se usan dentro, sin montarlas.
+  Object.defineProperty(n, 'resolvedVariableModes', { enumerable: true, configurable: true, writable: true, value: undefined });
   Object.assign(n, props);
+  if (!props.resolvedVariableModes) Object.defineProperty(n, 'resolvedVariableModes', { enumerable: true, configurable: true, get: () => byFigma(() => usedModes(n)) });
   const given = new Proxy(n, {
     get(target, key) {
       if (typeof key === 'string' && key !== 'id' && key !== 'type' && skipped(target)) {

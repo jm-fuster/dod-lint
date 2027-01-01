@@ -105,7 +105,7 @@ test('un estilo con variables coincide si en el modo de la capa vale lo mismo', 
   );
   // Los números del estilo son los de cuando se creó: manda la variable.
   addEffectStyle('S1', 'elevation/sm', [shadow(0, 1, 12, ink(0.9), { boundVariables: { color: alias('VC'), offsetY: alias('VY') } })]);
-  place([card([shadow(0, 4, 12, ink(0.1))]), card([shadow(0, 4, 12, ink(0.1))], { resolvedVariableModes: { CM: 'dark' } })]);
+  place([card([shadow(0, 4, 12, ink(0.1))]), card([shadow(0, 4, 12, ink(0.1))], { explicitVariableModes: { CM: 'dark' } })]);
   assert.deepEqual((await run()).map((f) => f.fixTo), ['elevation/sm', undefined]);
 });
 

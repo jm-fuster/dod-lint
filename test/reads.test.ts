@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WHITE, alias, audit, collection, color, context, float, library, node, page, place, reset, settings, solid, useVariables } from './figma';
+import { WHITE, alias, audit, collection, color, context, countReads, float, library, node, page, place, reset, settings, solid, useVariables } from './figma';
 import { runAudit } from '../src/audit';
 import { ALL_CHECKS } from '../src/settings';
 import type { Settings } from '../src/types';
@@ -9,46 +9,10 @@ import type { Settings } from '../src/types';
 // 255 µs los rellenos de una capa, 130 µs sus variables enlazadas, 35-65 µs cada campo de una variable).
 // Varias reglas miran lo mismo, así que la auditoría lo lee una vez y lo comparte.
 
-/** Mientras el simulado resuelve una variable, sus lecturas no cuentan: en Figma lo hace el propio Figma. */
-let resolving = false;
-function quietResolve(vars: any[]) {
-  for (const v of vars) {
-    const resolve = v.resolveForConsumer.bind(v);
-    v.resolveForConsumer = (n: any) => {
-      resolving = true;
-      try {
-        return resolve(n);
-      } finally {
-        resolving = false;
-      }
-    };
-  }
-}
-
-/** Cuenta las lecturas de unas propiedades de un objeto del simulado. */
-function countReads(target: any, keys: string[]): Record<string, number> {
-  const reads: Record<string, number> = {};
-  for (const key of keys) {
-    let value = target[key];
-    Object.defineProperty(target, key, {
-      get: () => {
-        if (!resolving) reads[key] = (reads[key] ?? 0) + 1;
-        return value;
-      },
-      set: (v) => {
-        value = v;
-      },
-      configurable: true,
-    });
-  }
-  return reads;
-}
-
 test('las reglas comparten lo leído de cada capa: rellenos, trazos, estilos, variables enlazadas, nombre', async () => {
   reset();
   const surface = color('surface', 'surface/default', 'C3', { value: WHITE });
   useVariables([collection('C3', 'Semantic')], [surface]);
-  quietResolve([surface]);
   const text = node('TEXT', { id: '3:2', name: 'Label', fills: [solid(WHITE)] });
   const frame = node('FRAME', { id: '3:1', name: 'Card', fills: [solid(WHITE)], layoutMode: 'VERTICAL', paddingLeft: 12 }, [text]);
   place([frame]);
@@ -69,7 +33,6 @@ test('de cada variable se lee una vez su colección, sus valores, sus ámbitos y
   const semantic = [0, 1, 2, 3].map((i) => color(`s${i}`, `surface/${i}`, 'S', { light: alias(i === 0 ? 'blue' : 'other'), dark: alias('blue') }));
   const grey = color('other', 'grey/100', 'P', { value: WHITE });
   useVariables([prims, sem], [blue, grey, ...semantic]);
-  quietResolve([blue, grey, ...semantic]);
   // Varias capas enlazadas a la primitiva: cada una busca a qué semántica pasarse.
   place([0, 1, 2].map((i) => node('FRAME', { id: `4:${i}`, name: `Caja ${i}`, fills: [solid(WHITE, { boundVariables: { color: alias('blue') } })] })));
   const reads = semantic.map((v) => countReads(v, ['variableCollectionId', 'valuesByMode', 'scopes', 'name']));

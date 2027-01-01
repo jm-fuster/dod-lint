@@ -89,7 +89,7 @@ const primitives = () => [
 ];
 /** Una forma con el relleno enlazado a una primitiva, en unos modos. */
 const boundTo = (primitiveId: string, c: Color, modes: Record<string, string>, extra: Record<string, unknown> = {}) =>
-  node('RECTANGLE', { fills: [solid(c, { boundVariables: { color: alias(primitiveId) } })], resolvedVariableModes: modes, ...extra });
+  node('RECTANGLE', { fills: [solid(c, { boundVariables: { color: alias(primitiveId) } })], explicitVariableModes: modes, ...extra });
 
 /** Como FlySplit: la semántica (claro/oscuro) elige entre variables de la capa de rol, que apuntan a primitivas. */
 function chained() {
@@ -119,7 +119,7 @@ test('si en este modo ninguna semántica da ese color, no hay corrección', asyn
 
 test('un color escrito a mano tampoco se enlaza a la variable de rol, que no cambiaría con el tema', async () => {
   chained();
-  const typed = (modes: Record<string, string>) => node('RECTANGLE', { fills: [solid(BLUE)], resolvedVariableModes: modes });
+  const typed = (modes: Record<string, string>) => node('RECTANGLE', { fills: [solid(BLUE)], explicitVariableModes: modes });
   assert.deepEqual(await run(colorCheck, typed({ C2: 'piloto', C3: 'light' })), [{ msg: 'Relleno #0000FF sin token (coincide con color/brand)', fix: 'color/brand' }]);
   // En oscuro, lo que vale brand/light no lo da ninguna semántica.
   assert.deepEqual(await run(colorCheck, typed({ C2: 'piloto', C3: 'dark' })), [{ msg: 'Relleno #0000FF sin token', fix: undefined }]);

@@ -123,12 +123,11 @@ test('el texto de una instancia se resuelve en el modo de donde está colocada',
   reset();
   useVariables([collection('C3', 'Semantic', ['light', 'dark'])], [color('textPrimary', 'text/primary', 'C3', { light: INK, dark: WHITE })]);
   const main = button(INK, { fills: [solid(INK, { boundVariables: { color: alias('textPrimary') } })] });
-  // En Figma el modo lo hereda el texto del frame; en el simulado se pone en el propio texto. Cada frame lo fija,
-  // así que no se revisa en el otro.
-  const label = (mode: string) => ({ fills: [solid(INK, { boundVariables: { color: alias('textPrimary') } })], resolvedVariableModes: { C3: mode } });
+  const label = { fills: [solid(INK, { boundVariables: { color: alias('textPrimary') } })] };
+  // Cada frame fija el suyo, así que no se revisa en el otro.
   place([
-    node('FRAME', { id: '7:0', name: 'Claro', fills: [solid(WHITE)], explicitVariableModes: { C3: 'light' } }, [instanceOf(main, '7:1', label('light'))]),
-    node('FRAME', { id: '8:0', name: 'Oscuro', fills: [solid(WHITE)], explicitVariableModes: { C3: 'dark' } }, [instanceOf(main, '8:1', label('dark'))]),
+    node('FRAME', { id: '7:0', name: 'Claro', fills: [solid(WHITE)], explicitVariableModes: { C3: 'light' } }, [instanceOf(main, '7:1', label)]),
+    node('FRAME', { id: '8:0', name: 'Oscuro', fills: [solid(WHITE)], explicitVariableModes: { C3: 'dark' } }, [instanceOf(main, '8:1', label)]),
   ]);
   assert.deepEqual(contrast((await audit()).findings), [['I8:1;6:2', 'Oscuro / Button', 'Texto del mismo color que el fondo (sobre Oscuro)']]);
 });

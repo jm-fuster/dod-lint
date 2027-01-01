@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WHITE, alias, audit, collection, color, library, node, place, reset, solid, useVariables } from './figma';
+import { WHITE, alias, audit, collection, color, countReads, library, node, place, reset, solid, useVariables } from './figma';
 import type { Color } from './figma';
 import { recheckTargets } from '../src/recheck';
 import { writeIgnored } from '../src/ignore';
@@ -254,8 +254,7 @@ test('una capa con otros hallazgos se vuelve a revisar entera, aunque uno salga 
 test('de un icono que ya se ve no se lee el trazo', async () => {
   reset();
   const shape = vector(INK);
-  let reads = 0;
-  Object.defineProperty(shape, 'strokes', { get: () => (reads++, []) });
+  const reads = countReads(shape, ['strokes']);
   await run([node('FRAME', { name: 'Card', ...box(320, 200), fills: [solid(WHITE)] }, [node('INSTANCE', { name: 'icon', ...box(24) }, [shape])])]);
-  assert.equal(reads, 0);
+  assert.deepEqual(reads, {});
 });

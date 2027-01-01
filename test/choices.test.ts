@@ -69,7 +69,7 @@ test('un paso que solo existe en otro modo se salta: en el de la capa no hay var
     float('sm', 'space/sm', 'S', { compact: 8, comfortable: 12 }, ['GAP']),
     float('md', 'space/md', 'S', { compact: 16, comfortable: 24 }, ['GAP']),
   ]);
-  const found = await run('spacing', [box({ paddingLeft: 11 }), box({ paddingLeft: 11, resolvedVariableModes: { S: 'comfortable' } }), box({ paddingLeft: 12 })]);
+  const found = await run('spacing', [box({ paddingLeft: 11 }), box({ paddingLeft: 11, explicitVariableModes: { S: 'comfortable' } }), box({ paddingLeft: 12 })]);
   assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
     ['Padding 11 fuera de escala (paso más cercano: 12)', ['space/sm · 8', 'space/md · 16']],
     ['Padding 11 fuera de escala (paso más cercano: 12, space/sm)', ['space/sm · 12']],
@@ -200,7 +200,7 @@ test('el parecido se busca en el modo de la capa, y también si lo que coincide 
     color('icon/default', 'icon/default', 'C', { light: grey('1C'), dark: grey('1C') }, ['SHAPE_FILL']),
   ]);
   const text = (fill: Color, props: Record<string, unknown> = {}) => node('TEXT', { name: 'Label', fills: [solid(fill)], ...props });
-  const found = await run('color', [text(grey('1C')), text(grey('E8'), { resolvedVariableModes: { C: 'dark' } }), text(grey('E8'))]);
+  const found = await run('color', [text(grey('1C')), text(grey('E8'), { explicitVariableModes: { C: 'dark' } }), text(grey('E8'))]);
   assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
     ['Relleno #1C1C1C sin token (icon/default coincide, pero su ámbito no cubre los rellenos de texto)', ['text/primary · #2E2E2E']],
     ['Relleno #E8E8E8 sin token (el más cercano es text/primary: #F0F0F0)', ['text/primary · #F0F0F0']],

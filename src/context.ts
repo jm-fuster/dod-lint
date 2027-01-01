@@ -313,7 +313,7 @@ export class AuditContext {
   private props = new Map<string, unknown>();
   private parentMemo = new Map<string, BaseNode | null>();
   private pathMemo = new Map<string, string>();
-  private modesMemo = new Map<string, Record<string, string>>();
+  private usedMemo = new Map<string, Record<string, string>>();
   private defaultModes = new Map<string, string | null>();
   private scaleByKind = new Map<FloatKind, Set<number>>();
   /** Valores numéricos de cada variable FLOAT en todos sus modos, con los alias ya seguidos. */
@@ -349,7 +349,7 @@ export class AuditContext {
   /** Lo que cada instancia marca como sobrescrito, por capa, leído una vez por auditoría. */
   private overridesMemo = new Map<string, Map<string, readonly string[]>>();
   // Para revisar el color en otros modos (ver `modeAxes` y `resolveColorIn`).
-  private pinnedMemo = new Map<string, Set<string>>();
+  private pinnedMemo = new Map<string, Readonly<Record<string, string>>>();
   private reachMemo = new Map<string, Set<string>>();
   private collModesMemo = new Map<string, ModeAxis['modes']>();
   private inMemo = new Map<string, RGBA | null>();
@@ -414,7 +414,7 @@ export class AuditContext {
     if (opts.libraries !== false) {
       const local = new Set(this.collections.map((c) => c.id));
       const used = new Set<string>();
-      for (const node of opts.scan ?? []) for (const id of Object.keys(this.modesOf(node))) if (!local.has(id)) used.add(id);
+      for (const node of opts.scan ?? []) for (const id of Object.keys(this.usedModes(node))) if (!local.has(id)) used.add(id);
       // De un kit, solo los tipos que el archivo y sus bibliotecas no tienen (ver `fromKit`).
       const missing = (fromLibraries: readonly Variable[]) => {
         const mine = [...this.localVars, ...fromLibraries];
@@ -690,26 +690,28 @@ export class AuditContext {
   }
 
   /**
-   * Modos con los que un nodo resuelve cada colección, leídos una vez por auditoría. Figma los calcula en
-   * cada lectura, y la regla de primitivas los consulta una vez por variable semántica.
+   * Modos con los que un nodo resuelve las colecciones que usan él y lo que lleva dentro, leídos una vez por auditoría.
+   * Figma los calcula en cada lectura, y la regla de primitivas los consulta una vez por variable semántica. De las demás
+   * colecciones no dice nada: en una pantalla puesta en oscuro, un texto con el color escrito a mano no da ningún modo
+   * (medido el 01-01-2027). Para eso están los que fijan sus ancestros (`pinnedModes`).
    */
-  private modesOf(node: SceneNode): Record<string, string> {
-    let modes = this.modesMemo.get(node.id);
+  private usedModes(node: SceneNode): Record<string, string> {
+    let modes = this.usedMemo.get(node.id);
     if (!modes) {
       try {
         modes = (node as NodeWithModes).resolvedVariableModes ?? {};
       } catch {
         modes = {};
       }
-      this.modesMemo.set(node.id, modes);
+      this.usedMemo.set(node.id, modes);
     }
     return modes;
   }
 
   /** Modo con el que un nodo resuelve una colección: explícito en un ancestro o el modo por defecto. */
   modeIdFor(node: SceneNode, collectionId: string): string | null {
-    const resolved = this.modesOf(node);
-    if (resolved[collectionId]) return resolved[collectionId];
+    const known = this.usedModes(node)[collectionId] ?? this.pinnedModes(node)[collectionId];
+    if (known) return known;
     // El modo por defecto, leído una vez por colección: también cruza al hilo de Figma, y se pide por variable.
     let mode = this.defaultModes.get(collectionId);
     if (mode === undefined) {
@@ -721,12 +723,14 @@ export class AuditContext {
 
   /**
    * Firma completa de modos del nodo. Una variable puede resolver a valores distintos según el modo
-   * de CUALQUIER colección de su cadena de alias, así que la caché no puede mirar solo la suya.
+   * de CUALQUIER colección de su cadena de alias, así que la caché no puede mirar solo la suya. Con solo las que usa la
+   * capa, las escritas a mano compartían firma en claro y en oscuro: a las de oscuro se les proponía la variable que vale
+   * eso en claro, y al corregirlas todas a la vez cambiaban de color.
    */
   modeSignature(node: SceneNode): string {
     const cached = this.sigMemo.get(node.id);
     if (cached !== undefined) return cached;
-    const modes = this.modesOf(node);
+    const modes: Record<string, string> = { ...this.pinnedModes(node), ...this.usedModes(node) };
     const sig = Object.keys(modes)
       .sort()
       .map((k) => `${k}=${modes[k]}`)
@@ -798,21 +802,22 @@ export class AuditContext {
   // ---------- Otros modos ----------
 
   /**
-   * Colecciones cuyo modo fija la propia capa o un ancestro, la página incluida. Ese modo es una decisión de
-   * quien diseña (una pantalla puesta en oscuro), así que al revisar otros modos se respeta.
+   * El modo de cada colección que fija la propia capa o su ancestro más cercano, la página incluida. Es una decisión de
+   * quien diseña (una pantalla puesta en oscuro), así que al revisar otros modos se respeta. Una capa de instancia ya trae
+   * el que fija su componente (medido el 01-01-2027).
    */
-  pinnedCollections(node: BaseNode): ReadonlySet<string> {
+  private pinnedModes(node: BaseNode): Readonly<Record<string, string>> {
     let pinned = this.pinnedMemo.get(node.id);
     if (pinned) return pinned;
     const parent = node.type === 'PAGE' || node.type === 'DOCUMENT' ? null : this.parentOf(node);
-    pinned = new Set(parent ? this.pinnedCollections(parent) : []);
+    pinned = parent ? this.pinnedModes(parent) : {};
     let explicit: Record<string, string> | undefined;
     try {
       explicit = this.prop<Record<string, string> | undefined>(node, 'explicitVariableModes');
     } catch {
       explicit = undefined;
     }
-    for (const id of Object.keys(explicit ?? {})) pinned.add(id);
+    if (explicit && Object.keys(explicit).length) pinned = { ...pinned, ...explicit };
     this.pinnedMemo.set(node.id, pinned);
     return pinned;
   }
@@ -824,7 +829,7 @@ export class AuditContext {
   modeKey(node: SceneNode): string {
     let key = this.modeKeyMemo.get(node.id);
     if (key === undefined) {
-      key = `${this.modeSignature(node)}/${[...this.pinnedCollections(node)].sort().join(',')}`;
+      key = `${this.modeSignature(node)}/${Object.keys(this.pinnedModes(node)).sort().join(',')}`;
       this.modeKeyMemo.set(node.id, key);
     }
     return key;
@@ -865,10 +870,10 @@ export class AuditContext {
   async modeAxes(node: SceneNode, vars: readonly Variable[]): Promise<ModeAxis[]> {
     const ids = new Set<string>();
     for (const v of vars) for (const id of await this.reachOf(v)) ids.add(id);
-    const pinned = this.pinnedCollections(node);
+    const pinned = this.pinnedModes(node);
     const axes: ModeAxis[] = [];
     for (const id of ids) {
-      if (pinned.has(id)) continue;
+      if (id in pinned) continue;
       const modes = await this.modesOfCollection(id);
       if (modes.length > 1) axes.push({ collectionId: id, modes });
     }
@@ -888,9 +893,9 @@ export class AuditContext {
    */
   resolveColorIn(v: Variable, node: SceneNode, modes: Readonly<Record<string, string>>): RGBA | null {
     if (!this.manualMatches(v, node)) return null;
-    const pinned = this.pinnedCollections(node);
+    const pinned = this.pinnedModes(node);
     const effective: Record<string, string> = {};
-    for (const [id, mode] of Object.entries(modes)) if (!pinned.has(id)) effective[id] = mode;
+    for (const [id, mode] of Object.entries(modes)) if (!(id in pinned)) effective[id] = mode;
     const key = `${v.id}:${this.modeSignature(node)}:${Object.keys(effective).sort().map((k) => `${k}=${effective[k]}`).join('|')}`;
     if (this.inMemo.has(key)) return this.inMemo.get(key)!;
     const out = this.manualColor(v, node, effective, 0);

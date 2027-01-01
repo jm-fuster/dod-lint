@@ -2,7 +2,7 @@
 // auditoría nueva, y «Deshacer», devolver la de antes. Con más vueltas: SEEDS=20 STEPS=20 node scripts/test.mjs walk
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WHITE, addEffectStyle, addTextStyle, alias, collection, color, float, node, reset, shadow, solid, useVariables } from './figma';
+import { WHITE, addEffectStyle, addTextStyle, alias, collection, color, float, node, reset, resolve, shadow, solid, useVariables, variableById } from './figma';
 import type { Color } from './figma';
 import { $$, ABOUT, FIELDS, action, audit, click, clean, everyLayer, grey, hugging, inFile, inPanel, label, open, screen, sent, settle, text, undo, undoLate, update } from './ui';
 
@@ -31,7 +31,7 @@ function instance(id: string, main: any, own: Record<string, Record<string, unkn
   return node('INSTANCE', { name: main.parent?.name ?? main.name, ...valuesOf(main), id, main, overrides, ...own[main.id] }, main.children.map(copy));
 }
 
-/** Un botón con variantes, una tarjeta con un slot, un campo, una barra con botones dentro y una pantalla que lo usa todo. */
+/** Un botón con variantes, una tarjeta con un slot, un campo, una barra con botones dentro y una pantalla que lo usa todo, con una parte en oscuro. */
 async function file() {
   reset();
   const theme = (scope: string, values: Record<string, [string, string]>) =>
@@ -80,6 +80,14 @@ async function file() {
     words('4:4', 'Nota', '8E'),
   ]);
   const panel = node('FRAME', { id: '9:9', name: 'Panel', layoutMode: 'VERTICAL', itemSpacing: 7, ...filled('F0'), ...corners(9) }, [words('9:10', 'Texto', '8E'), words('9:11', 'Otro', '5C')]);
+  // Con los mismos grises que fuera, que aquí son de otras variables o de ninguna.
+  const night = node('FRAME', { id: '9:30', name: 'Noche', layoutMode: 'VERTICAL', explicitVariableModes: { C: 'Dark' }, ...filled('1E') }, [
+    words('9:31', 'Precio', 'B0'),
+    words('9:32', 'Fecha', '5C'),
+    words('9:33', 'Letra pequeña', '8A'),
+    icon('9:34', 'icon/star', 'D0'),
+    instance('9:36', variants[0]),
+  ]);
   await open([
     button,
     card,
@@ -99,6 +107,7 @@ async function file() {
         words('9:8', 'Pie', '8A'),
         panel,
         icon('9:12', 'icon/search', '99'),
+        night,
       ],
       { id: '9:1', layoutMode: 'VERTICAL', itemSpacing: 10, paddingLeft: 24 },
     ),
@@ -113,6 +122,9 @@ function newBackground(from: number): boolean {
   const fixed = sent('fixed').slice(from).flatMap((msg) => msg.fixed);
   return fixed.some(({ nodeId, fix }) => fix.kind === 'bind-color' && fix.target === 'fills' && !['TEXT', 'VECTOR'].includes(layers.get(nodeId)?.type));
 }
+/** Los colores que se ven en cada capa, con sus variables ya resueltas. */
+const drawn = () =>
+  new Map(everyLayer().map((n) => [n.id, JSON.stringify([n.fills, n.strokes].map((paints) => paints.map((p: any) => (p.boundVariables?.color ? resolve(variableById(p.boundVariables.color.id), n).value : { ...p.color, a: 1 }))))]));
 /** Lo que eso puede dejar atrás: los contrastes y, con ellos, las reglas que cumple cada componente. */
 const onTop = (row: string) => row.startsWith('Contraste') || !row.includes(' § ');
 
@@ -140,7 +152,7 @@ test('tras cualquier acción, la lista dice lo mismo que una auditoría nueva', 
       const kinds = (Object.keys(weights) as Array<keyof typeof weights>).filter((kind) => buttons[kind].length || (kind === 'late' && done));
       if (!kinds.length) break;
       const kind = one(kinds.flatMap((k) => Array<keyof typeof weights>(weights[k]).fill(k)));
-      const [list, fixes] = [inPanel(), sent('fixed').length];
+      const [list, fixes, look] = [inPanel(), sent('fixed').length, drawn()];
       if (kind === 'undo') await undo();
       else if (kind === 'update') await update();
       else if (kind === 'late') {
@@ -162,6 +174,9 @@ test('tras cualquier acción, la lista dice lo mismo que una auditoría nueva', 
       const why = `vuelta ${seed}, tras: ${trail.slice(-3).join(' | ')}`;
       const now = inPanel();
       if (kind === 'undo') assert.deepEqual(now, before, why);
+      // Lo que se corrige solo es lo que vale lo mismo: la capa se sigue viendo igual.
+      const seen = drawn();
+      if (kind === 'fix' || kind === 'all') for (const { nodeId } of sent('fixed').slice(fixes).flatMap((msg) => msg.fixed)) assert.equal(seen.get(nodeId), look.get(nodeId), `${why}, en ${nodeId}`);
       assert.equal(text('.notice'), '', why);
       if (kind === 'undo' || kind === 'late') done--;
       else if (sent('fixed').length > fixes) done++;

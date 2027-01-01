@@ -206,8 +206,8 @@ test('un estilo con variables coincide si en el modo de la capa vale lo mismo, t
   // La tipografía del estilo es la del modo por defecto: manda la variable.
   const boundVariables = { fontSize: alias('VS'), fontWeight: alias('VW'), fontFamily: alias('VF'), lineHeight: alias('VL') };
   addTextStyle('Body', 'Body', inter('Regular', 14, 20, { boundVariables }));
-  const bold = text(inter('Bold', 16, 24, { resolvedVariableModes: { CM: 'bold' } }));
-  put(text(inter('Regular', 14, 20)), text(inter('Bold', 16, 24)), bold, text(inter('Medium', 14, 20)), text(inter('Bold Italic', 16, 24, { resolvedVariableModes: { CM: 'bold' } })));
+  const bold = text(inter('Bold', 16, 24, { explicitVariableModes: { CM: 'bold' } }));
+  put(text(inter('Regular', 14, 20)), text(inter('Bold', 16, 24)), bold, text(inter('Medium', 14, 20)), text(inter('Bold Italic', 16, 24, { explicitVariableModes: { CM: 'bold' } })));
   const found = await run();
   assert.deepEqual(found.map((f) => f.message.slice(f.message.lastIndexOf('('))), [
     '(coincide con Body)',
@@ -302,7 +302,7 @@ test('con la fuente del estilo en una variable, se carga también la del modo de
   reset();
   useVariables([collection('CM', 'Brand', ['base', 'otra'])], [string('VF', 'title/style', 'CM', { base: 'Semi Bold', otra: 'Bold' }, ['FONT_STYLE'])]);
   addTextStyle('Title', 'Title', inter('Semi Bold', 16, 24, { boundVariables: { fontStyle: alias('VF') } }));
-  const layer = text(inter('Regular', 16, 24, { resolvedVariableModes: { CM: 'otra' } }));
+  const layer = text(inter('Regular', 16, 24, { explicitVariableModes: { CM: 'otra' } }));
   put(layer);
   const [found] = await run();
   assert.equal(found.message, 'Inter Regular 16 sin estilo (el más cercano es Title: Bold)');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WHITE, addCollection, addDeleted, addRemote, alias, audit, collection, color, library, node, place, reset, solid, useVariables } from './figma';
+import { WHITE, addCollection, addDeleted, addRemote, alias, audit, collection, color, countReads, library, node, place, reset, solid, useVariables } from './figma';
 import { ALL_CHECKS } from '../src/settings';
 import type { Finding, Settings } from '../src/types';
 
@@ -9,25 +9,6 @@ import type { Finding, Settings } from '../src/types';
 const broken = (fs: Finding[]) => fs.filter((f) => f.checkId === 'broken').map((f) => [f.nodeId, f.message]);
 /** Un relleno blanco enlazado a una variable que ya no existe. */
 const goneFill = () => [solid(WHITE, { boundVariables: { color: alias('gone') } })];
-
-/** Cuenta las lecturas de unas propiedades de una capa del simulado. */
-function countReads(target: any, keys: string[]): Record<string, number> {
-  const reads: Record<string, number> = {};
-  for (const key of keys) {
-    let value = target[key];
-    Object.defineProperty(target, key, {
-      get: () => {
-        reads[key] = (reads[key] ?? 0) + 1;
-        return value;
-      },
-      set: (v) => {
-        value = v;
-      },
-      configurable: true,
-    });
-  }
-  return reads;
-}
 
 test('la instancia de un componente del archivo no repite lo roto que hereda: se avisa en el componente', async () => {
   reset();
