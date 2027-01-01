@@ -298,6 +298,35 @@ export const KIND_NAME: Record<FloatKind, RegExp> = {
   radius: /radius|radio|corner|round|esquina|rayon|arrondi|raio|raggio|arredond|arrotond|rundung/,
 };
 
+/** Qué se pinta con un color. */
+export type ColorPart = 'text' | 'icon' | 'border' | 'surface';
+
+/** Lo que dice para qué es una variable de color. Faltan a propósito palabras que valen para varias cosas: «fill», «label», «layer». */
+const PART_NAME: Record<ColorPart, RegExp> = {
+  text: wordsRe('text|texto|texte|testo', true),
+  icon: wordsRe('icon|glyph|icono|icone|icona', true),
+  border: wordsRe(
+    'border|stroke|outline|divider|separator|borde|trazo|contorno|separador|bordure|contour|separateur|rahmen|kontur|trennlinie|borda|bordo|separatore',
+    true,
+  ),
+  surface: wordsRe('bg|background|surface|canvas|container|fondo|superficie|fond|hintergrund|flache|fundo|sfondo', true),
+};
+/** Lo que va encima de un fondo, sea texto o icono. */
+const FOREGROUND = wordsRe('fg|foreground|content|contenido');
+/** «On Surface», «on-brand»: para lo que va encima de ese fondo, no para el fondo. En «switch/on/bg» es un estado. */
+const ON = /(?:^|[^a-z0-9])on[\s_-]+[a-z0-9]+/g;
+/** «icon-button/bg» es de un botón, y «text field/border», de un campo. */
+const CONTROL = /(?:^|[^a-z0-9])(?:icon|text)[\s_-]*(?:button|btn|field|area|input|box|link)(?![a-z0-9])/g;
+
+/** Para qué es una variable de color según su nombre: nada si no lo dice, como «brand/primary». */
+export function partsOf(name: string): ReadonlySet<ColorPart> {
+  // También con el número pegado: «colorNeutralStroke1», «bg2».
+  const plain = fold(splitWords(name)).replace(/([a-z])(?=\d)/g, '$1 ').replace(CONTROL, ' ');
+  const rest = plain.replace(ON, ' ');
+  const parts = (Object.keys(PART_NAME) as ColorPart[]).filter((part) => PART_NAME[part].test(rest));
+  return new Set(parts.length || (rest === plain && !FOREGROUND.test(rest)) ? parts : ['text', 'icon']);
+}
+
 const NOT_SIZE =
   'font|fuente|police|schrift|caratter|tipo|typo|text|testo|letter|letra|lettre|paragraph|parrafo|paragrafo|absatz|opac|deckkraft|' +
   'weight|peso|graisse|gewicht|durat|durac|duree|dauer|z-?index|elevation|elevac|elevaz|icon|stroke|trazo|tratto|line|linha|ligne|linie|zeile';

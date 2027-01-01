@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deltaE, toLab } from '../src/colordiff';
+import { deltaE, tintDiff, toLab } from '../src/colordiff';
 import type { Lab } from '../src/colordiff';
 
 const hex = (code: string) => toLab({ r: parseInt(code.slice(0, 2), 16) / 255, g: parseInt(code.slice(2, 4), 16) / 255, b: parseInt(code.slice(4), 16) / 255 });
@@ -30,4 +30,13 @@ test('de un color sRGB: el blanco y el negro son los extremos, y uno consigo mis
   assert.equal(deltaE(hex('2A5C9D'), hex('2A5C9D')), 0);
   // El negro se parece más a un casi negro que un rojo a un ámbar, que en OKLab no pasa.
   assert.ok(deltaE(hex('000000'), hex('151515')) < deltaE(hex('E83E3E'), hex('C98D25')));
+});
+
+test('dos colores son del mismo tono aunque uno sea mucho más oscuro, y un gris no es de ninguno', () => {
+  const tint = (a: string, b: string) => tintDiff(hex(a), hex(b));
+  assert.ok(tint('A1A1A1', '000000') < 0.01, 'dos grises');
+  assert.ok(tint('B53030', '6B1D1D') < 10, 'dos rojos');
+  assert.ok(tint('8FB4E0', '2A5C9D') < 10, 'dos azules');
+  assert.ok(tint('A1A1A1', '367C39') > 10, 'un gris y un verde');
+  assert.ok(tint('367C39', '2A5C9D') > 10, 'un verde y un azul');
 });

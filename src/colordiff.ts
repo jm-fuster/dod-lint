@@ -22,6 +22,9 @@ const chromaWeight = (c: number) => Math.sqrt(c ** 7 / (c ** 7 + 25 ** 7));
 /** El tono de un color, en grados. Un gris no tiene, y cuenta como 0. */
 const hue = (a: number, b: number) => (a || b ? (Math.atan2(b, a) / RAD + 360) % 360 : 0);
 
+/** Lo que se distinguen dos colores sin contar su claridad: a partir de 10, son de otro tono. */
+export const tintDiff = (a: Lab, b: Lab): number => deltaE(a, [a[0], b[1], b[2]]);
+
 /** La diferencia CIEDE2000 entre dos colores, con los pesos de referencia. */
 export function deltaE([l1, a1, b1]: Lab, [l2, a2, b2]: Lab): number {
   const stretch = 1 + 0.5 * (1 - chromaWeight((Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2));

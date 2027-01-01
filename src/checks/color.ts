@@ -1,9 +1,10 @@
 import type { Check } from './index';
 import type { Finding, FixHint } from '../types';
 import { AuditContext, OVERRIDE_NOTE, RGBA, colorEq, toHex } from '../context';
-import type { ColorUse, NearColor } from '../context';
+import type { ColorScope, ColorUse, NearColor } from '../context';
 import { listOf } from '../i18n';
 import type { Text } from '../i18n';
+import type { ColorPart } from '../names';
 
 export type PaintTarget = 'fills' | 'strokes';
 
@@ -45,27 +46,67 @@ export function styleIdOf(node: SceneNode, target: PaintTarget, ctx?: AuditConte
 }
 
 const FRAMES = new Set<string>(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SLOT']);
+/** Lo que se dibuja o se importa de un SVG. Un rectángulo o un círculo sueltos son una caja, una línea o un punto. */
+export const DRAWN = new Set<string>(['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON']);
+/** Lo que mide un icono por su lado más largo, como mucho. */
+export const ICON_MAX = 64;
+/** Con una de estas fuentes, un texto es un icono. */
+const ICON_FONT = /icon|symbol|glyph|awesome/i;
 
-/** Ámbito de Figma que cubre una pintura: el relleno de un frame, de una forma o de un texto, o un trazo. */
-export function colorUse(node: SceneNode, target: PaintTarget): ColorUse {
-  if (target === 'strokes') return 'STROKE_COLOR';
-  if (node.type === 'TEXT') return 'TEXT_FILL';
-  return FRAMES.has(node.type) ? 'FRAME_FILL' : 'SHAPE_FILL';
+/** Qué se pinta, si se sabe. Un rectángulo relleno puede ser un fondo, una línea o parte de un icono. */
+function partOf(node: SceneNode, target: PaintTarget, ctx: AuditContext): ColorPart | undefined {
+  if (node.type === 'TEXT') {
+    const font = ctx.prop<FontName | symbol>(node, 'fontName');
+    return target === 'strokes' ? undefined : typeof font === 'object' && ICON_FONT.test(font.family) ? 'icon' : 'text';
+  }
+  if (DRAWN.has(node.type)) {
+    const box = ctx.prop<Rect | null>(node, 'absoluteBoundingBox');
+    return box && Math.max(box.width, box.height) <= ICON_MAX ? 'icon' : undefined;
+  }
+  if (target === 'strokes') return 'border';
+  return FRAMES.has(node.type) ? 'surface' : undefined;
 }
 
-const USE: Record<ColorUse, Text> = {
+/** Para qué es una pintura: el relleno de un frame, de una forma o de un texto, o un trazo, y qué pinta. */
+export function colorUse(node: SceneNode, target: PaintTarget, ctx: AuditContext): ColorUse {
+  const fill = node.type === 'TEXT' ? 'TEXT_FILL' : FRAMES.has(node.type) ? 'FRAME_FILL' : 'SHAPE_FILL';
+  return { scope: target === 'strokes' ? 'STROKE_COLOR' : fill, part: partOf(node, target, ctx) };
+}
+
+const SCOPE: Record<ColorScope, Text> = {
   FRAME_FILL: { es: 'los rellenos de frame', en: 'frame fills' },
   SHAPE_FILL: { es: 'los rellenos de forma', en: 'shape fills' },
   TEXT_FILL: { es: 'los rellenos de texto', en: 'text fills' },
   STROKE_COLOR: { es: 'los trazos', en: 'strokes' },
 };
+const PART: Record<ColorPart, Text> = {
+  text: { es: 'textos', en: 'text' },
+  icon: { es: 'iconos', en: 'icons' },
+  border: { es: 'bordes', en: 'borders' },
+  surface: { es: 'fondos', en: 'backgrounds' },
+};
 
-/** De las que no se eligen solas para un uso, las que lo cubren por tener todos los ámbitos. */
+/** De las que coinciden y no se eligen solas, las que cubren el uso por tener todos los ámbitos. */
 const generic = (vars: Variable[], use: ColorUse, ctx: AuditContext) => vars.filter((v) => ctx.colorRank(v, use) === 1);
+/** Y las que lo cubren, pero por su nombre son de otra cosa. */
+const misnamed = (vars: Variable[], use: ColorUse, ctx: AuditContext) => vars.filter((v) => ctx.colorRank(v, use) === 2);
 
-/** Entre qué elegir: las que dan ese color o, sin ninguna, las más parecidas, con el que quedaría. */
-const choicesOf = (same: Variable[], near: readonly NearColor[], bindTo: (v: Variable, to?: RGBA) => FixHint) =>
-  same.length ? same.map((v) => ({ fix: bindTo(v) })) : near.map(({ variable, color }) => ({ fix: bindTo(variable, color), changes: [toHex(color)] }));
+/** Una de las que coinciden cuando ninguna sirve, y por qué no: por su nombre o por su ámbito. */
+function unfit(vars: Variable[], use: ColorUse, ctx: AuditContext): { name: string; why: Text } {
+  const [other] = misnamed(vars, use, ctx);
+  if (!other) return { name: ctx.varName(vars[0]), why: { es: `su ámbito no cubre ${SCOPE[use.scope].es}`, en: `its scope doesn’t cover ${SCOPE[use.scope].en}` } };
+  return { name: ctx.varName(other), why: { es: `por su nombre no es para ${PART[use.part!].es}`, en: `its name says it’s not for ${PART[use.part!].en}` } };
+}
+
+/**
+ * Entre qué elegir: las que dan ese color y sirven. Sin ninguna, las más parecidas, con el que quedaría, y al final las que
+ * lo dan y por su nombre son de otra cosa.
+ */
+function choicesOf(same: Variable[], near: readonly NearColor[], others: Variable[], bindTo: (v: Variable, to?: RGBA) => FixHint, ctx: AuditContext) {
+  if (same.length) return same.map((v) => ({ fix: bindTo(v) }));
+  const kept = near.length ? [ctx.tx({ es: 'mismo color', en: 'same color' })] : [];
+  return [...near.map(({ variable, color }) => ({ fix: bindTo(variable, color), changes: [toHex(color)] })), ...others.map((v) => ({ fix: bindTo(v), changes: kept }))];
+}
 
 const STYLE_FIELD: Record<PaintTarget, string> = { fills: 'fillStyleId', strokes: 'strokeStyleId' };
 /** Campos sobrescritos que miran las reglas de color en las capas de una instancia. */
@@ -94,8 +135,8 @@ export const colorCheck: Check = {
     category: 'tokens',
     title: { es: 'Colores con token', en: 'Colors use tokens' },
     description: {
-      es: 'Rellenos y trazos con un color escrito a mano, sin variable ni estilo. Si una sola variable semántica vale lo mismo y su ámbito lo permite, se ofrece enlazarla; si no, eliges entre las que valen lo mismo o las más parecidas. En las instancias, solo lo que sobrescriben.',
-      en: 'Fills and strokes with a hand-typed color and no variable or style. If exactly one semantic variable has that color and its scope allows it, binding it is offered; otherwise you choose from those with the same color or the closest ones. On instances, only what they override.',
+      es: 'Rellenos y trazos con un color escrito a mano, sin variable ni estilo. Si una sola variable semántica vale lo mismo y sirve para eso, por su ámbito y por su nombre, se ofrece enlazarla; si no, eliges entre las que valen lo mismo o las más parecidas. En las instancias, solo lo que sobrescriben.',
+      en: 'Fills and strokes with a hand-typed color and no variable or style. If exactly one semantic variable has that color, and its scope and name fit that use, binding it is offered; otherwise you choose from those with the same color or the closest ones. On instances, only what they override.',
     },
     severity: 'error',
     fixable: true,
@@ -136,16 +177,16 @@ export const colorCheck: Check = {
         if (paint.type === 'SOLID') {
           if (paintAlias(paint, node, target, index, paints.length, ctx)) return;
           const rgba = solidRGBA(paint);
-          const use = colorUse(node, target);
+          const use = colorUse(node, target, ctx);
           const { preferred, others } = ctx.semanticColorMatches(node, rgba, use);
           const n = preferred.length;
           const bindTo = (v: Variable, to?: RGBA): FixHint => ({ kind: 'bind-color', target, index, variableId: v.id, from: { color: rgba }, ...(to ? { to } : {}) });
           const fix = n === 1 ? bindTo(preferred[0]) : undefined;
-          // Empate: varias valen, o la única que vale es genérica y otras coincidencias tienen ámbito propio.
+          // Empate: varias valen, o la única que vale es genérica y otras coincidencias son de otra cosa.
           const tied = n ? preferred : generic(others, use, ctx);
           const tie = n !== 1 && tied.length > 0;
           const near = tied.length ? [] : ctx.nearestColors(node, rgba, use);
-          const choices = choicesOf(tied, near, bindTo);
+          const choices = choicesOf(tied, near, misnamed(others, use, ctx), bindTo, ctx);
           let hint = '';
           if (n === 1) {
             const name = ctx.varName(preferred[0]);
@@ -155,8 +196,8 @@ export const colorCheck: Check = {
             const count = n || others.length;
             hint = ctx.tx({ es: ` (${count} variables coinciden)`, en: ` (${count} variables match)` });
           } else if (others.length) {
-            const name = ctx.varName(others[0]);
-            hint = ctx.tx({ es: ` (${name} coincide, pero su ámbito no cubre ${USE[use].es})`, en: ` (${name} matches, but its scope doesn’t cover ${USE[use].en})` });
+            const { name, why } = unfit(others, use, ctx);
+            hint = ctx.tx({ es: ` (${name} coincide, pero ${why.es})`, en: ` (${name} matches, but ${why.en})` });
           } else if (near.length) {
             const [{ color }] = near;
             const closest = near.filter((c) => colorEq(c.color, color)).map((c) => ctx.varName(c.variable));
@@ -191,8 +232,8 @@ export const primitiveCheck: Check = {
     category: 'tokens',
     title: { es: 'Semántica, no primitivas', en: 'Semantic tokens, not primitives' },
     description: {
-      es: 'Rellenos y trazos enlazados directamente a una primitiva. Si una sola variable semántica apunta a ella y su ámbito lo permite, se ofrece cambiarla; si no, eliges entre las que apuntan a ella o las de color más parecido. En las instancias, solo lo que sobrescriben. Las muestras de una paleta no cuentan.',
-      en: 'Fills and strokes bound straight to a primitive. If exactly one semantic variable points to it and its scope allows it, rebinding is offered; otherwise you choose from those that point to it or the closest in color. On instances, only what they override. Palette swatches don’t count.',
+      es: 'Rellenos y trazos enlazados directamente a una primitiva. Si una sola variable semántica apunta a ella y sirve para eso, por su ámbito y por su nombre, se ofrece cambiarla; si no, eliges entre las que apuntan a ella o las de color más parecido. En las instancias, solo lo que sobrescriben. Las muestras de una paleta no cuentan.',
+      en: 'Fills and strokes bound straight to a primitive. If exactly one semantic variable points to it, and its scope and name fit that use, rebinding is offered; otherwise you choose from those that point to it or the closest in color. On instances, only what they override. Palette swatches don’t count.',
     },
     severity: 'warning',
     fixable: true,
@@ -235,7 +276,7 @@ export const primitiveCheck: Check = {
         if (!v || !ctx.isPrimitiveVar(v)) continue;
         // La muestra de una paleta enseña la primitiva que nombra.
         if (ctx.documents(node, v)) continue;
-        const use = colorUse(node, target);
+        const use = colorUse(node, target, ctx);
         const { direct, preferred, others } = ctx.rebindTargets(v.id, node, use);
         const n = preferred.length;
         // Con un estilo, la pintura es la del estilo: enlazar una variable en la capa lo soltaría.
@@ -246,15 +287,15 @@ export const primitiveCheck: Check = {
         const tied = n ? preferred : generic(others, use, ctx);
         const tie = n !== 1 && tied.length > 0;
         const near = styled || tied.length || !was ? [] : ctx.nearestColors(node, was, use);
-        const choices = styled ? [] : choicesOf(tied, near, bindTo);
+        const choices = styled ? [] : choicesOf(tied, near, misnamed(others, use, ctx), bindTo, ctx);
         let hint: string;
         if (n === 1) hint = ` → ${ctx.varName(preferred[0])}`;
         else if (tie) {
           const count = n || others.length;
           hint = ctx.tx({ es: ` (${count} semánticas la usan)`, en: ` (${count} semantic variables use it)` });
         } else if (others.length) {
-          const name = ctx.varName(others[0]);
-          hint = ctx.tx({ es: ` (${name} la usa, pero su ámbito no cubre ${USE[use].es})`, en: ` (${name} uses it, but its scope doesn’t cover ${USE[use].en})` });
+          const { name, why } = unfit(others, use, ctx);
+          hint = ctx.tx({ es: ` (${name} la usa, pero ${why.es})`, en: ` (${name} uses it, but ${why.en})` });
         } else if (direct.length) hint = ctx.tx({ es: ' (ninguna semántica la usa en este modo)', en: ' (no semantic variable uses it in this mode)' });
         else hint = ctx.tx({ es: ' (ninguna semántica la usa)', en: ' (no semantic variable uses it)' });
         if (styled) hint += ctx.tx({ es: ' (del estilo)', en: ' (from its style)' });

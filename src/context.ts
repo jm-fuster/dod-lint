@@ -3,12 +3,12 @@ import type { CheckMeta } from './types';
 import { resolveLang } from './i18n';
 import type { Lang, Text } from './i18n';
 import { findNode } from './nodes';
-import { deltaE, toLab } from './colordiff';
+import { deltaE, tintDiff, toLab } from './colordiff';
 import { ignoreKeyOf } from './ignore';
-import { DISABLED_VARIANT, DISABLED_WORD, INTERACTIVE_PATTERN, KIND_NAME, NON_SPATIAL, NOT_A_CONTROL, PRIMITIVE_NAME, fold, named, splitWords, stripAccents, wordsRe } from './names';
+import { DISABLED_VARIANT, DISABLED_WORD, INTERACTIVE_PATTERN, KIND_NAME, NON_SPATIAL, NOT_A_CONTROL, PRIMITIVE_NAME, fold, named, partsOf, splitWords, stripAccents, wordsRe } from './names';
 import { libraryVariables } from './library';
 import type { Patience } from './library';
-import type { FloatKind } from './names';
+import type { ColorPart, FloatKind } from './names';
 
 export type { FloatKind } from './names';
 
@@ -22,14 +22,24 @@ export interface RGBA {
   a: number;
 }
 
-/** Uso de un color, con el nombre del ámbito de Figma que lo cubre. */
-export type ColorUse = 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL' | 'STROKE_COLOR';
+/** Los ámbitos de Figma para colores que miran las reglas. */
+export type ColorScope = 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL' | 'STROKE_COLOR';
+/**
+ * Uso de un color: el ámbito de Figma que lo cubre y, si se sabe, qué se pinta. El ámbito no lo dice todo: el de los trazos
+ * vale para el borde de un marco y para un icono de línea, y el de las formas, para un icono y para un fondo.
+ */
+export interface ColorUse {
+  scope: ColorScope;
+  part?: ColorPart;
+}
 
 /** Una variable de color, lo que vale en el modo de la capa y cuánto se distingue de otro color (CIEDE2000). */
 export interface NearColor {
   variable: Variable;
   color: RGBA;
   far: number;
+  /** Lo mismo, sin contar la claridad. */
+  tint: number;
 }
 /** Hasta dónde se parecen dos colores (CIEDE2000): del negro llega a #333333, y de #A1A1A1 a #6B6B6B. */
 const NEAR = 20;
@@ -116,6 +126,8 @@ interface VarInfo {
   scopes: VariableScope[];
   name: string;
   resolvedType: VariableResolvedDataType;
+  /** De un color, para qué es según su nombre. Se mira la primera vez que hace falta. */
+  parts?: ReadonlySet<ColorPart>;
 }
 
 /** Una colección con más de un modo en la que se puede revisar un color. */
@@ -293,6 +305,8 @@ export class AuditContext {
   private valueMemo = new Map<string, string | number | null>();
   private fieldMemo = new Map<string, { preferred: Variable[]; others: Variable[] }>();
   private likeMemo = new Map<string, NearColor[]>();
+  /** Los usos para los que alguna semántica lleva el nombre (ver `isNamed`). */
+  private namedUses = new Map<string, boolean>();
   private sigMemo = new Map<string, string>();
   private infoMemo = new Map<string, VarInfo>();
   /** Propiedades ya leídas de cada capa en esta auditoría (ver `prop`). */
@@ -938,26 +952,54 @@ export class AuditContext {
     return target ? this.manualFloat(target, node, modes, depth + 1) : null;
   }
 
+  /** ¿Dice el nombre de una variable de color que es para eso? Indefinido si no dice para qué es. */
+  private isFor(v: Variable, part: ColorPart): boolean | undefined {
+    const info = this.infoOf(v);
+    const parts = (info.parts ??= partsOf(info.name));
+    return parts.size ? parts.has(part) : undefined;
+  }
+
+  /** ¿Hay alguna semántica para ese uso que lo diga en su nombre? Si no, el nombre no descarta a ninguna: no hay otra que poner. */
+  private isNamed({ scope, part }: ColorUse): boolean {
+    if (!part) return false;
+    const key = `${scope}|${part}`;
+    let out = this.namedUses.get(key);
+    if (out === undefined) this.namedUses.set(key, (out = this.semanticColorVars.some((v) => this.colorRank(v, { scope }) >= 0 && this.isFor(v, part))));
+    return out;
+  }
+
   /**
    * Ranking de idoneidad de una variable de color para un uso, como `floatRank`: 0 = ámbito explícito
-   * (ALL_FILLS vale para los tres rellenos), 1 = todos los ámbitos, -1 = Figma no la ofrece para ese uso.
-   * Sin ningún ámbito no sale en ningún selector, así que tampoco se propone.
+   * (ALL_FILLS vale para los tres rellenos), 1 = todos los ámbitos, 2 = el ámbito lo cubre, pero el nombre dice que es de
+   * otra cosa, -1 = Figma no la ofrece para ese uso. Sin ningún ámbito no sale en ningún selector, así que tampoco se
+   * propone. El nombre cuenta porque a 73 iconos de FlySplit se les enlazaba color/bg/inverse, que vale lo mismo y sirve
+   * para formas, habiendo un color/icon/default (31-12-2026).
    */
   colorRank(v: Variable, use: ColorUse): number {
-    const scopes = this.infoOf(v).scopes;
-    if (scopes.includes(use) || (use !== 'STROKE_COLOR' && scopes.includes('ALL_FILLS'))) return 0;
-    return scopes.includes('ALL_SCOPES') ? 1 : -1;
+    const { scopes } = this.infoOf(v);
+    const own = scopes.includes(use.scope) || (use.scope !== 'STROKE_COLOR' && scopes.includes('ALL_FILLS'));
+    if (!own && !scopes.includes('ALL_SCOPES')) return -1;
+    if (use.part && this.isFor(v, use.part) === false && this.isNamed(use)) return 2;
+    return own ? 0 : 1;
+  }
+
+  /** Las que dicen en su nombre que son para ese uso, delante; las demás conservan su orden. */
+  private namedFirst(use: ColorUse): (a: Variable, b: Variable) => number {
+    const order = (v: Variable) => Number(!use.part || !this.isFor(v, use.part));
+    return (a, b) => order(a) - order(b);
   }
 
   /**
    * Las candidatas que valen para el uso, y el resto. Un ámbito explícito para ese uso basta para elegir.
-   * Las de todos los ámbitos solo cuentan si ninguna otra coincidencia tiene ámbito propio: si las demás lo
-   * tienen para otros usos, quedarse con la genérica por descarte sería adivinar (un token de texto que
-   * se quedó con todos los ámbitos acabaría en el relleno de un frame).
+   * Las de todos los ámbitos cuentan si su nombre dice que son para eso o si ninguna otra coincidencia es de otra
+   * cosa: si las demás lo son, quedarse con la genérica por descarte sería adivinar (un token de texto que se quedó con
+   * todos los ámbitos acabaría en el relleno de un frame).
    */
   byColorScope(vars: Variable[], use: ColorUse): { preferred: Variable[]; others: Variable[] } {
     const explicit = vars.filter((v) => this.colorRank(v, use) === 0);
-    const preferred = explicit.length ? explicit : vars.every((v) => this.colorRank(v, use) === 1) ? vars : [];
+    const generic = vars.filter((v) => this.colorRank(v, use) === 1);
+    const sure = generic.length === vars.length || generic.every((v) => use.part && this.isFor(v, use.part));
+    const preferred = (explicit.length ? explicit : sure ? generic : []).sort(this.namedFirst(use));
     return { preferred, others: vars.filter((v) => !preferred.includes(v)) };
   }
 
@@ -997,17 +1039,21 @@ export class AuditContext {
    * `rebindTargets`).
    */
   colorsLike(node: SceneNode, target: RGBA, use: ColorUse): readonly NearColor[] {
-    const key = `${toHex(target)}|${use}|${this.modeSignature(node)}`;
+    const key = `${toHex(target)}|${use.scope}|${use.part ?? ''}|${this.modeSignature(node)}`;
     let out = this.likeMemo.get(key);
     if (out) return out;
     const lab = toLab(target);
     out = [];
     for (const variable of this.semanticColorVars) {
-      if (this.colorRank(variable, use) < 0 || (this.modeOptions.has(variable.id) && this.intermediate.has(this.infoOf(variable).collectionId))) continue;
+      const rank = this.colorRank(variable, use);
+      if (rank < 0 || rank > 1 || (this.modeOptions.has(variable.id) && this.intermediate.has(this.infoOf(variable).collectionId))) continue;
       const color = this.resolveColor(variable, node);
-      if (color) out.push({ variable, color, far: round2(deltaE(lab, toLab(color))) });
+      if (!color) continue;
+      const other = toLab(color);
+      out.push({ variable, color, far: round2(deltaE(lab, other)), tint: tintDiff(lab, other) });
     }
-    out.sort((a, b) => a.far - b.far || this.colorRank(a.variable, use) - this.colorRank(b.variable, use));
+    const named = this.namedFirst(use);
+    out.sort((a, b) => a.far - b.far || this.colorRank(a.variable, use) - this.colorRank(b.variable, use) || named(a.variable, b.variable));
     this.likeMemo.set(key, out);
     return out;
   }

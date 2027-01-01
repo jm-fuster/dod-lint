@@ -198,6 +198,77 @@ test('el parecido se busca en el modo de la capa, y también si lo que coincide 
   ]);
 });
 
+/** Una capa con su tamaño: un trazado pequeño es un icono, y uno grande, un dibujo. */
+const sized = (type: string, size: number, props: Record<string, unknown> = {}) =>
+  node(type, { name: 'Capa', width: size, height: size, absoluteBoundingBox: { x: 0, y: 0, width: size, height: size }, ...props });
+
+test('el nombre también dice para qué es una variable: a un icono no se le pone sola una de fondos', async () => {
+  reset();
+  // Los iconos de los bocetos de FlySplit: color/bg/inverse vale lo mismo y su ámbito cubre las formas.
+  const inverse = semantic({ 'color/bg/inverse': grey('15') }, ['FRAME_FILL', 'SHAPE_FILL']);
+  const icons = semantic({ 'color/icon/default': grey('33'), 'color/icon/subtle': grey('6B') }, ['SHAPE_FILL', 'STROKE_COLOR']);
+  const ink = { fills: [solid(grey('15'))] };
+  useVariables([SEMANTIC], [...inverse, ...icons]);
+  const icon = sized('VECTOR', 24, ink);
+  const found = await run('color', [icon, sized('VECTOR', 300, ink), sized('FRAME', 24, ink)]);
+  assert.deepEqual(found.map((f) => [f.message, f.fixTo, choicesOf(f)]), [
+    ['Relleno #151515 sin token (color/bg/inverse coincide, pero por su nombre no es para iconos)', undefined, ['color/icon/default · #333333', 'color/bg/inverse · mismo color']],
+    ['Relleno #151515 sin token (coincide con color/bg/inverse)', 'color/bg/inverse', undefined],
+    ['Relleno #151515 sin token (coincide con color/bg/inverse)', 'color/bg/inverse', undefined],
+  ]);
+  // Quien quiera, la enlaza igual: el color no cambia.
+  assert.equal(await apply(icon, found[0], 1), true);
+  assert.equal(icon.fills[0].boundVariables.color.id, 'color/bg/inverse');
+  // Sin variables de icono no hay otra que poner, y vale la que hay.
+  useVariables([SEMANTIC], inverse);
+  assert.deepEqual((await run('color', [sized('VECTOR', 24, ink)])).map((f) => [f.fixTo, choicesOf(f)]), [['color/bg/inverse', undefined]]);
+});
+
+test('un trazo es de un borde o de un icono, y cada uno lleva las suyas', async () => {
+  reset();
+  useVariables([SEMANTIC], [...semantic({ 'icon/default': grey('33'), 'icon/subtle': grey('6B'), brand: grey('6B'), 'border/strong': grey('6B'), 'border/focus': grey('6B') }, ['STROKE_COLOR'])]);
+  const line = (type: string, hex: string) => sized(type, 24, { strokes: [solid(grey(hex))], strokeWeight: 1 });
+  const found = await run('color', [line('FRAME', '6B'), line('VECTOR', '6B'), line('FRAME', '30'), line('VECTOR', '30'), line('FRAME', '70')]);
+  assert.deepEqual(found.map((f) => [f.message, choicesOf(f)]), [
+    // Primero las que lo dicen, y después la que no dice para qué es.
+    ['Trazo #6B6B6B sin token (3 variables coinciden)', ['border/strong', 'border/focus', 'brand']],
+    ['Trazo #6B6B6B sin token (2 variables coinciden)', ['icon/subtle', 'brand']],
+    // A un borde casi negro no le sale el color de los iconos.
+    ['Trazo #303030 sin token', undefined],
+    ['Trazo #303030 sin token (el más cercano es icon/default: #333333)', ['icon/default · #333333']],
+    ['Trazo #707070 sin token (los más cercanos son border/strong, border/focus y brand: #6B6B6B)', ['border/strong · #6B6B6B', 'border/focus · #6B6B6B', 'brand · #6B6B6B']],
+  ]);
+});
+
+test('en un archivo sin ámbitos, el nombre basta para saber cuál es', async () => {
+  reset();
+  const all = semantic({ 'text/primary': grey('1C'), 'bg/inverse': grey('1C'), 'border/strong': grey('1C') }, ['ALL_SCOPES']);
+  const ink = solid(grey('1C'));
+  const layers = () => [
+    filled('TEXT', ink),
+    filled('FRAME', ink),
+    node('FRAME', { name: 'Capa', strokes: [ink], strokeWeight: 1 }),
+    // Un rectángulo puede ser un fondo, una línea o parte de un dibujo.
+    filled('RECTANGLE', ink),
+    // Con una fuente de iconos, el texto es un icono, y no hay ninguna que diga que es para eso.
+    node('TEXT', { name: 'Icono', fontName: { family: 'Material Symbols Rounded', style: 'Regular' }, fills: [ink] }),
+  ];
+  useVariables([SEMANTIC], all);
+  assert.deepEqual((await run('color', layers())).map((f) => [f.fixTo, choicesOf(f)]), [
+    ['text/primary', undefined],
+    ['bg/inverse', undefined],
+    ['border/strong', undefined],
+    [undefined, ['text/primary', 'bg/inverse', 'border/strong']],
+    [undefined, ['text/primary', 'bg/inverse', 'border/strong']],
+  ]);
+  // Con otra que no dice para qué es, se elige.
+  useVariables([SEMANTIC], [...all, ...semantic({ card: grey('1C') }, ['ALL_SCOPES'])]);
+  assert.deepEqual((await run('color', layers())).slice(0, 2).map((f) => [f.message, choicesOf(f)]), [
+    ['Relleno #1C1C1C sin token (4 variables coinciden)', ['text/primary', 'card']],
+    ['Relleno #1C1C1C sin token (4 variables coinciden)', ['bg/inverse', 'card']],
+  ]);
+});
+
 test('una primitiva se puede cambiar por cualquiera de las semánticas que la usan, salvo si viene de un estilo', async () => {
   reset();
   useVariables([collection('P', 'Primitives', ['value'], true), SEMANTIC], [
@@ -265,6 +336,18 @@ test('a un texto que no llega se le ofrecen las variables con las que sí, las m
   }
   // A uno grande le basta con 3:1, y con eso ya llega el más parecido; los demás quedan mucho más lejos.
   assert.deepEqual((await run('contrast', [on(WHITE, letters(solid(grey('A1')), { fontSize: 24 }))])).map(choicesOf), [['text/placeholder · #949494 · 3.03:1']]);
+});
+
+test('las que llegan son del mismo tono, y de otro solo si no hay ninguna', async () => {
+  reset();
+  const rgb = (hex: string): Color => ({ r: parseInt(hex.slice(0, 2), 16) / 255, g: parseInt(hex.slice(2, 4), 16) / 255, b: parseInt(hex.slice(4), 16) / 255, a: 1 });
+  const [greys, tones] = [semantic({ 'text/tertiary': grey('6B') }, ['TEXT_FILL']), semantic({ 'text/info': rgb('3D6B7F'), 'text/success': rgb('367C39'), 'text/error': rgb('B53030') }, ['TEXT_FILL'])];
+  const layers = () => [on(WHITE, letters(solid(grey('A1')))), on(WHITE, letters(solid(rgb('FF7A7A'))))];
+  useVariables([SEMANTIC], [...tones, ...greys]);
+  assert.deepEqual((await run('contrast', layers())).map(choicesOf), [['text/tertiary · #6B6B6B · 5.33:1'], ['text/error · #B53030 · 6.12:1']]);
+  // Sin otro gris, salen los demás tonos, y el azul, que casi es gris, antes.
+  useVariables([SEMANTIC], tones);
+  assert.deepEqual((await run('contrast', layers().slice(0, 1))).map(choicesOf), [['text/info · #3D6B7F · 5.82:1', 'text/success · #367C39 · 5.12:1', 'text/error · #B53030 · 6.12:1']]);
 });
 
 test('dentro de un componente solo se ofrecen las que llegan en todos sus modos, con la peor de sus razones', async () => {

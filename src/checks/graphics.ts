@@ -5,7 +5,7 @@ import type { AuditContext, RGBA } from '../context';
 import { placedKeyOf } from '../ignore';
 import type { Text } from '../i18n';
 import { ARTWORK, ART_NAME, NOT_AN_ICON, SELECTION_NAME, STRUCTURAL_GLYPH, isBoxedControl, named } from '../names';
-import { hasFills, hasStrokes, paintsOf } from './color';
+import { DRAWN, ICON_MAX, hasFills, hasStrokes, paintsOf } from './color';
 import type { PaintTarget } from './color';
 import { choicesFor, findBackground, flatten, measureModes, ownSolid, ratioText, situationKey, sourceName, worstOf } from './contrast';
 import type { Background, InMode, Measure, ModeOverride } from './contrast';
@@ -13,14 +13,11 @@ import { VECTORISH } from './layout';
 
 const MIN = 3;
 
-/** Lo que mide un icono por su lado más largo, como mucho, y por el más corto, como poco: menos es una línea. */
-const ICON_MAX = 64;
+/** Lo que mide un icono por su lado más corto, como poco: menos es una línea. */
 const ICON_MIN = 6;
 /** Con más formas que estas, es una ilustración. */
 const MAX_SHAPES = 24;
 
-/** Lo que se dibuja o se importa de un SVG. Un rectángulo o un círculo sueltos son una caja, una línea o un punto. */
-const DRAWN = new Set<string>(['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON']);
 const BOXES = new Set<string>(['FRAME', 'GROUP', 'INSTANCE', 'COMPONENT']);
 /** Lo que puede ser un icono o delimitar un control. */
 const SHOWN = new Set<string>([...BOXES, ...VECTORISH]);

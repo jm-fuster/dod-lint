@@ -5,7 +5,7 @@ import { compilePattern } from '../src/context';
 import { propsCheck, statesCheck, touchCheck } from '../src/checks/components';
 import { contrastCheck } from '../src/checks/contrast';
 import { autoLayoutCheck } from '../src/checks/layout';
-import { SMALL_SIZE, fold } from '../src/names';
+import { SMALL_SIZE, fold, partsOf } from '../src/names';
 import type { Settings } from '../src/types';
 
 // Lo que se reconoce por el nombre, en los seis idiomas que entiende el plugin y sin depender de los acentos.
@@ -49,6 +49,23 @@ test('los estados pedidos en ajustes se pueden escribir en otro idioma', async (
   const french = { requiredStates: ['Défaut', 'Survol', 'Appuyé', 'Désactivé'] };
   assert.deepEqual(await states('Button', { State: ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'] }, french), []);
   assert.deepEqual(await states('Button', { State: ['Default', 'Pressed'] }, french), ['[warning] Faltan estados en State: Survol, Désactivé']);
+});
+
+test('una variable de color dice en su nombre para qué es, o no lo dice', () => {
+  const says = (names: string[]) => names.map((name) => [name, [...partsOf(name)].join('+')]);
+  const expected: Record<string, string> = {
+    'color/bg/inverse': 'surface', 'color/icon/default': 'icon', 'Border/Neutral/Secondary': 'border', 'color/text/on-surface': 'text',
+    // Lo que va encima de un fondo, texto o icono, aunque nombre el fondo.
+    'Schemes/On Surface Variant': 'text+icon', onPrimary: 'text+icon', 'color/action/primary/fg/default': 'text+icon', contentPrimary: 'text+icon',
+    'Schemes/Surface Container': 'surface', 'Schemes/Outline': 'border', colorNeutralStroke1: 'border', bg2: 'surface', 'fgColor-default': 'text+icon',
+    // De un botón y de un campo, no de un icono ni de un texto.
+    'icon-button/bg': 'surface', 'text field/border': 'border', 'IconButton/icon': 'icon',
+    'Text & icon/primary': 'text+icon', 'switch/on/bg': 'surface', 'surface/on-dark': 'surface',
+    // En otros idiomas.
+    'color/fondo/alterno': 'surface', 'couleur/bordure': 'border', 'Farbe/Hintergrund': 'surface', 'cor/texto': 'text', 'colore/icone': 'icon',
+    'color/brand/primary': '', 'status/success': '', 'Schemes/Primary': '', 'fill/primary': '', 'context/default': '', contorted: '',
+  };
+  assert.deepEqual(says(Object.keys(expected)), Object.entries(expected));
 });
 
 test('los controles se reconocen por su nombre en otros idiomas, sin sus partes', async () => {

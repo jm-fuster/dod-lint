@@ -1,7 +1,7 @@
 import type { Check } from './index';
 import type { Choice, FixHint } from '../types';
 import { AuditContext, colorEq, composite, contrastRatio, isTooFar, over, toHex } from '../context';
-import type { ColorUse, ModeAxis, NearColor, RGBA } from '../context';
+import type { ModeAxis, NearColor, RGBA } from '../context';
 import { colorUse, hasFills, paintAlias, solidRGBA, styleIdOf } from './color';
 import type { PaintTarget } from './color';
 import { listOf } from '../i18n';
@@ -401,22 +401,29 @@ function sameBackground(): typeof findBackground {
 type Passing = NearColor & { ratio: number };
 
 /** Lo que se ve de una capa con otras pinturas. */
-type MeasureWith = (paints: readonly Paint[], modes: ModeOverride, met: Variable[]) => Promise<{ ratio: number } | null>;
+type MeasureWith = (paints: readonly Paint[], modes: ModeOverride, met: Variable[]) => ReturnType<TryColor>;
+/** Y con una variable. */
+type TryColor = (v: Variable, modes: ModeOverride, met: Variable[]) => Promise<{ ratio: number } | null>;
 
 /**
- * Con qué variables llegaría al mínimo una capa que no llega, de más a menos parecidas al color que tiene: las que valen para
- * ese uso y pasan en todos los modos en los que se mide, también en los que solo dependan de ellas. La primera medida es en
- * el modo en el que falla, que descarta casi todas las que no sirven.
+ * Hasta dónde es del mismo tono un color. El contraste se arregla con la claridad: al borde gris de los campos de FlySplit le
+ * salían también un verde (a 26) y un marrón (a 28), y a un texto gris, un azul (a 15). Las del mismo tono no pasan de 5.
  */
-async function passingColors(node: SceneNode, from: RGBA, use: ColorUse, min: number, failsIn: ModeOverride, ctx: AuditContext, measureWith: (v: Variable, modes: ModeOverride, met: Variable[]) => ReturnType<MeasureWith>): Promise<Passing[]> {
+const SAME_TINT = 10;
+
+/**
+ * De unas variables, ya en orden, con cuáles llegaría al mínimo una capa que no llega: tienen que pasar en todos los modos en
+ * los que se mide, también en los que solo dependan de ellas. La primera medida es en el modo en el que falla, que descarta
+ * casi todas las que no sirven.
+ */
+async function passingColors(colors: readonly NearColor[], node: SceneNode, min: number, failsIn: ModeOverride, ctx: AuditContext, tryColor: TryColor): Promise<Passing[]> {
   const out: Passing[] = [];
-  for (const near of ctx.colorsLike(node, from, use)) {
+  for (const near of colors) {
     if (isTooFar(near, out)) break;
-    if (near.color.a < 0.99) continue;
     const met: Variable[] = [];
     let ratio = Infinity;
     const passes = async (modes: ModeOverride) => {
-      const m = await measureWith(near.variable, modes, met);
+      const m = await tryColor(near.variable, modes, met);
       return (ratio = Math.min(ratio, m?.ratio ?? 0)) >= min;
     };
     if (!(await passes(failsIn)) || !(await passes(null))) continue;
@@ -428,8 +435,9 @@ async function passingColors(node: SceneNode, from: RGBA, use: ColorUse, min: nu
 }
 
 /**
- * Entre qué se elige para que un texto o un borde lleguen. Solo si el color es suyo, uno y opaco: el de un estilo se cambia
- * en el estilo, y el de una instancia, en su componente.
+ * Entre qué se elige para que un texto o un borde lleguen: las variables que valen para ese uso, de más a menos parecidas al
+ * color que tiene. Son de su mismo tono, y si ninguna de esas llega, de otro. Solo si el color es suyo, uno y opaco: el de
+ * un estilo se cambia en el estilo, y el de una instancia, en su componente.
  */
 export async function choicesFor(node: SceneNode, target: PaintTarget, paints: readonly Paint[], min: number, failsIn: ModeOverride, ctx: AuditContext, measureWith: MeasureWith): Promise<Array<Omit<Choice, 'to'>>> {
   if (node.type === 'INSTANCE' || ctx.placed.has(node.id) || styleIdOf(node, target, ctx)) return [];
@@ -442,7 +450,10 @@ export async function choicesFor(node: SceneNode, target: PaintTarget, paints: r
   const color = alias ? bound && ctx.resolveColor(bound, node) : solidRGBA(paint);
   if (!color || Math.min(color.a, paint.opacity ?? 1) < 0.99) return [];
   const paintsWith = (v: Variable) => paints.map((p) => (p === paint ? { ...paint, opacity: undefined, boundVariables: { color: { type: 'VARIABLE_ALIAS', id: v.id } } } : p) as Paint);
-  const passing = await passingColors(node, color, colorUse(node, target), min, failsIn, ctx, (v, modes, met) => measureWith(paintsWith(v), modes, met));
+  const like = ctx.colorsLike(node, color, colorUse(node, target, ctx)).filter((c) => c.color.a >= 0.99);
+  const passingOf = (colors: NearColor[]) => passingColors(colors, node, min, failsIn, ctx, (v, modes, met) => measureWith(paintsWith(v), modes, met));
+  let passing = await passingOf(like.filter((c) => c.tint < SAME_TINT));
+  if (!passing.length) passing = await passingOf(like.filter((c) => c.tint >= SAME_TINT));
   const from = alias ? { variableId: alias.id, color } : { color };
   return passing.map(({ variable, color: to, ratio }) => {
     const fix: FixHint = { kind: 'bind-color', target, index, variableId: variable.id, from, to };
