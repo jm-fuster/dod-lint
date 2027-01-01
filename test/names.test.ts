@@ -182,6 +182,23 @@ test('un frame pequeño de icono o ilustración no pide auto layout, también co
   assert.equal((await layout('IconButton')).length, 1);
 });
 
+test('un dibujo no pide auto layout, tampoco si sus trazos vienen en grupos', async () => {
+  const layout = async (type: string, children: any[]) => {
+    reset();
+    const art = node(type, { name: 'Brand=PayPal', width: 24, height: 24 }, children);
+    place([node('FRAME', { name: 'Pantalla' }, [art])]);
+    return ((await autoLayoutCheck.run(art, await context(), page)) ?? []).map((f) => f.message);
+  };
+  // El logo de PayPal de FlySplit: un grupo por trazo, dentro de otro (01-01-2027).
+  const path = () => node('GROUP', { name: 'path' }, [node('GROUP', { name: 'path' }, [node('VECTOR'), node('VECTOR')])]);
+  assert.deepEqual(await layout('COMPONENT', [path(), path()]), []);
+  assert.deepEqual(await layout('GROUP', [path(), node('ELLIPSE')]), []);
+  // Con un texto en uno de los grupos ya es contenido.
+  const withText = () => node('GROUP', {}, [node('VECTOR'), node('TEXT')]);
+  assert.deepEqual(await layout('COMPONENT', [path(), withText()]), ['Frame con 2 hijos sin auto layout']);
+  assert.deepEqual(await layout('GROUP', [path(), withText()]), ['Grupo con 2 hijos: conviértelo en frame con auto layout']);
+});
+
 test('las variables de espaciado y de radio se reconocen por su nombre en otros idiomas', async () => {
   reset();
   const vars = [

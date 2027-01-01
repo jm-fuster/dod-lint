@@ -30,6 +30,17 @@ test('un eje State pide los estados aunque no tenga ninguno de interacción', as
   assert.deepEqual(await states('Card', { State: ['Default', 'Hover'] }), ['[warning] Faltan estados en State: Pressed, Focus, Disabled']);
 });
 
+test('un eje State que habla de otra cosa solo informa', async () => {
+  // Una burbuja enviada o leída, o una cabecera con el menú abierto, no se pulsan (FlySplit y SDS, 01-01-2027).
+  assert.deepEqual(await states('Chat/Bubble', { Author: ['Me', 'Them'], State: ['Sent', 'Read'] }), ['[info] Eje State sin estados de interacción; si se pulsa, faltan Hover, Pressed, Focus, Disabled']);
+  assert.deepEqual(await states('Header', { Platform: ['Desktop', 'Mobile'], State: ['Open', 'Default'] }), ['[info] Eje State sin estados de interacción; si se pulsa, faltan Hover, Pressed, Focus, Disabled']);
+  // Tampoco se le piden a cada combinación.
+  assert.deepEqual(await combos('Banner', ['Size=md, State=Default', 'Size=md, State=Dismissed', 'Size=sm, State=Dismissed']), ['[info] Eje State sin estados de interacción; si se pulsa, faltan Hover, Pressed, Focus, Disabled']);
+  // Lo que se puede elegir, o tiene un estado en otro eje, sí responde a quien lo usa.
+  assert.deepEqual(await states('Card', { State: ['Default', 'Selected'] }), ['[warning] Faltan estados en State: Hover, Pressed, Focus, Disabled']);
+  assert.deepEqual(await states('Row', { State: ['Default', 'Read'], Hover: ['true', 'false'] }), ['[warning] Faltan estados en State: Pressed, Focus, Disabled']);
+});
+
 test('con varios ejes manda el que tiene estados de interacción', async () => {
   assert.deepEqual(await states('Input', { Status: ['Default', 'Error', 'Success'], State: ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'] }), []);
 });

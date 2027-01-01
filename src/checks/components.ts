@@ -159,6 +159,17 @@ export const statesCheck: Check = {
     const inAxis = (req: string) => synonymsOf(req).some((s) => options.includes(s));
     const out: Finding[] = [];
     const missing = required.filter((req) => !inAxis(req) && !ownAxis(req));
+    // Un eje State que habla de otra cosa (Sent y Read en una burbuja de chat, Open en una cabecera) no dice si el
+    // componente se pulsa. Si tampoco lo dicen su nombre, otro eje ni que se pueda elegir, solo informa.
+    if (!interactive && !states(stateKey) && !inAxis('Selected') && !required.some(ownAxis)) {
+      const list = missing.filter((req) => !synonymsOf(req).includes('default')).join(', ');
+      if (!list) return null;
+      const message = ctx.tx({ es: `Eje ${stateKey} sin estados de interacción; si se pulsa, faltan ${list}`, en: `${stateKey} axis without interaction states; if it can be pressed, missing ${list}` });
+      const problem = { es: 'Eje de estado sin estados de interacción', en: 'State axis without interaction states' };
+      const detail = ctx.tx({ es: `${stateKey}: si se pulsa, faltan ${list}`, en: `${stateKey}: if it can be pressed, missing ${list}` });
+      // Con la clave de cuando era un aviso: lo que se ignoró entonces sigue ignorado.
+      return [ctx.finding(node, page, this.meta, message, { severity: 'info', what: `missing=${missing.join(', ')}`, problem, detail })];
+    }
     if (missing.length) {
       const list = missing.join(', ');
       out.push(ctx.finding(node, page, this.meta, ctx.tx({ es: `Faltan estados en ${stateKey}: ${list}`, en: `Missing states in ${stateKey}: ${list}` }), { what: `missing=${list}`, problem: MISSING_STATES, detail: `${stateKey}: ${list}` }));

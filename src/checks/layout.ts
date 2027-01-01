@@ -33,6 +33,11 @@ function isArt(name: string, ctx: AuditContext): boolean {
   return ART_NAME.test(fold(name)) || (ART_NAME.test(fold(splitWords(name))) && !ctx.isInteractiveName(name));
 }
 
+/** Un trazo, o un grupo hecho solo de ellos: un logo importado trae cada trazo en su grupo, a veces dentro de otro. */
+function isDrawing(node: SceneNode, ctx: AuditContext): boolean {
+  return VECTORISH.has(node.type) || (node.type === 'GROUP' && ctx.childrenOf(node).every((kid) => isDrawing(kid, ctx)));
+}
+
 /** Todo contenedor con varios hijos usa auto layout. */
 export const autoLayoutCheck: Check = {
   meta: {
@@ -58,7 +63,7 @@ export const autoLayoutCheck: Check = {
       const kids = ctx.childrenOf(node).filter(shown);
       if (kids.length < 2) return null;
       if (kids.some((k) => 'isMask' in k && k.isMask)) return null;
-      if (kids.every((k) => VECTORISH.has(k.type))) return null;
+      if (kids.every((k) => isDrawing(k, ctx))) return null;
       const n = kids.length;
       const problem = { es: 'Grupo: conviértelo en frame con auto layout', en: 'Group: turn it into an auto layout frame' };
       return [ctx.finding(node, page, this.meta, ctx.tx({ es: `Grupo con ${n} hijos: conviértelo en frame con auto layout`, en: `Group with ${n} children: turn it into an auto layout frame` }), { problem })];
@@ -71,7 +76,7 @@ export const autoLayoutCheck: Check = {
     if (kids.length < 2) return null;
     if (kids.some((k) => 'isMask' in k && k.isMask)) return null;
     // Iconos y arte vectorial: varios trazados en un frame pequeño no son un problema de layout.
-    if (kids.every((k) => VECTORISH.has(k.type))) return null;
+    if (kids.every((k) => isDrawing(k, ctx))) return null;
     if (Math.max(node.width, node.height) <= 64 && isArt(ctx.prop<string>(node, 'name'), ctx)) return null;
     const n = kids.length;
     const problem = { es: 'Frame sin auto layout', en: 'Frame without auto layout' };
