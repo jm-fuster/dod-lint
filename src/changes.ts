@@ -47,7 +47,7 @@ const MAX_COMPONENTS = 10;
 
 /** Lo propio de un componente que miran las reglas. */
 const COMPONENT_FIELDS = [
-  'name', 'description', 'documentationLinks', 'componentPropertyDefinitions', 'visible', 'opacity', 'x', 'y', 'width', 'height',
+  'name', 'description', 'documentationLinks', 'componentPropertyDefinitions', 'visible', 'locked', 'opacity', 'x', 'y', 'width', 'height',
   'layoutMode', 'layoutWrap', 'primaryAxisAlignItems', 'counterAxisAlignContent', 'itemSpacing', 'counterAxisSpacing',
   'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom', 'topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius',
   'strokeWeight', 'fills', 'strokes', 'effects', 'fillStyleId', 'strokeStyleId', 'effectStyleId', 'gridStyleId',

@@ -114,6 +114,9 @@ export interface SlotContent {
   inherited: SceneNode[];
 }
 
+/** Por qué se salta una capa: está oculta, su nombre empieza por un prefijo ignorado o está bloqueada. */
+export type LeftOut = 'hidden' | 'name' | 'locked';
+
 /** Lo que el recorrido sabe de una capa por el camino hasta ella. */
 export interface NodeScope {
   /**
@@ -1639,6 +1642,44 @@ export class AuditContext {
   isIgnored(node: BaseNode): boolean {
     const name = this.prop<string>(node, 'name') || '';
     return this.settings.ignorePrefixes.some((p) => p && name.startsWith(p));
+  }
+
+  /** ¿La define el componente de una instancia en la que no se entra? Lo que se pone en uno de sus slots, no. */
+  private fromComponent(node: SceneNode): boolean {
+    return !this.settings.includeInstanceInternals && node.id.startsWith('I') && !!this.scopeOf(node, false).owner;
+  }
+
+  /**
+   * ¿Se salta por estar bloqueada? Se pregunta por ella sola: Figma no marca lo que hay dentro. El candado que una
+   * instancia trae de su componente no cuenta: es de quien hizo el componente. En Material 3, 29 de las 146 instancias
+   * de fuera de los componentes traen así algún icono (31-12-2026), y se dejaría de medir su contraste.
+   */
+  private isLocked(node: SceneNode): boolean {
+    return this.settings.skipLocked && this.prop<boolean>(node, 'locked') && !this.fromComponent(node);
+  }
+
+  /** Por qué se salta una capa, con lo que contiene; null si se mira. */
+  leftOut(node: SceneNode): LeftOut | null {
+    // Una capa oculta que puede aparecer (la muestra una propiedad booleana o una variable) se audita igual. Dentro de
+    // una instancia, no: Figma no deja ni leerla, y se revisa en su componente.
+    if (!this.settings.includeHidden && !this.prop<boolean>(node, 'visible') && (node.id.startsWith('I') || !this.revealable(node))) return 'hidden';
+    if (this.isIgnored(node)) return 'name';
+    return this.isLocked(node) ? 'locked' : null;
+  }
+
+  /**
+   * Dónde se para el recorrido de camino a esta capa: en ella, o en la más alta de las que la contienen que se salte;
+   * null si llega. `within`: las raíces de la auditoría, por encima de las cuales no se mira.
+   */
+  stopFor(node: SceneNode, within: ReadonlySet<string>): { id: string; why: LeftOut } | null {
+    let stop: { id: string; why: LeftOut } | null = null;
+    for (let cur: BaseNode | null = node; cur && cur.type !== 'PAGE' && cur.type !== 'DOCUMENT'; cur = this.parentOf(cur)) {
+      const why = this.leftOut(cur as SceneNode);
+      // A lo que se pone en un slot se llega aunque el componente lo tenga dentro de un marco con un prefijo ignorado.
+      if (why && (why !== 'name' || cur === node || !this.fromComponent(cur as SceneNode))) stop = { id: cur.id, why };
+      if (within.has(cur.id)) break;
+    }
+    return stop;
   }
 
   /** Ruta de capas hasta la página, sin incluirla. */

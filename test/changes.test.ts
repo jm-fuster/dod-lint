@@ -67,6 +67,7 @@ test('cambiar a mano un componente seleccionado se nota, y sin cambios no', () =
     () => (card.fills = [solid({ r: 0, g: 0, b: 1, a: 1 })]),
     () => (card.description = 'Una tarjeta'),
     () => (card.name = 'Tarjeta'),
+    () => (card.locked = true),
     () => (card.removed = true),
   ];
   for (const edit of edits) {

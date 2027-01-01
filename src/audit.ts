@@ -30,10 +30,14 @@ export interface AuditResult {
   failed: Partial<Record<CheckId, number>>;
   /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
   unread: number;
+  /** Ids de las capas bloqueadas que se han saltado, con lo que contienen (ver `Settings.skipLocked`). */
+  locked: string[];
   /** Bibliotecas cuyas variables no llegaron a tiempo, por su nombre (vacío si no se sabe): se auditó sin ellas. */
   missingLibraries: string[];
   /** Los componentes que se han recorrido, con lo que no se haya podido comprobar en cada uno. */
   components: ComponentInfo[];
+  /** De `AuditOptions.components`, los que una auditoría de ahora seguiría mirando, con su nombre de ahora. */
+  alive: Array<{ id: string; name: string }>;
   /** Con `profile`: milisegundos de cada regla, y del resto del recorrido en `walk`. */
   timings?: Record<string, number>;
 }
@@ -60,6 +64,10 @@ export interface AuditOptions {
    * Sustituye al alcance, a `pages` y a `roots`.
    */
   recheck?: RecheckTarget[];
+  /** Con `recheck`, lo que se seleccionó para auditar, por id: como entonces, no cuenta lo que lo contiene. */
+  within?: readonly string[];
+  /** Con `recheck`, los componentes de la lista, por id. */
+  components?: readonly string[];
   /** Idioma de los mensajes; por defecto, el de los ajustes (automático = inglés en el sandbox). */
   lang?: Lang;
   /** Se consulta cada vez que se cede el hilo: si devuelve true, la auditoría para y devuelve lo que lleva. */
@@ -338,6 +346,7 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
   // Se puede cancelar mientras se espera a las bibliotecas.
   let cancelled = !!opts.patience?.stop?.();
   let looseNodes = 0;
+  const locked = new Set<string>();
   /** Cede el hilo si toca. Devuelve true si se ha pedido parar. */
   const rest = async (): Promise<boolean> => {
     if (Date.now() - lastYield < yieldMs) return false;
@@ -360,6 +369,35 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
       if (![seen.finding, ...(seen.finding.elsewhere ?? [])].some((o) => o.componentId === f.componentId)) (seen.finding.elsewhere ??= []).push(f);
     } else repeats.set(key, { finding: f, count: 1 });
     return !!seen;
+  };
+
+  // Lo que se revisa de nuevo puede haberse ocultado, renombrado o bloqueado después, en la capa o en lo que la
+  // contiene: una auditoría de ahora no llegaría a ella. Se aparta antes de saltarse lo oculto de las instancias, porque
+  // después leer una de esas capas da error: «Actualizar la lista» fallaba al apagar el icono de una instancia.
+  const within = new Set(opts.recheck ? opts.within : groups.flatMap((g) => g.roots.map((r) => r.id)));
+  const reached = (node: SceneNode) => {
+    try {
+      const stop = ctx.stopFor(node, within);
+      if (stop?.why === 'locked') locked.add(stop.id);
+      return !stop;
+    } catch {
+      return true; // si no se puede leer, el recorrido lo cuenta
+    }
+  };
+  for (const group of groups) group.roots = group.roots.filter(reached);
+  const alive = [...(await findNodes([...(opts.components ?? [])])).values()].flatMap((n) => (n && !n.removed && reached(n as SceneNode) ? [{ id: n.id, name: n.name }] : []));
+  /** La entrada de una raíz del recorrido, o null si ya no hay nada que mirar en ella. */
+  const entryOf = async (root: SceneNode): Promise<Entry | null> => {
+    const scope = ctx.scopeOf(root, internals);
+    const target = targets.get(root.id);
+    // El recuadro de un campo que es la propia instancia no está dentro de otra: se revisa entera, como en la auditoría.
+    const how: NodeScope = target?.placed && scope.owner && !internals ? { placed: true } : {};
+    // Una capa a la que se llegó por su instancia (un texto, algo sobrescrito) se vuelve a mirar igual, con lo
+    // que la instancia le sobrescriba ahora. Si ya no le sobrescribe nada, sus hallazgos desaparecen; los de
+    // un slot se quedan en sus reglas.
+    if ((target?.placed || target?.overridden) && !internals && scope.owner && (await ctx.overrideIn(scope.owner, root, walk.overrides))) how.overridden = true;
+    if (target?.overridden && !internals && !how.placed && !how.overridden && !scope.shell) return null;
+    return { node: root, ...scope, ...how };
   };
 
   // Es un ajuste global del sandbox: se restaura al terminar para no alterar a quien lo comparta.
@@ -388,35 +426,34 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
       }
       const stack: Entry[] = [];
       for (let i = roots.length - 1; i >= 0; i--) {
-        const root = roots[i];
-        const scope = ctx.scopeOf(root, internals);
-        const target = targets.get(root.id);
-        // El recuadro de un campo que es la propia instancia no está dentro de otra: se revisa entera, como en la auditoría.
-        const how: NodeScope = target?.placed && scope.owner && !internals ? { placed: true } : {};
-        // Una capa a la que se llegó por su instancia (un texto, algo sobrescrito) se vuelve a mirar igual, con lo
-        // que la instancia le sobrescriba ahora. Si ya no le sobrescribe nada, sus hallazgos desaparecen; los de
-        // un slot se quedan en sus reglas.
-        if ((target?.placed || target?.overridden) && !internals && scope.owner && (await ctx.overrideIn(scope.owner, root, walk.overrides))) how.overridden = true;
-        if (target?.overridden && !internals && !how.placed && !how.overridden && !scope.shell) continue;
-        stack.push({ node: root, ...scope, ...how });
+        try {
+          const entry = await entryOf(roots[i]);
+          if (entry) stack.push(entry);
+        } catch {
+          // Figma da por borrada una capa que cuelga de algo oculto en una instancia: no hay nada que mirar en ella.
+          if (!roots[i].removed) {
+            ctx.unread++;
+            unsure(roots[i], page);
+          }
+        }
       }
       while (stack.length) {
         const entry = stack.pop()!;
         const node = entry.node;
-        let skip: boolean;
+        // Con una selección que incluye un nodo y a un descendiente suyo, el descendiente llegaría dos veces.
+        if (visited.has(node.id)) continue;
         try {
-          // Con una selección que incluye un nodo y a un descendiente suyo, el descendiente llegaría dos veces.
-          // Una capa oculta que puede aparecer (la muestra una propiedad booleana o una variable) se audita igual.
-          skip = visited.has(node.id) || (!settings.includeHidden && !ctx.prop<boolean>(node, 'visible') && !ctx.revealable(node)) || ctx.isIgnored(node);
+          const why = ctx.leftOut(node);
+          if (why === 'locked') locked.add(node.id);
+          if (why) continue;
         } catch {
-          skip = true; // una capa que ya no se puede leer no debe tumbar la auditoría
-          // Una que se ha borrado mientras tanto no falta; las demás sí.
+          // Una capa que ya no se puede leer no debe tumbar la auditoría. Una que se ha borrado mientras tanto no falta; las demás, sí.
           if (!node.removed) {
             ctx.unread++;
             unsure(node, page);
           }
+          continue;
         }
-        if (skip) continue;
         visited.add(node.id);
         scanned++;
         const unreadBefore = ctx.unread;
@@ -533,8 +570,10 @@ export async function runAudit(scope: Scope, settings: Settings, opts: AuditOpti
     untokenized,
     failed,
     unread: ctx.unread,
+    locked: [...locked],
     missingLibraries: ctx.missingLibraries,
     components: [...components.values()],
+    alive,
     ...(opts.profile ? { timings: { ...timings, walk: Date.now() - t0 - Object.values(timings).reduce((a, b) => a + b, 0) } } : {}),
   };
 }

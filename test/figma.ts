@@ -177,10 +177,22 @@ page.backgrounds = [solid(WHITE)];
 library.backgrounds = [solid(WHITE)];
 withModes(page);
 withModes(library);
+/** Cada capa tal cual, por la que recibe el plugin, que pasa por `skipped`. */
+const bare = new WeakMap<object, any>();
+const bareOf = (n: any) => bare.get(n) ?? n;
+/**
+ * Con `skipInvisibleInstanceChildren`, Figma da por borrado lo que una instancia tiene oculto por dentro, aunque lo
+ * pueda mostrar una propiedad: leer algo suyo da error, menos su id, su tipo y `removed` (medido el 31-12-2026).
+ */
+function skipped(n: any): boolean {
+  if (!figma.skipInvisibleInstanceChildren) return false;
+  for (let p = bareOf(n); p?.id.startsWith('I'); p = bareOf(p.parent)) if (!p.visible) return true;
+  return false;
+}
 /** Instancias cuyas capas ya están montadas: las que se han buscado por dentro, y las que no se ven y se han leído. */
 const mounted = new Set<any>();
 /** ¿Se ve en el lienzo, ella y todo lo que la contiene? */
-const onCanvas = (n: any): boolean => !n || n.type === 'PAGE' || (n.visible && onCanvas(n.parent));
+const onCanvas = (n: any): boolean => !n || n.type === 'PAGE' || (bareOf(n).visible && onCanvas(bareOf(n).parent));
 /**
  * Los hijos que da Figma. Con `skipInvisibleInstanceChildren` se salta lo oculto de dentro de las instancias, y una
  * instancia que no se ve, por ella o por lo que la contiene, no da nada hasta que algo lee en ella sin ese ajuste;
@@ -192,13 +204,13 @@ function givenKids(n: any, kids: any[]): any[] {
     if (skip) return [];
     mounted.add(n);
   }
-  return skip && (n.type === 'INSTANCE' || n.id.startsWith('I')) ? kids.filter((k) => k.visible) : kids;
+  return skip && (n.type === 'INSTANCE' || n.id.startsWith('I')) ? kids.filter((k) => bareOf(k).visible) : kids;
 }
 /**
  * Las páginas buscan en lo que cuelga de ellas, pero en una que no se ha abierto Figma aún no ha montado lo de dentro
  * de las instancias y se lo deja, hasta que algo busca en ellas (medido el 30-12-2026).
  */
-for (const p of [page, library]) p.findAllWithCriteria = ({ types }: { types: string[] }) => descendants(p, (n) => n.type !== 'INSTANCE' || mounted.has(n)).filter((d) => types.includes(d.type));
+for (const p of [page, library]) p.findAllWithCriteria = ({ types }: { types: string[] }) => descendants(p, (n) => n.type !== 'INSTANCE' || mounted.has(bareOf(n))).filter((d) => types.includes(d.type));
 /** Las páginas también se encuentran por id, como en `getNodeByIdAsync`. */
 const registerPages = () => [page, library].forEach((p) => state.nodes.set(p.id, p));
 registerPages();
@@ -219,7 +231,7 @@ function descendants(n: any, enter: (n: any) => boolean = () => true): any[] {
  */
 export function node(type: string, props: Record<string, any> = {}, children: any[] = []): any {
   const n: any = {
-    type, id: `n:${++counter}`, name: type, visible: true, parent: null, opacity: 1,
+    type, id: `n:${++counter}`, name: type, visible: true, locked: false, parent: null, opacity: 1,
     boundVariables: {}, resolvedVariableModes: {}, fills: [], strokes: [], fillStyleId: '', strokeStyleId: '', effects: [], effectStyleId: '',
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 48 }, width: 100, height: 48,
   };
@@ -239,10 +251,20 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   if (type === 'INSTANCE') Object.assign(n, { overrides: [], componentProperties: {} });
   withModes(n);
   Object.assign(n, props);
+  const given = new Proxy(n, {
+    get(target, key) {
+      if (typeof key === 'string' && key !== 'id' && key !== 'type' && skipped(target)) {
+        if (key === 'removed') return true;
+        throw new Error(`in get_${key}: The node (instance sublayer or table cell) with id "${target.id}" does not exist`);
+      }
+      return Reflect.get(target, key);
+    },
+  });
+  bare.set(given, n);
   if (CONTAINERS.has(type)) {
     let kids = children;
     Object.defineProperty(n, 'children', { enumerable: true, configurable: true, get: () => givenKids(n, kids), set: (list) => (kids = list) });
-    for (const kid of children) kid.parent = n;
+    for (const kid of children) kid.parent = given;
   }
   n.setBoundVariable = (field: string, v: any) => {
     if (!v) {
@@ -254,7 +276,7 @@ export function node(type: string, props: Record<string, any> = {}, children: an
   };
   n.findAllWithCriteria = ({ types }: { types: string[] }) => {
     const all = descendants(n);
-    for (const d of [n, ...all]) if (d.type === 'INSTANCE' && (!figma.skipInvisibleInstanceChildren || onCanvas(d))) mounted.add(d);
+    for (const d of [n, ...all]) if (d.type === 'INSTANCE' && (!figma.skipInvisibleInstanceChildren || onCanvas(d))) mounted.add(bareOf(d));
     return all.filter((d) => types.includes(d.type));
   };
   n.findAll = (test: (d: any) => boolean = () => true) => descendants(n).filter(test);
@@ -287,8 +309,8 @@ export function node(type: string, props: Record<string, any> = {}, children: an
     n.effectStyleId = id;
     if (id) n.effects = state.styles.get(id).effects;
   };
-  state.nodes.set(n.id, n);
-  return n;
+  state.nodes.set(n.id, given);
+  return given;
 }
 
 /** Coloca capas en una página (por defecto, la que se audita). */

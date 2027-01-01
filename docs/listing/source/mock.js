@@ -14,6 +14,7 @@
     primitiveCollectionIds: [],
     touchMin: 24,
     includeHidden: false,
+    skipLocked: false,
     includeInstanceInternals: false,
     includeTopLevelFrames: false,
     spacingComponentsOnly: false,

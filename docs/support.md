@@ -87,8 +87,8 @@ A Definition of Done applies to each component, so the list can be grouped that 
 - **Language:** Automatic (your system language), English or Español.
 - **Primitive collections:** detected automatically (hidden from publishing, or named like primitives, and with no aliases) or picked by hand.
 - **Thresholds:** minimum control size, required states for buttons and for fields, the names that identify an interactive control, minimum description length, whether to require a documentation link (off by default) and ignored layer prefixes (`_` and `.` by default).
-- **Traversal:** include hidden layers, go inside instances, require auto layout on top-level frames, check spacing and radius only inside components, and snap to the nearest scale step when fixing (off by default, because it changes the measurement).
-- **Spacing and radius only inside components** is for library files, where documentation, sketches and sample screens would bury the components' findings. It's off by default: in a product file, the screens are what you want to check. Another way to leave documentation out is to start its frames' names with an ignored prefix.
+- **Traversal:** include hidden layers, skip locked layers, go inside instances, require auto layout on top-level frames, check spacing and radius only inside components, and snap to the nearest scale step when fixing (off by default, because it changes the measurement).
+- **Spacing and radius only inside components** is for library files, where documentation, sketches and sample screens would bury the components' findings. It's off by default: in a product file, the screens are what you want to check. There are two other ways to leave documentation out: start its frames' names with an ignored prefix, or lock them and turn on **Skip locked layers**.
 
 Everything except the language is saved in the file, so everyone who opens it with DoD Lint audits with the same settings.
 
@@ -118,7 +118,7 @@ The same finding on the same layer in several variants of a set is listed once. 
 How many layers have it. When three or more rows of a rule have the same value, like "Gap 8 is hard-coded", the list shows them as one line, with the most repeated ones first. Open it to see each layer. The buttons on the line act on all of them: the target icon selects them on the canvas (only the ones on one page, because Figma can't select across pages), the wrench fixes them and the crossed-out eye ignores them.
 
 **I fixed something by hand. Do I have to audit again?**
-No. When the page or a style changes after an audit, also by someone else, a bar above the results offers **Update the list**: it runs the checks again only on the layers that have findings, and on the ones fixed since the audit in case a fix was undone, and updates their rows in place. Changes made by DoD Lint itself (fixing, ignoring, saving settings) don't count. If someone else changes a component's own properties, like its padding or its fill, the bar doesn't show up, because Figma doesn't tell plugins about it: audit again. New problems on layers that had no findings only show up with a new audit. If the settings changed, the bar offers **Audit again** instead, because a different Definition of Done can apply to any layer.
+No. When the page or a style changes after an audit, also by someone else, a bar above the results offers **Update the list**: it runs the checks again only on the layers that have findings, and on the ones fixed since the audit in case a fix was undone, and updates their rows in place. Layers you've deleted, hidden or renamed with an ignored prefix leave the list. Changes made by DoD Lint itself (fixing, ignoring, saving settings) don't count. If someone else changes a component's own properties, like its padding or its fill, the bar doesn't show up, because Figma doesn't tell plugins about it: audit again. New problems on layers that had no findings only show up with a new audit. If the settings changed, the bar offers **Audit again** instead, because a different Definition of Done can apply to any layer.
 
 **Which names count as an interactive control?**
 Button, Input, Tab, Slider, Checkbox and similar names, in six languages, in singular or plural and also written together: `IconButton` and `TextField` are controls, and `ButtonIcon`, an icon. You can change the list in settings.
@@ -133,6 +133,9 @@ Text placed straight on the page or in a section, outside any frame, titles or a
 
 **Are hidden layers checked?**
 Hidden layers are skipped, except those a boolean component property or a variable can show: they appear as soon as someone turns them on, so they're checked anyway. Turn on "Include hidden layers" to check everything.
+
+**Are locked layers checked?**
+Yes, like any other. To leave some out, like illustrations, references or documentation, lock them in Figma and turn on "Skip locked layers" in settings. Each one is skipped with everything inside it, and the results and the report say how many were skipped. A lock inside a component counts in the component but not in its instances, which are checked as usual.
 
 **Why can't this finding be fixed automatically?**
 A fix is offered only when there's a single right answer. That means exactly one variable with that exact value whose scope covers that use (a frame fill, a text fill, a stroke…), exactly one semantic variable pointing to that primitive, exactly one text or effect style with the same values, or a broken reference to remove.

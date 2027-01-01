@@ -27,6 +27,7 @@ function summarize(result: AuditResult) {
     untokenized: result.untokenized,
     failed: result.failed,
     unread: result.unread,
+    locked: result.locked,
     components: result.components,
     timings: result.timings,
     byCheck,

@@ -72,6 +72,8 @@ let lastFixed: string[] = [];
  * capas que tienen hallazgos, haría aparecer o desaparecer lo escrito a mano.
  */
 let lastWithoutTokens: FloatKind[] = [];
+/** Lo que se seleccionó para la última auditoría, si fue de una selección: tampoco entonces contaba lo que lo contiene. */
+let lastSelection: string[] = [];
 /** Otro cambio en el archivo: la UI deja de ofrecer «Deshacer». */
 function forgetFix(): void {
   const id = lastFix.forget();
@@ -166,6 +168,7 @@ async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
   cancelRequested = false;
   try {
     const phase = say({ es: 'Analizando', en: 'Scanning' });
+    const selection = scope === 'selection' ? figma.currentPage.selection.map((n) => n.id) : [];
     const result = await runAudit(scope, settings, {
       lang: lang(),
       onProgress: (scanned, findings) => post({ type: 'progress', phase, scanned, findings }),
@@ -174,6 +177,7 @@ async function audit(scope: 'selection' | 'page' | 'file'): Promise<void> {
       patience: { ...patience, stop: shouldStop },
     });
     lastWithoutTokens = Object.keys(result.untokenized) as FloatKind[];
+    lastSelection = selection;
     post({ type: 'results', scope, settings, ...result });
     watchChanges();
   } finally {
@@ -191,9 +195,17 @@ async function recheck(msg: Extract<UIToCode, { type: 'recheck' }>): Promise<voi
   cancelRequested = false;
   try {
     // Sin volver a leer el archivo: la lista se actualiza con los ajustes que ya enseña la UI.
-    const result = await runAudit('page', settings, { lang: lang(), recheck: msg.targets, shouldStop, withoutTokens: lastWithoutTokens, pause: pauser.pause, patience: { ...patience, stop: shouldStop } });
-    const alive = [...(await findNodes(msg.components)).values()].flatMap((n) => (n && !n.removed ? [{ id: n.id, name: n.name }] : []));
-    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), findings: result.findings, durationMs: result.durationMs, cancelled: result.cancelled, failed: result.failed, unread: result.unread, missingLibraries: result.missingLibraries, components: result.components, alive });
+    const result = await runAudit('page', settings, {
+      lang: lang(),
+      recheck: msg.targets,
+      components: msg.components,
+      within: lastSelection,
+      withoutTokens: lastWithoutTokens,
+      shouldStop,
+      pause: pauser.pause,
+      patience: { ...patience, stop: shouldStop },
+    });
+    post({ type: 'rechecked', targets: msg.targets.map((t) => t.nodeId), ...result });
     watchChanges();
   } finally {
     busy = false;

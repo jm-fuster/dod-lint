@@ -87,7 +87,7 @@ Los ajustes son la Definición de hecho del archivo. Se guardan en él (`pluginD
 - **Reglas activas.** Las que se pasan al auditar.
 - **Colecciones primitivas.** Con la detección automática se consideran primitivas las colecciones ocultas de publicación o con nombre de primitiva que no contienen alias; si todas lo parecen, ninguna lo es. Con la detección desactivada, la lista marcada es literal.
 - **Tamaño mínimo de un control, estados de botones y de campos, patrón de nombres interactivos, longitud mínima de descripción, pedir enlace de documentación (desactivado por defecto), prefijos ignorados.**
-- **Recorrido.** Incluir capas ocultas, entrar en instancias, exigir auto layout a frames de primer nivel, espaciado y radio solo dentro de componentes, ajustar a la escala al corregir (los dos últimos, desactivados por defecto). «Solo dentro de componentes» es para archivos de biblioteca: en FlySplit, unos 1.950 de sus 1.960 avisos de espaciado y radio estaban en la documentación, los bocetos y Playground. Un archivo de producto lo deja desactivado, porque sus pantallas son lo que hay que revisar. Otra forma de apartar la documentación es ponerle a sus marcos un prefijo ignorado: en FlySplit, «Doc» deja el caso de estudio de 543 avisos en 9.
+- **Recorrido.** Incluir capas ocultas, saltarse las capas bloqueadas, entrar en instancias, exigir auto layout a frames de primer nivel, espaciado y radio solo dentro de componentes, y ajustar a la escala al corregir. Todos vienen desactivados. «Solo dentro de componentes» es para archivos de biblioteca: en FlySplit, unos 1.950 de sus 1.960 avisos de espaciado y radio estaban en la documentación, los bocetos y Playground. Un archivo de producto lo deja desactivado, porque sus pantallas son lo que hay que revisar. Hay otras dos formas de apartar la documentación: ponerle a sus marcos un prefijo ignorado (en FlySplit, «Doc» deja el caso de estudio de 543 avisos en 9), o bloquearlos y saltarse [las capas bloqueadas](#limitaciones-conocidas).
 
 En el archivo solo se guarda lo que difiere de los valores por defecto, así que lo que nadie ha cambiado sigue a la versión del plugin. Cada auditoría vuelve a leer los ajustes del archivo antes de empezar, por si otra persona los ha cambiado con el plugin abierto. Al guardar se escribe solo lo que has cambiado tú, encima de lo que haya en ese momento. Cambiar solo el idioma no escribe en el archivo. Si no se puede escribir en él, el plugin lo dice y sigue con los ajustes que había.
 
@@ -155,7 +155,7 @@ La Definición de hecho es de cada componente, así que la lista también se pue
 - Cumplir es lo mismo que en el veredicto de toda la lista: ni errores ni avisos vigentes, y haberlo mirado todo. Una regla que falla o que se corta en su tope queda «sin comprobar» solo en los componentes a los que afecta. Al cancelar, el que estaba a medias dice que no se ha revisado entero, y no da la cuenta de reglas.
 - Una regla que no se aplica a un componente cuenta como cumplida: saber cuáles se aplican pediría que cada regla lo dijera.
 - Un texto de instancia que se repite es una fila en la lista por reglas, pero les falta a todos los componentes en los que sale. El hallazgo lleva el primero de cada uno en `elsewhere`.
-- «Actualizar la lista» quita los componentes que ya no existen y pone el nombre de ahora.
+- «Actualizar la lista» quita los componentes que ya no existen o que una auditoría de ahora se saltaría, y pone el nombre de ahora.
 - En FlySplit cumplen 35 de 47, y la auditoría da los mismos 3.303 hallazgos que antes y tarda lo mismo (30-12-2026).
 
 ### Accesibilidad
@@ -183,6 +183,8 @@ Se guardan en el propio archivo (`pluginData` de la raíz, clave `dodlint.ignore
 
 Si la página o un estilo cambian después de auditar, también por otra persona, sale una franja encima de los resultados con «Actualizar la lista». Vuelve a pasar las reglas solo por las capas que tienen hallazgos, sin bajar a sus hijos, y sustituye sus hallazgos en la lista sin reordenarla. También revisa las que se corrigieron desde la auditoría, por si alguna corrección se deshizo. Lo que cambia el propio plugin (corregir, ignorar, guardar ajustes) no cuenta como cambio. Un texto, un icono o un borde de una instancia se revisa solo por contraste, y con las demás instancias que daban su mismo resultado. Una capa que una instancia sobrescribe se revisa solo por lo sobrescrito, y si ya no lo está, sus hallazgos desaparecen. Un hallazgo de página se revisa con su regla de página. Lo que aparezca en capas que no tenían hallazgos solo sale al volver a auditar. Si lo que ha cambiado son los ajustes, la franja ofrece «Auditar de nuevo»: otra Definición de hecho puede afectar a cualquier capa. El informe sigue usando los ajustes con los que se auditó.
 
+Lo que una auditoría de ahora se saltaría sale de la lista: las capas que se han ocultado, que empiezan por un prefijo ignorado o que están bloqueadas (con «Saltarse las capas bloqueadas»), ellas o algo que las contiene (`stopFor`, en `src/context.ts`). Si se auditó una selección, lo que la contiene sigue sin contar. Hasta la octava versión no se miraba, y con algo oculto dentro de una instancia fallaba: al apagar el icono de un botón que tenía un hallazgo, «Actualizar la lista» decía que no se había podido revisar, y así hasta volver a auditar. Mientras la auditoría se salta lo oculto de las instancias, Figma da esas capas por borradas y leerlas da error (comprobado en Simple Design System el 31-12-2026).
+
 Los cambios llegan con el evento `nodechange` de la página, que tiene dos huecos (medido el 30-12-2026). Los cubre `src/changes.ts`:
 
 - **Llega cuando Figma puede.** Junta los cambios y los manda sin plazo; con la ventana tapada, una vez por minuto. Los del plugin se reconocen por las capas que trae el aviso: las que acaba de corregir o deshacer y las que solo se han movido de rebote. Con un margen de tiempo no bastaba: si Figma tardaba más, salía la franja y se retiraba «Deshacer».
@@ -209,7 +211,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 
 `npm test` empaqueta cada `test/*.test.ts` con esbuild (`scripts/test.mjs`) y las pasa por el runner de Node, sin Figma. `npm test -- fixes` pasa solo los archivos cuyo nombre contiene "fixes".
 
-`test/figma.ts` simula lo justo de la API: variables que resuelven por modo siguiendo los alias, estilos, capas con `findAll`, `findAllWithCriteria` y `findOne` que se encuentran por id, una página de pruebas con otra de biblioteca para los componentes principales, y bibliotecas activadas (`addLibrary`) que se leen con `figma.teamLibrary` y se importan por su clave. Como Figma, no da lo de dentro de una instancia que no se ve, o de una página sin abrir, hasta que algo busca en ella. También trae los constructores (`node`, `collection`, `color`, `float`, `solid`, `place`) y los atajos `context()` y `audit()`.
+`test/figma.ts` simula lo justo de la API: variables que resuelven por modo siguiendo los alias, estilos, capas con `findAll`, `findAllWithCriteria` y `findOne` que se encuentran por id, una página de pruebas con otra de biblioteca para los componentes principales, y bibliotecas activadas (`addLibrary`) que se leen con `figma.teamLibrary` y se importan por su clave. Como Figma, no da lo de dentro de una instancia que no se ve, o de una página sin abrir, hasta que algo busca en ella, y da error al leer una capa oculta de una instancia mientras se saltan. También trae los constructores (`node`, `collection`, `color`, `float`, `solid`, `place`) y los atajos `context()` y `audit()`.
 
 | Archivo | Qué cubre |
 |---|---|
@@ -225,7 +227,7 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `changes` | Que lo que hace el plugin no deje vieja la lista aunque Figma avise tarde, y que lo que cambias tú sí, también en un componente |
 | `nodes` | Buscar muchas capas de dentro de una instancia con un solo recorrido de esa instancia |
 | `refs` | Referencias rotas en instancias, según de dónde venga su componente, las variables borradas del archivo y las lecturas que se ahorra |
-| `traversal` | Instancias y slots (contenido propio y heredado, capas sueltas tras deshacer), capas ocultas y lo de dentro de las instancias que no se ven y pueden aparecer |
+| `traversal` | Instancias y slots (contenido propio y heredado, capas sueltas tras deshacer), capas ocultas y lo de dentro de las instancias que no se ven y pueden aparecer, y capas bloqueadas, sueltas, en un componente, en sus instancias y en un slot |
 | `overrides` | Lo que una instancia sobrescribe en sus capas, también dentro de las anidadas y en lo que su componente tiene oculto, junto al contraste, los slots, las capas ignoradas y «Actualizar la lista» |
 | `components` | Objetivo táctil, variantes apiladas o solapadas, instancias desvinculadas, iconos, enlace de documentación y contenido de relleno en propiedades |
 | `reads` | Que la auditoría lea una sola vez cada propiedad cara de una capa o de una variable, y que, recorriendo la página entera, busque los textos una vez en cada instancia exterior |
@@ -238,7 +240,8 @@ Cargar en Figma Desktop: **Plugins → Development → Import plugin from manife
 | `panel` | Cambiar el tamaño de la ventana con las flechas o al pulsar la esquina |
 | `verdict` | Cuándo se puede decir que se cumple: fallos contados, cancelada, sin capas o cortada, y si los ajustes han cambiado desde la auditoría |
 | `impact` | La vista por impacto: qué separa un problema de otro, cuántas capas cuenta, el orden y que se conserve al corregir, y lo que dice cada regla de su problema |
-| `ignore`, `modes`, `recheck`, `rows`, `values` | Ignorar hallazgos, modos huérfanos, «Actualizar la lista» y la agrupación de la lista, por variantes y por valor |
+| `recheck` | «Actualizar la lista»: qué se vuelve a mirar y con qué reglas, y que salga lo que desde la auditoría se ha ocultado, renombrado o bloqueado |
+| `ignore`, `modes`, `rows`, `values` | Ignorar hallazgos, modos huérfanos y la agrupación de la lista, por variantes y por valor |
 | `pause` | Ceder el hilo por tiempo, con la ida y vuelta a la UI, y Cancelar al volver |
 
 Lo que depende de cómo responde Figma de verdad (ids de slots, `limitViolations`, la resolución de modos) se mide en Figma y luego se lleva al simulado.
@@ -303,6 +306,11 @@ Buscar el estilo de un texto cuesta unos 0,6 ms en FlySplit y 2 ms en Material 3
   - **Un icono del mismo color que su fondo** es un error. Suele ser un fondo escrito a mano que no cambia con el modo. En Material 3 (diciembre de 2026) salen 276 por una sola variable: `State Layers/On Secondary Container/Opacity-10` es opaca en Orange LT, y en los demás modos va al 10 %.
   - **Lo que tiene opacidad 0** no se ve y no se mide, tampoco el texto. Material 3 superpone en sus botones el icono de cada estado y deja a 0 el que no toca.
 - **Capas ocultas.** Se saltan, salvo las que puede mostrar una propiedad booleana del componente o una variable: esas se auditan igual, con lo que llevan dentro, porque aparecen en cuanto se activan. Lo que una instancia tiene oculto por dentro no se mira en ella: se revisa en su componente.
+- **Capas bloqueadas.** Se revisan como las demás, salvo con «Saltarse las capas bloqueadas»: cada una se salta con todo lo que contiene, y los resultados y el informe dicen cuántas han sido.
+  - Viene desactivado porque un candado no siempre quiere decir «no lo mires»: Material 3 tiene 2.206 capas bloqueadas dentro de sus componentes, sobre todo iconos.
+  - **El candado que una instancia trae de su componente no cuenta.** Es de quien hizo el componente, y sirve para no mover la capa sin querer. En Material 3, 29 de las 146 instancias que hay fuera de los componentes (sin la página Examples) traen así algún icono, y se dejaría de medir su contraste donde se usan.
+  - Una capa bloqueada sigue siendo un hijo más para el auto layout de la que la contiene, y un fondo para el contraste de lo que tiene encima.
+  - Medido el 31-12-2026: FlySplit pasa de 3.426 hallazgos a 3.377 (se salta 344 capas: rótulos, rejillas e instancias de muestra de la documentación, y las barras del sistema de los prototipos), y las cinco páginas de Material 3 con capas bloqueadas, de 9.507 a 9.459. Simple Design System no tiene ninguna. Con el ajuste desactivado salen los mismos hallazgos que antes en los dos primeros archivos y en diez páginas de Material 3, y la auditoría tarda lo mismo.
 - **Rótulos del lienzo.** Un texto suelto en la página o en una sección, fuera de cualquier frame, es un rótulo del lienzo: color, primitivas, estilo de texto, contenido de relleno y contraste no lo miran. Sí se revisan sus referencias rotas.
 - **Fondos.** Los fondos con imagen o degradado no se evalúan; se cuentan como "no evaluables".
 - **Sin variables de espaciado o de radio.** Si el archivo no tiene variables de espaciado (o de radio) y ninguna capa auditada está enlazada a una, lo escrito a mano de ese tipo no se avisa capa a capa: no hay ningún token al que enlazarlo. Una nota en los resultados y en el informe dice cuántos valores son. Basta una capa enlazada, también a una variable de biblioteca o por lo que una instancia hereda de su componente, para que se avisen. «Actualizar la lista» decide como la auditoría.

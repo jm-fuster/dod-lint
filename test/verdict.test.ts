@@ -28,6 +28,8 @@ test('sin capas que mirar no se cumple nada', async () => {
   assert.equal(verdictOf(await audit(only('color'))), 'nothing');
   place([node('FRAME', { name: 'Pantalla', visible: false })]);
   assert.equal(verdictOf(await audit(only('color'))), 'nothing');
+  place([node('FRAME', { name: 'Ilustración', locked: true })]);
+  assert.equal(verdictOf(await audit({ ...only('color'), skipLocked: true })), 'nothing');
 });
 
 test('una auditoría cancelada no cumple, aunque no haya encontrado nada', async () => {

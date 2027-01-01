@@ -32,6 +32,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // WCAG 2.2 AA (2.5.8). 44 es el de Apple y el AAA, y en un sistema de escritorio salta en casi todo.
   touchMin: 24,
   includeHidden: false,
+  // Bloquear no siempre quiere decir «no lo mires»: en Material 3 hay 2.206 capas bloqueadas dentro de sus componentes,
+  // sobre todo iconos (31-12-2026). Se activa por archivo.
+  skipLocked: false,
   includeInstanceInternals: false,
   includeTopLevelFrames: false,
   // En una biblioteca, la documentación y los bocetos son casi todo el ruido; en un archivo de producto, las

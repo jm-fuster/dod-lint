@@ -410,6 +410,7 @@ window.onmessage = (event: MessageEvent) => {
       if (state.results) {
         state.results.failed = mergeFailed(state.results.failed, msg.failed);
         state.results.unread = Math.max(state.results.unread ?? 0, msg.unread ?? 0);
+        state.results.locked = [...new Set([...(state.results.locked ?? []), ...(msg.locked ?? [])])];
         // Lo que faltó en la auditoría sigue faltando en las capas que no se han vuelto a mirar.
         state.results.missingLibraries = [...new Set([...(state.results.missingLibraries ?? []), ...(msg.missingLibraries ?? [])])];
         if (msg.alive) state.results.components = mergeComponents(state.results.components ?? [], msg.alive, msg.components ?? []);
@@ -841,7 +842,8 @@ function buildReport(): string {
   const untokenized = untokenizedTexts(r);
   const failures = [...missingLibraryTexts(r), ...failureTexts(r)];
   const unmeasured = skippedLayers(r);
-  if (unmeasured || untokenized.length || failures.length) {
+  const locked = lockedText(r);
+  if (unmeasured || locked || untokenized.length || failures.length) {
     lines.push(tx({ es: '## No evaluado', en: '## Not evaluated' }));
     lines.push('');
     if (unmeasured) {
@@ -850,7 +852,7 @@ function buildReport(): string {
         en: `- Contrast: ${unmeasured} without a solid background to measure against (image, gradient, mixed color or no fill).`,
       }));
     }
-    for (const t of [...failures, ...untokenized]) lines.push(`- ${t}.`);
+    for (const t of [locked, ...failures, ...untokenized]) if (t) lines.push(`- ${t}.`);
     lines.push('');
   }
   lines.push('---');
@@ -1398,6 +1400,15 @@ function skippedContrastText(r: NonNullable<State['results']>): string {
   return layers && tx({ es: `${layers} sin fondo evaluable para contraste`, en: `${layers} without a background to check contrast against` });
 }
 
+/** Las capas bloqueadas que se han saltado, si se ha pedido en los ajustes. Vacío si no hay ninguna. */
+function lockedText(r: NonNullable<State['results']>): string {
+  const n = r.locked?.length ?? 0;
+  if (!n) return '';
+  return n === 1
+    ? tx({ es: '1 capa bloqueada sin revisar, con lo que contiene', en: '1 locked layer skipped, with everything inside it' })
+    : tx({ es: `${num(n)} capas bloqueadas sin revisar, con lo que contienen`, en: `${num(n)} locked layers skipped, with everything inside them` });
+}
+
 /**
  * Un sitio que, si no cabe, se recorta por partes: primero lo que agrupa (la carpeta del set, el principio de la
  * ruta), después el nombre del set y lo último la capa, cada parte con sus puntos suspensivos. Recortadas al
@@ -1767,15 +1778,16 @@ function renderResults(): string {
   forgetSizes();
   // Lo que se ve: los hallazgos vigentes o, con el filtro de ignorados, solo los ignorados.
   const pool = state.findings.filter((f) => !!f.ignored === state.showIgnored);
-  const skipped = [...missingLibraryTexts(r), ...failureTexts(r), skippedContrastText(r), ...untokenizedTexts(r)].filter(Boolean).map((t) => `. ${esc(t)}`).join('');
+  const skipped = [...missingLibraryTexts(r), ...failureTexts(r), lockedText(r), skippedContrastText(r), ...untokenizedTexts(r)].filter(Boolean).map((t) => `. ${esc(t)}`).join('');
   // Sin nada por corregir, pero solo se da por bueno lo que se ha revisado entero (ver `verdictOf`).
   const verdict = (detail: string) => {
     const kind = verdictOf(r);
     if (kind === 'meets') return `<div class="ok meets">${MASCOT.meets}<h2>${tx({ es: 'Cumple la Definición de hecho', en: 'Meets the Definition of Done' })}</h2>${detail}${skipped}.</div>`;
     if (kind === 'nothing') {
+      const { skipLocked } = r.settings;
       return `<div class="ok"><h2>${tx({ es: 'No hay nada que auditar', en: 'Nothing to audit' })}</h2>${tx({
-        es: 'No hay capas, o están ocultas o empiezan por un prefijo que se ignora. Puedes cambiarlo en ajustes.',
-        en: 'There are no layers, or they’re hidden or start with an ignored prefix. You can change this in settings.',
+        es: `No hay capas, o están ocultas${skipLocked ? ', bloqueadas' : ''} o empiezan por un prefijo que se ignora. Puedes cambiarlo en ajustes.`,
+        en: `There are no layers, or they’re hidden${skipLocked ? ', locked' : ''} or start with an ignored prefix. You can change this in settings.`,
       })}</div>`;
     }
     const title = {
@@ -1837,7 +1849,7 @@ function renderResults(): string {
   const notes: string[] = [];
   if (r.truncated.length) notes.push(tx({ es: 'Algunas comprobaciones se cortaron: caben 1.000 hallazgos de cada una en los componentes y otros 1.000 fuera.', en: 'Some checks were cut off: each one lists up to 1,000 findings in components and 1,000 elsewhere.' }));
   for (const t of [...missingLibraryTexts(r), ...failureTexts(r)]) notes.push(`${esc(t)}.`);
-  if (skippedLayers(r)) notes.push(`${skippedContrastText(r)}.`);
+  for (const t of [lockedText(r), skippedContrastText(r)]) if (t) notes.push(`${t}.`);
   for (const t of untokenizedTexts(r)) notes.push(`${t}.`);
   const foot = notes.length ? `<div class="notes">${notes.join(' ')}</div>` : '';
   if (viewNow() === 'component') return `${filters}${renderComponents()}${foot}`;
@@ -1931,6 +1943,10 @@ function renderSettings(): string {
       ${toggle('includeHidden', { es: 'Incluir capas ocultas', en: 'Include hidden layers' }, {
         es: 'Por defecto se saltan las capas invisibles y todo lo que contienen, salvo las que puede mostrar una propiedad booleana o una variable.',
         en: 'By default, invisible layers and everything inside them are skipped, except those a boolean property or a variable can show.',
+      })}
+      ${toggle('skipLocked', { es: 'Saltarse las capas bloqueadas', en: 'Skip locked layers' }, {
+        es: 'Una capa bloqueada no se revisa, ni nada de lo que contiene. Sirve para apartar ilustraciones, referencias o documentación sin cambiarles el nombre. Los candados de dentro de un componente no afectan a sus instancias.',
+        en: 'A locked layer isn’t checked, and neither is anything inside it. Use it to set aside illustrations, references or documentation without renaming them. Locks inside a component don’t affect its instances.',
       })}
       ${toggle('includeInstanceInternals', { es: 'Entrar en las instancias', en: 'Go inside instances' }, {
         es: 'Audita las capas internas de cada instancia. Sin esto, de una instancia solo se revisan sus overrides propios, lo que se haya puesto en sus slots y el contraste de sus textos, iconos y bordes.',
@@ -2384,6 +2400,7 @@ function bindFields() {
           d.ignorePrefixes = input.value.split(/\s+/).map((s) => s.trim()).filter(Boolean);
           break;
         case 'includeHidden':
+        case 'skipLocked':
         case 'includeInstanceInternals':
         case 'includeTopLevelFrames':
         case 'spacingComponentsOnly':

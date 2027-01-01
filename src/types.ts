@@ -134,6 +134,8 @@ export interface Settings {
   primitiveCollectionIds: string[];
   touchMin: number;
   includeHidden: boolean;
+  /** Saltarse las capas bloqueadas en Figma, con lo que contienen. */
+  skipLocked: boolean;
   includeInstanceInternals: boolean;
   includeTopLevelFrames: boolean;
   /** Revisar el espaciado y el radio solo dentro de componentes: para archivos de biblioteca. */
@@ -220,6 +222,8 @@ export type CodeToUI =
       failed?: Partial<Record<CheckId, number>>;
       /** Capas que no se pudieron leer, o de las que no se vio lo de dentro. */
       unread?: number;
+      /** Ids de las capas bloqueadas que se han saltado, con lo que contienen (ver `Settings.skipLocked`). */
+      locked?: string[];
       /** Bibliotecas cuyas variables no llegaron a tiempo, por su nombre (vacío si no se sabe): se auditó sin ellas. */
       missingLibraries?: string[];
       /** Los componentes auditados enteros, en el orden del recorrido. */
@@ -238,7 +242,7 @@ export type CodeToUI =
   | { type: 'undo-gone'; id: number }
   | { type: 'ignored'; keys: string[]; ignore: boolean }
   /** Los hallazgos nuevos de las capas revisadas otra vez, que sustituyen a los suyos. */
-  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
+  | { type: 'rechecked'; targets: string[]; findings: Finding[]; durationMs: number; cancelled: boolean; failed?: Partial<Record<CheckId, number>>; unread?: number; locked?: string[]; missingLibraries?: string[]; components?: ComponentInfo[]; alive?: Array<{ id: string; name: string }> }
   /** La página ha cambiado desde los últimos resultados. */
   | { type: 'stale' }
   /** Los ajustes que valen: tras guardar, o al auditar si alguien los ha cambiado en el archivo. */

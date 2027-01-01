@@ -262,6 +262,18 @@ test('una instancia que no se ve se abre igual con una selección, al revisarla 
   assert.deepEqual(names, ['contrast: Anidado', 'contrast: En el slot', 'contrast: Texto']);
 });
 
+test('una selección dentro de algo oculto en una instancia no tumba la auditoría: no hay nada que mirar', async () => {
+  reset();
+  const label = node('TEXT', { id: 'I7:1;6:6', name: 'Label', fills: [solid(INK)] });
+  const icon = node('FRAME', { id: 'I7:1;6:5', name: 'Icono', visible: false, componentPropertyReferences: { visible: 'Icono#6:0' } }, [label]);
+  place([node('INSTANCE', { id: '7:1', name: 'Button', main: node('COMPONENT', { id: '6:1', name: 'Button' }) }, [icon])]);
+  for (const selected of [icon, label]) {
+    page.selection = [selected];
+    const { findings, scanned, unread } = await runAudit('selection', settings(), { lang: 'es' });
+    assert.deepEqual([findings, scanned, unread], [[], 0, 0]);
+  }
+});
+
 test('el auto layout cuenta los hijos ocultos que pueden aparecer', async () => {
   reset();
   const icon = node('FRAME', { id: '9:3', name: 'Icono', visible: false, componentPropertyReferences: { visible: 'Mostrar icono#9:0' } });
@@ -269,6 +281,68 @@ test('el auto layout cuenta los hijos ocultos que pueden aparecer', async () => 
   place([node('COMPONENT', { id: '9:1', name: 'Tarjeta' }, [content])]);
   const layout = (await audit()).findings.filter((f) => f.checkId === 'auto-layout').map((f) => [f.nodeName, f.message]);
   assert.deepEqual(layout, [['Contenido', 'Frame con 2 hijos sin auto layout']]);
+});
+
+// ---------- Capas bloqueadas ----------
+
+const skipLocked = { skipLocked: true };
+const lockedFrame = (id: string, name: string, extra: Record<string, unknown> = {}) => Object.assign(literalFrame(id, name), { locked: true, ...extra });
+
+test('con «Saltarse las capas bloqueadas», una bloqueada se salta con lo que contiene y se cuenta una vez', async () => {
+  whiteToken();
+  const art = node('FRAME', { id: '3:2', name: 'Ilustración', locked: true }, [literalFrame('3:3', 'Dentro'), lockedFrame('3:4', 'También bloqueada')]);
+  place([node('FRAME', { id: '3:1', name: 'Pantalla' }, [art, literalFrame('3:5', 'Suelta')])]);
+  const off = await audit();
+  assert.deepEqual([colors(off.findings).map(([name]) => name), off.locked], [['Dentro', 'También bloqueada', 'Suelta'], []]);
+  const on = await audit(skipLocked);
+  assert.deepEqual([colors(on.findings).map(([name]) => name), on.locked], [['Suelta'], ['3:2']]);
+});
+
+test('lo que ya se salta por estar oculto o por su nombre no cuenta como bloqueado', async () => {
+  whiteToken();
+  place([lockedFrame('3:2', 'Oculta', { visible: false }), lockedFrame('3:3', '_borrador'), lockedFrame('3:4', 'Puede aparecer', revealed)]);
+  assert.deepEqual((await audit(skipLocked)).locked, ['3:4']);
+  assert.deepEqual((await audit({ ...skipLocked, includeHidden: true })).locked, ['3:2', '3:4']);
+});
+
+test('el candado de un componente vale en él y no en sus instancias, donde se mide el contraste; el de una instancia, sí', async () => {
+  reset();
+  const box = (id: string, label: string, c: Color) => node('FRAME', { id, name: 'Caja', locked: true }, [node('TEXT', { id: label, name: 'Label', locked: true, fills: [solid(c)] })]);
+  const main = node('COMPONENT', { id: '6:1', name: 'Button', fills: [solid(DARK)] }, [box('6:2', '6:3', INK)]);
+  // En la instancia se le ha cambiado el color al texto.
+  const use = (id: string, props = {}) => node('INSTANCE', { id, name: 'Button', main, ...props }, [box(`I${id};6:2`, `I${id};6:3`, DARK)]);
+  place([main, node('FRAME', { id: '7:0', name: 'Pantalla', fills: [solid(DARK)] }, [use('7:1', { overrides: [{ id: 'I7:1;6:3', overriddenFields: ['fills'] }] }), use('7:2', { locked: true })])]);
+  const on = (r: { findings: Array<{ checkId: string; nodeId: string }> }) => r.findings.filter((f) => /6:3$/.test(f.nodeId)).map((f) => `${f.checkId} ${f.nodeId}`);
+  const result = await audit(skipLocked);
+  assert.deepEqual([on(result), result.locked], [['color I7:1;6:3', 'contrast I7:1;6:3'], ['6:2', '7:2']]);
+  // Entrando en las instancias se recorren todas sus capas, y ahí una bloqueada es una más.
+  const whole = await audit({ ...skipLocked, includeInstanceInternals: true });
+  assert.deepEqual([on(whole), whole.locked], [[], ['6:2', 'I7:1;6:2', '7:2']]);
+});
+
+test('una capa bloqueada en el contenido de un slot también se salta', async () => {
+  whiteToken();
+  const card = cardInstance();
+  card.children[0].children[1].locked = true;
+  place([card]);
+  const result = await audit(skipLocked);
+  assert.deepEqual([colors(result.findings), result.locked], [[], ['I2:1;1:10;5:1']]);
+});
+
+test('seleccionada, una capa bloqueada también se salta; lo que tiene dentro, si se selecciona, se mira', async () => {
+  whiteToken();
+  const kid = literalFrame('3:3', 'Dentro');
+  const art = lockedFrame('3:2', 'Ilustración');
+  art.children = [kid];
+  kid.parent = art;
+  place([art]);
+  const select = async (n: any) => {
+    page.selection = [n];
+    const { findings, scanned, locked } = await runAudit('selection', settings(skipLocked), { lang: 'es' });
+    return [colors(findings).map(([name]) => name), scanned, locked];
+  };
+  assert.deepEqual(await select(art), [[], 0, ['3:2']]);
+  assert.deepEqual(await select(kid), [['Dentro'], 1, []]);
 });
 
 test('con el contraste apagado no se recorren los textos de las instancias', async () => {
